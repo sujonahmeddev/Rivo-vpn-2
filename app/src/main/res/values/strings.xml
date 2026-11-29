@@ -2,4 +2,33 @@
     <string name="app_name">Rivo VPN</string>
     <string name="vpn_notification_channel_name">Rivo VPN connection</string>
     <string name="vpn_notification_channel_description">Persistent status and connection alerts for Rivo VPN tunnels.</string>
+
+    <string name="plus_menu_title">Add or Share VPN</string>
+    <string name="plus_menu_subtitle">Choose an action to continue</string>
+    <string name="plus_option_custom_title">Custom</string>
+    <string name="plus_option_custom_desc">Create a new VPN configuration.</string>
+    <string name="plus_option_custom_badge">Manual Setup</string>
+    <string name="plus_option_import_title">Import</string>
+    <string name="plus_option_import_desc">Import an existing RIVO configuration file.</string>
+    <string name="plus_option_import_badge">.rivo File</string>
+    <string name="plus_option_export_title">Export</string>
+    <string name="plus_option_export_desc">Export saved configurations into a RIVO file.</string>
+    <string name="plus_option_export_badge">Encrypted</string>
+
+    <string name="export_select_title">Export Configurations</string>
+    <string name="export_select_subtitle">Select one or more configurations to export</string>
+    <string name="export_select_all">Select All</string>
+    <string name="export_clear_all">Clear All</string>
+    <string name="export_select_empty_title">No saved configurations</string>
+    <string name="export_select_empty_subtitle">Create a custom configuration or import a .rivo file before exporting.</string>
+    <string name="export_select_empty_action">Create Custom</string>
+    <string name="export_select_action">Export</string>
+    <string name="export_select_action_count">Export (%1$d)</string>
+
+    <string name="export_filename_label">File name</string>
+    <string name="export_filename_helper">Will be saved as %1$s</string>
+    <string name="export_message_label">Message from RIVO (optional)</string>
+    <string name="export_message_placeholder">Optional note encrypted inside the .rivo file</string>
+    <string name="export_cancelled_status">Export cancelled — no file was saved.</string>
 </resources>
+

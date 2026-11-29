@@ -56,4 +56,14 @@ class FormattersAndRoutingTest {
         assertTrue(excludeOne.throughVpn.contains("1 bypassed"))
         assertTrue(excludeOne.directBypassing.startsWith("1 selected"))
     }
+
+    @Test
+    fun `ensureRivoFileName sanitizes and appends dot rivo only when necessary`() {
+        assertEquals("my-backup.rivo", Formatters.ensureRivoFileName("my-backup"))
+        assertEquals("my-backup.rivo", Formatters.ensureRivoFileName("my-backup.rivo"))
+        assertEquals("my_backup.rivo", Formatters.ensureRivoFileName("MY_Backup.RIVO"))
+        assertEquals("server-1-2.rivo", Formatters.ensureRivoFileName("  Server 1/2  "))
+        assertEquals("rivo-export.rivo", Formatters.ensureRivoFileName("   "))
+        assertEquals("rivo-export.rivo", Formatters.ensureRivoFileName(".rivo"))
+    }
 }

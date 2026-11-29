@@ -79,6 +79,18 @@ object Formatters {
         return replaced.ifBlank { "rivo-export" }
     }
 
+    fun ensureRivoFileName(raw: String): String {
+        val trimmed = raw.trim()
+        val withoutExt = if (trimmed.endsWith(".rivo", ignoreCase = true)) {
+            trimmed.dropLast(5)
+        } else {
+            trimmed
+        }
+        val base = sanitizeFileName(withoutExt).trimEnd('.')
+        val safeBase = base.ifBlank { "rivo-export" }
+        return "$safeBase.rivo"
+    }
+
     fun isIpv4Literal(value: String): Boolean = ipv4Regex.matches(value.trim())
 
     fun isValidDomain(value: String): Boolean {

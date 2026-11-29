@@ -7,13 +7,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +53,7 @@ private sealed class ImportDialogState {
         val imported: List<VpnConfig>,
         val skippedDuplicates: Int,
         val expiresAt: Long?,
+        val message: String? = null,
     ) : ImportDialogState()
 
     data class Failure(
@@ -87,6 +91,7 @@ fun ImportDialogHost(graph: AppGraph) {
                     imported = outcome.imported,
                     skippedDuplicates = outcome.skippedDuplicates,
                     expiresAt = result.expiresAt,
+                    message = result.message,
                 )
             }
             RivoReadResult.PasswordRequired -> {
@@ -113,7 +118,8 @@ fun ImportDialogHost(graph: AppGraph) {
             is RivoReadResult.InvalidFile -> {
                 dialogState = ImportDialogState.Failure(
                     dialogTitle = "Import failed",
-                    primaryMessage = "This is not a valid RIVO file (bad magic, structure or payload).",
+                    primaryMessage = "This is not a valid RIVO file.",
+                    secondaryMessage = result.reason,
                 )
             }
             is RivoReadResult.UnsupportedVersion -> {
@@ -285,6 +291,30 @@ fun ImportDialogHost(graph: AppGraph) {
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                             )
+                        }
+                        if (!state.message.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = RivoColors.SoftPurple,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "Message from RIVO",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = RivoColors.PrimaryPurpleDark,
+                                    )
+                                    Text(
+                                        text = state.message,
+                                        fontSize = 12.sp,
+                                        color = RivoColors.PrimaryText,
+                                    )
+                                }
+                            }
                         }
                         state.expiresAt?.let { exp ->
                             Spacer(modifier = Modifier.height(2.dp))

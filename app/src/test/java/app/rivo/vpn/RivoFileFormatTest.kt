@@ -128,6 +128,55 @@ class RivoFileFormatTest {
         assertEquals(RivoReadResult.UnsupportedVersion(99), res)
     }
 
+    @Test
+    fun `optional Message from RIVO is encrypted inside payload and round-trips cleanly`() {
+        val secretNote = "Welcome from RIVO Support! Keep this secret."
+        val password = "strong-export-password"
+        val configs = listOf(
+            sampleConfig(name = "Node Alpha"),
+            sampleConfig(name = "Node Beta").copy(id = "cfg-2", username = "bob"),
+        )
+        val bytes = RivoFileFormat.write(
+            configs = configs,
+            options = RivoExportOptions(
+                title = "Pack Two",
+                password = password,
+                message = secretNote,
+            ),
+        )
+
+        // Ensure neither the embedded message nor config passwords appear as plaintext in the .rivo bytes
+        assertEquals(-1, bytes.indexOfSubArray(secretNote.toByteArray(Charsets.UTF_8)))
+        assertEquals(-1, bytes.indexOfSubArray("secret-password".toByteArray(Charsets.UTF_8)))
+        assertEquals(-1, bytes.indexOfSubArray(password.toByteArray(Charsets.UTF_8)))
+
+        val res = RivoFileFormat.read(bytes, password = password)
+        assertTrue(res is RivoReadResult.Success)
+        val success = res as RivoReadResult.Success
+        assertEquals(2, success.configs.size)
+        assertEquals(secretNote, success.message)
+    }
+
+    @Test
+    fun `invalid configuration inside decrypted payload is rejected atomically`() {
+        val validCfg = sampleConfig(name = "Valid Node")
+        val invalidCfg = sampleConfig(name = "Broken Key Node").copy(
+            id = "cfg-bad",
+            extras = mapOf(
+                VpnConfig.EXTRA_NAMESERVER to "t.example.com",
+                VpnConfig.EXTRA_PUBLIC_KEY to "not-a-valid-64-hex-key",
+            ),
+        )
+        val password = "valid-password"
+        val bytes = RivoFileFormat.write(
+            configs = listOf(validCfg, invalidCfg),
+            options = RivoExportOptions(title = "Mixed Pack", password = password),
+        )
+
+        val result = RivoFileFormat.read(bytes, password = password)
+        assertTrue(result is RivoReadResult.InvalidFile)
+    }
+
     private fun ByteArray.indexOfSubArray(sub: ByteArray): Int {
         outer@ for (i in 0..(size - sub.size)) {
             for (j in sub.indices) {

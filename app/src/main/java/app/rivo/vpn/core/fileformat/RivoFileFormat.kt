@@ -2,6 +2,7 @@ package app.rivo.vpn.core.fileformat
 
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.engine.EngineValidator
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -29,6 +30,7 @@ data class RivoMetadata(
 data class RivoPayload(
     val schema: String = RivoFileFormat.PAYLOAD_SCHEMA,
     val configs: List<VpnConfig>,
+    val message: String? = null,
 )
 
 data class RivoExportOptions(
@@ -37,6 +39,7 @@ data class RivoExportOptions(
     val expiresAt: Long? = null,
     val collectionName: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    val message: String? = null,
 )
 
 sealed class RivoReadResult {
@@ -44,6 +47,7 @@ sealed class RivoReadResult {
         val title: String,
         val configs: List<VpnConfig>,
         val expiresAt: Long?,
+        val message: String? = null,
     ) : RivoReadResult()
 
     data object EmptyFile : RivoReadResult()
@@ -86,6 +90,7 @@ object RivoFileFormat {
         configs: List<VpnConfig>,
         options: RivoExportOptions,
     ): ByteArray {
+        require(configs.isNotEmpty()) { "At least one configuration is required to export" }
         val cleanPassword = options.password
         require(cleanPassword.length >= MIN_PASSWORD_LENGTH) {
             "Password must be at least $MIN_PASSWORD_LENGTH characters"
@@ -129,10 +134,12 @@ object RivoFileFormat {
         headerOut.write(wrappedKey)
         val headerBytes = headerOut.toByteArray()
 
+        val cleanMessage = options.message?.trim()?.takeIf { it.isNotEmpty() }
         val payloadBytes = json.encodeToString(
             RivoPayload(
                 schema = PAYLOAD_SCHEMA,
                 configs = configs.map { it.copy(protocol = VpnProtocol.DNSTT) },
+                message = cleanMessage,
             )
         ).toByteArray(Charsets.UTF_8)
         val payloadNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
@@ -272,15 +279,28 @@ object RivoFileFormat {
             return RivoReadResult.InvalidFile("Unsupported payload schema ${payload.schema}")
         }
 
-        val validConfigs = payload.configs.filter { it.protocol == VpnProtocol.DNSTT }
-        if (validConfigs.isEmpty()) {
+        if (payload.configs.isEmpty()) {
             return RivoReadResult.EmptyConfigs
+        }
+
+        if (payload.configs.any { it.protocol != VpnProtocol.DNSTT }) {
+            return RivoReadResult.InvalidFile("Contains unsupported protocol configuration")
+        }
+
+        val validConfigs = payload.configs
+        for (cfg in validConfigs) {
+            val validationErrors = EngineValidator.validate(cfg)
+            if (validationErrors.isNotEmpty()) {
+                val label = cfg.name.ifBlank { "Unnamed" }
+                return RivoReadResult.InvalidFile("Invalid configuration \"$label\": ${validationErrors.first()}")
+            }
         }
 
         return RivoReadResult.Success(
             title = metadata.title,
             configs = validConfigs,
             expiresAt = metadata.expiresAt,
+            message = payload.message?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 

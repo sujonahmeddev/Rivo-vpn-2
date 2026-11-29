@@ -13,11 +13,14 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -32,11 +35,13 @@ import app.rivo.vpn.ui.screens.CollectionDetailScreen
 import app.rivo.vpn.ui.screens.ConfigsScreen
 import app.rivo.vpn.ui.screens.DnsttSshEditorScreen
 import app.rivo.vpn.ui.screens.ExportScreen
+import app.rivo.vpn.ui.screens.ExportSelectionScreen
 import app.rivo.vpn.ui.screens.HistoryScreen
 import app.rivo.vpn.ui.screens.HomeScreen
 import app.rivo.vpn.ui.screens.ImportDialogHost
 import app.rivo.vpn.ui.screens.LogsScreen
 import app.rivo.vpn.ui.screens.PerAppRoutingScreen
+import app.rivo.vpn.ui.screens.PlusMenuScreen
 import app.rivo.vpn.ui.screens.SettingsScreen
 import app.rivo.vpn.ui.screens.SplitTunnelingScreen
 import app.rivo.vpn.ui.screens.ToolDetailScreen
@@ -54,9 +59,13 @@ fun RivoAppShell(graph: AppGraph) {
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in Routes.TAB_ROUTES
 
+    val pendingImports by graph.pendingImportUris.collectAsStateWithLifecycle()
+    var launchingImportPicker by remember { mutableStateOf(false) }
+
     val importPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
+        launchingImportPicker = false
         if (uris.isNotEmpty()) {
             if (uris.size > 1) {
                 scope.launch {
@@ -68,7 +77,24 @@ fun RivoAppShell(graph: AppGraph) {
     }
 
     val openImportPicker: () -> Unit = {
-        importPickerLauncher.launch(arrayOf("*/*"))
+        if (!launchingImportPicker && pendingImports.isEmpty()) {
+            launchingImportPicker = true
+            runCatching {
+                importPickerLauncher.launch(arrayOf("*/*"))
+            }.onFailure { err ->
+                launchingImportPicker = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("Unable to open file picker: ${err.message ?: "unavailable"}")
+                }
+            }
+        }
+    }
+
+    fun navigateSingleTop(route: String) {
+        if (navController.currentDestination?.route == route) return
+        navController.navigate(route) {
+            launchSingleTop = true
+        }
     }
 
     Scaffold(
@@ -90,7 +116,7 @@ fun RivoAppShell(graph: AppGraph) {
                 RivoBottomBar(
                     currentTabRoute = currentRoute ?: Routes.HOME,
                     onSelectTab = { tab -> navigateToTab(navController, tab) },
-                    onAddClick = { navController.navigate(Routes.ADD_VPN) },
+                    onAddClick = { navigateSingleTop(Routes.PLUS_MENU) },
                 )
             }
         },
@@ -140,10 +166,19 @@ fun RivoAppShell(graph: AppGraph) {
                 )
             }
 
+            composable(Routes.PLUS_MENU) {
+                PlusMenuScreen(
+                    onBack = { navController.popBackStack() },
+                    onCustomClick = { navigateSingleTop(Routes.ADD_VPN) },
+                    onImportClick = openImportPicker,
+                    onExportClick = { navigateSingleTop(Routes.EXPORT_SELECT) },
+                )
+            }
+
             composable(Routes.ADD_VPN) {
                 AddVpnScreen(
                     onBack = { navController.popBackStack() },
-                    onNextDnsttSsh = { navController.navigate(Routes.DNSTT_SSH) },
+                    onNextDnsttSsh = { navigateSingleTop(Routes.DNSTT_SSH) },
                 )
             }
 
@@ -152,15 +187,27 @@ fun RivoAppShell(graph: AppGraph) {
                     graph = graph,
                     onBack = { navController.popBackStack() },
                     onSaved = {
-                        navController.popBackStack(Routes.CONFIGS, inclusive = false).let { popped ->
-                            if (!popped) {
-                                navController.popBackStack()
-                            }
+                        val poppedConfigs = navController.popBackStack(Routes.CONFIGS, inclusive = false)
+                        if (!poppedConfigs) {
+                            navController.popBackStack(Routes.HOME, inclusive = false)
                         }
                         scope.launch {
                             snackbarHostState.showSnackbar("DNSTT + SSH configuration saved")
                         }
                     },
+                )
+            }
+
+            composable(Routes.EXPORT_SELECT) {
+                ExportSelectionScreen(
+                    graph = graph,
+                    onBack = { navController.popBackStack() },
+                    onContinueExport = { target ->
+                        navController.navigate(Routes.export(target)) {
+                            launchSingleTop = true
+                        }
+                    },
+                    onOpenCustomSetup = { navigateSingleTop(Routes.ADD_VPN) },
                 )
             }
 

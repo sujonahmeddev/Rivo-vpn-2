@@ -9,8 +9,10 @@ object Routes {
     const val TOOLS = "tools"
     const val SETTINGS = "settings"
 
+    const val PLUS_MENU = "plus-menu"
     const val ADD_VPN = "add-vpn"
     const val DNSTT_SSH = "dnstt-ssh"
+    const val EXPORT_SELECT = "export-select"
     const val EXPORT_PATTERN = "export/{target}"
     const val COLLECTION_PATTERN = "collection/{collectionId}"
     const val TOOL_PATTERN = "tool/{toolId}"
