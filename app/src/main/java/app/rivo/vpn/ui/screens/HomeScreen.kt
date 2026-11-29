@@ -1,0 +1,1042 @@
+package app.rivo.vpn.ui.screens
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rivo.vpn.AppGraph
+import app.rivo.vpn.core.model.ConnectionStatus
+import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.HistoryResult
+import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.service.RivoVpnService
+import app.rivo.vpn.ui.components.DetailRow
+import app.rivo.vpn.ui.components.GlassCard
+import app.rivo.vpn.ui.components.ProtocolBadge
+import app.rivo.vpn.ui.components.RivoSectionLabel
+import app.rivo.vpn.ui.components.StatusDot
+import app.rivo.vpn.ui.theme.RivoColors
+import kotlinx.coroutines.delay
+
+@Composable
+fun HomeScreen(
+    graph: AppGraph,
+    onOpenLogs: () -> Unit,
+    onOpenSettingsTab: () -> Unit,
+    onOpenConfigsTab: () -> Unit,
+    onOpenHistory: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
+    val connState by graph.connectionStateHolder.state.collectAsStateWithLifecycle()
+    val throughputSamples by graph.connectionStateHolder.throughputSamples.collectAsStateWithLifecycle()
+    val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(
+        initialValue = app.rivo.vpn.core.model.AppSettings()
+    )
+    val configs by graph.configRepository.configsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val history by graph.historyRepository.historyFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val selectedConfig = remember(configs, settings.activeConfigId) {
+        if (!settings.activeConfigId.isNullOrBlank()) {
+            configs.firstOrNull { it.id == settings.activeConfigId }
+        } else {
+            null
+        } ?: configs.maxByOrNull { it.updatedAt }
+    }
+
+    var nowSeconds by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+    LaunchedEffect(connState.status, connState.sessionStartedAt) {
+        if (connState.status == ConnectionStatus.CONNECTED && connState.sessionStartedAt != null) {
+            while (true) {
+                nowSeconds = System.currentTimeMillis() / 1000L
+                delay(1000L)
+            }
+        }
+    }
+
+    var pendingConnectConfigId by remember { mutableStateOf<String?>(null) }
+
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val cfgId = pendingConnectConfigId
+            pendingConnectConfigId = null
+            RivoVpnService.startConnect(context, cfgId)
+        } else {
+            pendingConnectConfigId = null
+            graph.connectionStateHolder.setFailed("VPN permission was denied")
+        }
+    }
+
+    fun launchVpnPermissionOrConnect(configId: String) {
+        val prepareIntent = VpnService.prepare(context)
+        if (prepareIntent != null) {
+            pendingConnectConfigId = configId
+            vpnPermissionLauncher.launch(prepareIntent)
+        } else {
+            RivoVpnService.startConnect(context, configId)
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        val cfgId = pendingConnectConfigId
+        if (cfgId != null) {
+            launchVpnPermissionOrConnect(cfgId)
+        }
+    }
+
+    fun handleRingTap() {
+        if (settings.hapticFeedback) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        when (connState.status) {
+            ConnectionStatus.CONNECTED,
+            ConnectionStatus.CONNECTING,
+            ConnectionStatus.RECONNECTING -> {
+                RivoVpnService.startDisconnect(context)
+            }
+            else -> {
+                val target = selectedConfig
+                if (target == null) {
+                    graph.connectionStateHolder.setFailed(
+                        "No configuration selected. Import a .rivo file or create one in Configs."
+                    )
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    pendingConnectConfigId = target.id
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    launchVpnPermissionOrConnect(target.id)
+                }
+            }
+        }
+    }
+
+    val isConnected = connState.status == ConnectionStatus.CONNECTED
+    val durationText = if (isConnected && connState.sessionStartedAt != null) {
+        val elapsedSec = (nowSeconds - (connState.sessionStartedAt!! / 1000L)).coerceAtLeast(0L)
+        Formatters.formatDuration(elapsedSec)
+    } else {
+        "--:--"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 5.1 Top bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(RivoColors.PrimaryGradient),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "R",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Rivo VPN",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 2.sp,
+                    color = RivoColors.PrimaryText,
+                )
+                Text(
+                    text = "Private · Encrypted · Fast",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                )
+            }
+            Box {
+                IconButton(
+                    onClick = onOpenLogs,
+                    modifier = Modifier.testTag("home_logs_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Notifications,
+                        contentDescription = "Logs",
+                        tint = RivoColors.PrimaryText,
+                    )
+                }
+                if (connState.status == ConnectionStatus.FAILED) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 10.dp, end = 10.dp)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(RivoColors.Error),
+                    )
+                }
+            }
+            IconButton(
+                onClick = onOpenSettingsTab,
+                modifier = Modifier.testTag("home_settings_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = "Settings",
+                    tint = RivoColors.PrimaryText,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 5.2 Error banner
+        if (connState.status == ConnectionStatus.FAILED && !connState.errorMessage.isNullOrBlank()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { graph.connectionStateHolder.clearErrorToDisconnected() }
+                    .testTag("home_error_banner"),
+                shape = RoundedCornerShape(16.dp),
+                color = RivoColors.ErrorTintBg,
+                border = BorderStroke(1.dp, RivoColors.Error.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = "Error",
+                        tint = RivoColors.Error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = connState.errorMessage.orEmpty(),
+                        color = RivoColors.Error,
+                        fontSize = 13.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Dismiss error",
+                        tint = RivoColors.Error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        // 5.3 Status glass card
+        val (statusTitle, statusSubtitle, dotColor) = when (connState.status) {
+            ConnectionStatus.DISCONNECTED -> Triple(
+                "Disconnected",
+                "Tap the ring to connect",
+                RivoColors.MutedDot,
+            )
+            ConnectionStatus.CONNECTING -> Triple(
+                "Establishing tunnel…",
+                "Authenticating and negotiating keys",
+                RivoColors.PrimaryPurple,
+            )
+            ConnectionStatus.CONNECTED -> Triple(
+                "Protected connection",
+                connState.activeHost ?: selectedConfig?.endpointSummary ?: "DNSTT + SSH",
+                RivoColors.Success,
+            )
+            ConnectionStatus.RECONNECTING -> Triple(
+                "Reconnecting…",
+                "Network changed — rebuilding the tunnel",
+                RivoColors.Warning,
+            )
+            ConnectionStatus.DISCONNECTING -> Triple(
+                "Disconnecting…",
+                "Closing sessions and flushing state",
+                RivoColors.MutedDot,
+            )
+            ConnectionStatus.FAILED -> Triple(
+                "Connection failed",
+                "Tap the ring to try again",
+                RivoColors.Error,
+            )
+            ConnectionStatus.BLOCKED -> Triple(
+                "Kill switch — traffic blocked",
+                "Tunnel down — tap the ring to reconnect, or disconnect to release",
+                RivoColors.Error,
+            )
+        }
+        val showProtocolBadge = connState.activeProtocol != null || selectedConfig != null
+
+        GlassCard(
+            cornerRadius = 20.dp,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusDot(color = dotColor)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = statusTitle,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = RivoColors.PrimaryText,
+                    )
+                    Text(
+                        text = statusSubtitle,
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (showProtocolBadge) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ProtocolBadge((connState.activeProtocol ?: selectedConfig?.protocol ?: VpnProtocol.DNSTT).displayName)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 5.4 Glowing Ring Button
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlowingRingButton(
+                status = connState.status,
+                animationsEnabled = settings.animationsEnabled,
+                onClick = ::handleRingTap,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 5.5 Selected configuration row
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(onClick = onOpenConfigsTab)
+                .testTag("home_selected_config_row"),
+            shape = RoundedCornerShape(18.dp),
+            color = RivoColors.Card,
+            border = BorderStroke(1.dp, RivoColors.Border),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(RivoColors.SoftPurple),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VpnLock,
+                        contentDescription = null,
+                        tint = RivoColors.PrimaryPurple,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Selected configuration",
+                        fontSize = 11.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                    Text(
+                        text = selectedConfig?.name ?: "None — import a .rivo file",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = RivoColors.PrimaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open Configs",
+                    tint = RivoColors.SecondaryText,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 5.6 Four stat tiles
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StatTile(
+                icon = Icons.Filled.ArrowDownward,
+                iconTint = RivoColors.PrimaryPurple,
+                value = if (isConnected) Formatters.formatSpeed(connState.speedDownBps) else "0 B/s",
+                label = "Download",
+                modifier = Modifier.weight(1f),
+            )
+            StatTile(
+                icon = Icons.Filled.ArrowUpward,
+                iconTint = RivoColors.SecondaryPurple,
+                value = if (isConnected) Formatters.formatSpeed(connState.speedUpBps) else "0 B/s",
+                label = "Upload",
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            StatTile(
+                icon = Icons.Filled.Timer,
+                iconTint = RivoColors.Warning,
+                value = durationText,
+                label = "Duration",
+                modifier = Modifier.weight(1f),
+            )
+            StatTile(
+                icon = Icons.Filled.Speed,
+                iconTint = RivoColors.Success,
+                value = if (isConnected) Formatters.formatPing(connState.pingMs) else "—",
+                label = "Ping",
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 5.7 Live throughput glass card
+        GlassCard(
+            cornerRadius = 22.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RivoSectionLabel("Live throughput")
+                Text(
+                    text = "↓ ${Formatters.formatBytes(connState.bytesDown)}   ↑ ${Formatters.formatBytes(connState.bytesUp)}",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RivoColors.SecondaryText,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            ThroughputGraph(
+                samples = throughputSamples,
+                isConnected = isConnected,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // 5.8 Connection details glass card
+        val publicIpDisplay = when {
+            !isConnected -> "—"
+            connState.publicIp.isNullOrBlank() -> "Resolving…"
+            else -> connState.publicIp!!
+        }
+        val canCopyIp = isConnected &&
+            !connState.publicIp.isNullOrBlank() &&
+            connState.publicIp != "Resolving…" &&
+            connState.publicIp != "Unavailable"
+
+        GlassCard(
+            cornerRadius = 22.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            RivoSectionLabel("Connection details")
+            Spacer(modifier = Modifier.height(6.dp))
+            DetailRow(
+                label = "Public IP",
+                value = publicIpDisplay,
+                trailingContent = if (canCopyIp) {
+                    {
+                        IconButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Public IP", publicIpDisplay))
+                                Toast.makeText(context, "Public IP copied", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(24.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ContentCopy,
+                                contentDescription = "Copy public IP",
+                                tint = RivoColors.PrimaryPurple,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                } else null,
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            DetailRow(
+                label = "Protocol",
+                value = (connState.activeProtocol ?: selectedConfig?.protocol)?.displayName ?: "—",
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            DetailRow(
+                label = "Server",
+                value = connState.activeHost ?: selectedConfig?.endpointSummary ?: "—",
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            DetailRow(
+                label = "Ping / latency",
+                value = if (isConnected) Formatters.formatPing(connState.pingMs) else "—",
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            DetailRow(
+                label = "MTU",
+                value = "${settings.mtu}",
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // 5.9 Recent connections
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RivoSectionLabel("Recent connections")
+            Text(
+                text = "View all",
+                color = RivoColors.PrimaryPurple,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenHistory)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        val recentThree = history.take(3)
+        GlassCard(
+            cornerRadius = 20.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (recentThree.isEmpty()) {
+                Text(
+                    text = "No sessions recorded yet",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+            } else {
+                recentThree.forEachIndexed { index, item ->
+                    val ok = item.result == HistoryResult.SUCCESS || item.result == HistoryResult.STOPPED
+                    val totalBytes = item.bytesDown + item.bytesUp
+                    val shortDate = Formatters.formatDateTime(item.startedAt).take(12)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (ok) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                            contentDescription = null,
+                            tint = if (ok) RivoColors.Success else RivoColors.Error,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.configName,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = RivoColors.PrimaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${item.protocolLabel} · ${Formatters.formatDuration(item.durationSeconds)} · ⇅${Formatters.formatBytes(totalBytes)}",
+                                fontSize = 11.sp,
+                                color = RivoColors.SecondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = shortDate,
+                            fontSize = 11.sp,
+                            color = RivoColors.SecondaryText,
+                        )
+                    }
+                    if (index < recentThree.lastIndex) {
+                        HorizontalDivider(color = RivoColors.Hairline)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 5.10 Connection logs shortcut row
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(onClick = onOpenLogs),
+            shape = RoundedCornerShape(18.dp),
+            color = RivoColors.Card,
+            border = BorderStroke(1.dp, RivoColors.Border),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(RivoColors.SoftPurple),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.History,
+                        contentDescription = null,
+                        tint = RivoColors.PrimaryPurple,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Connection logs",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = RivoColors.PrimaryText,
+                    )
+                    Text(
+                        text = "Live engine and tunnel events",
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open Logs",
+                    tint = RivoColors.SecondaryText,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun GlowingRingButton(
+    status: ConnectionStatus,
+    animationsEnabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val (primaryColor, secondaryColor, coreLabel) = when (status) {
+        ConnectionStatus.DISCONNECTED -> Triple(RivoColors.PrimaryPurple, RivoColors.SecondaryPurple, "CONNECT")
+        ConnectionStatus.CONNECTING -> Triple(RivoColors.PrimaryPurple, RivoColors.SecondaryPurple, "LINKING")
+        ConnectionStatus.CONNECTED -> Triple(RivoColors.Success, RivoColors.SuccessSecondary, "ACTIVE")
+        ConnectionStatus.RECONNECTING -> Triple(RivoColors.Warning, RivoColors.WarningSecondary, "RELINKING")
+        ConnectionStatus.DISCONNECTING -> Triple(RivoColors.MutedDot, RivoColors.MutedSecondary, "CLOSING")
+        ConnectionStatus.FAILED -> Triple(RivoColors.Error, RivoColors.ErrorSecondary, "RETRY")
+        ConnectionStatus.BLOCKED -> Triple(RivoColors.Error, RivoColors.ErrorSecondary, "BLOCKED")
+    }
+
+    val rotationDurationMs = when {
+        !animationsEnabled -> 600_000
+        status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING -> 1300
+        status == ConnectionStatus.DISCONNECTING -> 2600
+        else -> 9000
+    }
+    val pulseDurationMs = when {
+        !animationsEnabled -> 600_000
+        status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING -> 650
+        else -> 2200
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "ring")
+    val angle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = rotationDurationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "ringRotation",
+    )
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.04f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = pulseDurationMs),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "ringPulse",
+    )
+
+    val sweepDegrees = if (status == ConnectionStatus.CONNECTED) 360f else 265f
+
+    Box(
+        modifier = Modifier
+            .size(244.dp)
+            .testTag("home_connect_ring"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val outerRadius = (size.minDimension / 2f) * 0.86f * if (animationsEnabled) pulse else 1f
+            val haloRadius = outerRadius + 10.dp.toPx()
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        primaryColor.copy(alpha = 0.22f),
+                        secondaryColor.copy(alpha = 0.08f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = haloRadius,
+                ),
+                radius = haloRadius,
+                center = center,
+            )
+
+            val arcDiameter = outerRadius * 2f
+            val topLeft = Offset(center.x - outerRadius, center.y - outerRadius)
+            val arcSize = Size(arcDiameter, arcDiameter)
+
+            rotate(degrees = if (animationsEnabled) angle else 0f, pivot = center) {
+                drawArc(
+                    brush = Brush.sweepGradient(
+                        colors = listOf(
+                            primaryColor.copy(alpha = 0.1f),
+                            secondaryColor,
+                            primaryColor,
+                        ),
+                        center = center,
+                    ),
+                    startAngle = 0f,
+                    sweepAngle = sweepDegrees,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+
+            val innerRingRadius = 83.dp.toPx()
+            drawCircle(
+                color = primaryColor.copy(alpha = 0.25f),
+                radius = innerRingRadius,
+                center = center,
+                style = Stroke(width = 2.dp.toPx()),
+            )
+        }
+
+        val interactionSource = remember { MutableInteractionSource() }
+        Surface(
+            modifier = Modifier
+                .size(150.dp)
+                .shadow(
+                    elevation = 14.dp,
+                    shape = CircleShape,
+                    ambientColor = primaryColor.copy(alpha = 0.35f),
+                    spotColor = primaryColor.copy(alpha = 0.35f),
+                )
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
+            shape = CircleShape,
+            color = Color.White,
+            border = BorderStroke(1.5.dp, primaryColor.copy(alpha = 0.18f)),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PowerSettingsNew,
+                    contentDescription = coreLabel,
+                    tint = primaryColor,
+                    modifier = Modifier.size(40.dp),
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = coreLabel,
+                    color = primaryColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 3.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    icon: ImageVector,
+    iconTint: Color,
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = RivoColors.Card,
+        border = BorderStroke(1.dp, RivoColors.Border),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(iconTint.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = value,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = RivoColors.PrimaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = label,
+                    fontSize = 10.sp,
+                    color = RivoColors.SecondaryText,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThroughputGraph(
+    samples: List<Long>,
+    isConnected: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (samples.size < 2) {
+        Box(
+            modifier = modifier,
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (isConnected) "Gathering samples…" else "The graph fills in while the tunnel is active",
+                style = MaterialTheme.typography.bodySmall,
+                color = RivoColors.SecondaryText,
+            )
+        }
+        return
+    }
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val padTop = 8.dp.toPx()
+        val padBottom = 8.dp.toPx()
+        val usableH = (h - padTop - padBottom).coerceAtLeast(1f)
+
+        // 3 faint horizontal grid lines
+        for (i in 1..3) {
+            val y = padTop + (usableH * i / 4f)
+            drawLine(
+                color = RivoColors.Border.copy(alpha = 0.7f),
+                start = Offset(0f, y),
+                end = Offset(w, y),
+                strokeWidth = 1.dp.toPx(),
+            )
+        }
+
+        val maxVal = (samples.maxOrNull() ?: 1L).coerceAtLeast(1024L).toFloat()
+        val count = samples.size
+        val stepX = w / (count - 1).coerceAtLeast(1)
+
+        val points = samples.mapIndexed { idx, v ->
+            val x = idx * stepX
+            val norm = (v.toFloat() / maxVal).coerceIn(0f, 1f)
+            val y = padTop + usableH * (1f - norm)
+            Offset(x, y)
+        }
+
+        val linePath = Path().apply {
+            moveTo(points.first().x, points.first().y)
+            for (i in 1 until points.size) {
+                val prev = points[i - 1]
+                val curr = points[i]
+                val midX = (prev.x + curr.x) / 2f
+                cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+            }
+        }
+
+        val fillPath = Path().apply {
+            addPath(linePath)
+            lineTo(points.last().x, h)
+            lineTo(points.first().x, h)
+            close()
+        }
+
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    RivoColors.PrimaryPurple.copy(alpha = 0.32f),
+                    RivoColors.PrimaryPurple.copy(alpha = 0.02f),
+                ),
+                startY = padTop,
+                endY = h,
+            ),
+        )
+        drawPath(
+            path = linePath,
+            color = RivoColors.PrimaryPurple,
+            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round),
+        )
+    }
+}

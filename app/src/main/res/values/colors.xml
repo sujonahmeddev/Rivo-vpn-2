@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="rivo_background">#F8F7FC</color>
+    <color name="rivo_primary_purple">#7950E8</color>
+    <color name="rivo_secondary_purple">#A78BFA</color>
+    <color name="rivo_primary_text">#211A31</color>
+</resources>

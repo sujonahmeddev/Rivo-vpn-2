@@ -1,0 +1,657 @@
+package app.rivo.vpn.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VpnLock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.rivo.vpn.ui.theme.RivoColors
+
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    containerColor: Color = RivoColors.GlassWhite,
+    borderColor: Color = RivoColors.GlassBorder,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(cornerRadius)
+    val clickModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null, // Tappable glass cards have NO ripple per design spec
+            onClick = onClick,
+        )
+    } else {
+        Modifier
+    }
+
+    Surface(
+        modifier = modifier
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                ambientColor = RivoColors.PrimaryPurple.copy(alpha = 0.09f),
+                spotColor = RivoColors.PrimaryPurple.copy(alpha = 0.12f),
+            )
+            .clip(shape)
+            .then(clickModifier),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun RivoSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text.uppercase(),
+        modifier = modifier,
+        color = RivoColors.SecondaryText,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.1.sp,
+    )
+}
+
+@Composable
+fun DetailRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = RivoColors.PrimaryText,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = RivoColors.SecondaryText,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(0.42f),
+        )
+        Row(
+            modifier = Modifier.weight(0.58f),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value,
+                color = valueColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.End,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (trailingContent != null) {
+                Spacer(modifier = Modifier.width(6.dp))
+                trailingContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun ProtocolBadge(
+    text: String = "DNSTT + SSH",
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(RivoColors.ProtocolBadgeBg)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            color = RivoColors.ProtocolBadgeText,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+fun StatusDot(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
+@Composable
+fun EmptyState(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    secondaryLinkLabel: String? = null,
+    onSecondaryLink: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .clip(CircleShape)
+                .background(RivoColors.SoftPurple),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = RivoColors.PrimaryPurple,
+                modifier = Modifier.size(38.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = RivoColors.PrimaryText,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = RivoColors.SecondaryText,
+            textAlign = TextAlign.Center,
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(modifier = Modifier.height(18.dp))
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                contentPadding = PaddingValues(horizontal = 22.dp, vertical = 11.dp),
+                modifier = Modifier.testTag("empty_state_action"),
+            ) {
+                Text(
+                    text = actionLabel,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                )
+            }
+        }
+        if (secondaryLinkLabel != null && onSecondaryLink != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            TextButton(onClick = onSecondaryLink) {
+                Text(
+                    text = secondaryLinkLabel,
+                    color = RivoColors.PrimaryPurple,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RivoTopBar(
+    title: String,
+    subtitle: String? = null,
+    onBack: () -> Unit,
+    actions: @Composable () -> Unit = {},
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("top_bar_back"),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = RivoColors.PrimaryText,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = RivoColors.PrimaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        actions()
+    }
+}
+
+@Composable
+fun RivoGradientPillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    testTag: String? = null,
+) {
+    val brush = if (enabled) {
+        RivoColors.PrimaryGradient
+    } else {
+        Brush.linearGradient(listOf(RivoColors.MutedSecondary, RivoColors.MutedSecondary))
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .clip(RoundedCornerShape(16.dp))
+            .background(brush)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+            )
+            if (trailingIcon != null) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RivoBottomBar(
+    currentTabRoute: String,
+    onSelectTab: (String) -> Unit,
+    onAddClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .height(84.dp),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(66.dp),
+            color = RivoColors.Card,
+            shadowElevation = 12.dp,
+        ) {
+            Column {
+                HorizontalDivider(color = RivoColors.Hairline, thickness = 1.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(65.dp)
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BottomBarItem(
+                        label = "Home",
+                        icon = Icons.Filled.Home,
+                        selected = currentTabRoute == "home",
+                        onClick = { onSelectTab("home") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tab_home"),
+                    )
+                    BottomBarItem(
+                        label = "Configs",
+                        icon = Icons.Filled.VpnLock,
+                        selected = currentTabRoute == "configs",
+                        onClick = { onSelectTab("configs") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tab_configs"),
+                    )
+                    Spacer(modifier = Modifier.width(76.dp))
+                    BottomBarItem(
+                        label = "Tools",
+                        icon = Icons.Filled.Build,
+                        selected = currentTabRoute == "tools",
+                        onClick = { onSelectTab("tools") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tab_tools"),
+                    )
+                    BottomBarItem(
+                        label = "Settings",
+                        icon = Icons.Filled.Settings,
+                        selected = currentTabRoute == "settings",
+                        onClick = { onSelectTab("settings") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tab_settings"),
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = 2.dp)
+                .size(64.dp)
+                .shadow(
+                    elevation = 12.dp,
+                    shape = CircleShape,
+                    ambientColor = RivoColors.PrimaryPurple,
+                    spotColor = RivoColors.PrimaryPurple,
+                )
+                .clip(CircleShape)
+                .background(RivoColors.PrimaryGradient)
+                .border(2.dp, Color.White, CircleShape)
+                .clickable(onClick = onAddClick)
+                .testTag("bottom_bar_add_button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = "Add VPN",
+                tint = Color.White,
+                modifier = Modifier.size(34.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BottomBarItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val color = if (selected) RivoColors.PrimaryPurple else RivoColors.SecondaryText
+    val interactionSource = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .height(56.dp)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = color,
+            modifier = Modifier.size(23.dp),
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun NewCollectionDialog(
+    title: String = "New collection",
+    onDismiss: () -> Unit,
+    onCreate: (name: String, colorHex: String) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var selectedColor by remember { mutableStateOf(RivoColors.CollectionColors.first()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RivoColors.Card,
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                color = RivoColors.PrimaryText,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
+                    label = { Text("Collection name") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it, color = RivoColors.Error) } },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RivoColors.PrimaryPurple,
+                        unfocusedBorderColor = RivoColors.Border,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = "Color",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = RivoColors.PrimaryText,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    RivoColors.CollectionColors.forEach { hex ->
+                        val color = parseHexColor(hex)
+                        val isSelected = selectedColor == hex
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(2.5.dp, RivoColors.PrimaryText, CircleShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { selectedColor = hex },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmed = name.trim()
+                    if (trimmed.isEmpty()) {
+                        error = "Name must not be empty"
+                    } else {
+                        onCreate(trimmed, selectedColor)
+                    }
+                },
+            ) {
+                Text("Create", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = RivoColors.SecondaryText)
+            }
+        },
+    )
+}
+
+@Composable
+fun DnsHelpDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RivoColors.Card,
+        title = {
+            Text(
+                text = "DNS Address",
+                fontWeight = FontWeight.Bold,
+                color = RivoColors.PrimaryText,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "The recursive DNS resolver this device will query — not your tunnel.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = RivoColors.PrimaryText,
+                )
+                Text(
+                    text = "Default: 8.8.8.8 (Google Public DNS). Any resolver that answers from your network works; a fast nearby resolver reduces latency. Append :port to change the port (default 53 for UDP).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                )
+                Text(
+                    text = "If your carrier blocks or poisons UDP/53, switch DNS transport to DoT (853) or DoH under Advanced Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                )
+                Text(
+                    text = "Nameserver is your tunnel's NS domain (e.g. t.example.com) — the domain you delegated to the dnstt server. Public Key is the server's 32-byte public key as 64 hex digits.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Got it", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
+
+fun parseHexColor(hex: String, fallback: Color = RivoColors.PrimaryPurple): Color {
+    return runCatching {
+        val clean = hex.trim().removePrefix("#")
+        val value = clean.toLong(16)
+        when (clean.length) {
+            6 -> Color((0xFF000000L or value).toInt())
+            8 -> Color(value.toInt())
+            else -> fallback
+        }
+    }.getOrDefault(fallback)
+}

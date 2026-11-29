@@ -1,0 +1,159 @@
+package app.rivo.vpn.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rivo.vpn.AppGraph
+import app.rivo.vpn.ui.components.EmptyState
+import app.rivo.vpn.ui.components.GlassCard
+import app.rivo.vpn.ui.components.ProtocolBadge
+import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.theme.RivoColors
+import kotlinx.coroutines.launch
+
+@Composable
+fun CollectionDetailScreen(
+    collectionId: String,
+    graph: AppGraph,
+    onBack: () -> Unit,
+    onOpenExport: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val collections by graph.configRepository.collectionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val configs by graph.configRepository.configsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    val collection = remember(collections, collectionId) {
+        collections.firstOrNull { it.id == collectionId }
+    }
+    val members = remember(configs, collectionId) {
+        configs.filter { it.collectionId == collectionId }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(RivoColors.Background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        RivoTopBar(
+            title = collection?.name ?: "Collection",
+            subtitle = "${members.size} configuration(s)",
+            onBack = onBack,
+            actions = {
+                IconButton(onClick = { onOpenExport("collection:$collectionId") }) {
+                    Icon(
+                        imageVector = Icons.Filled.Upload,
+                        contentDescription = "Export collection",
+                        tint = RivoColors.PrimaryPurple,
+                    )
+                }
+            },
+        )
+
+        if (members.isEmpty()) {
+            EmptyState(
+                icon = Icons.Filled.FolderSpecial,
+                title = "Empty collection",
+                subtitle = "Assign configurations to this collection from the Configs tab (multi-select → move).",
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(members, key = { it.id }) { cfg ->
+                    GlassCard(
+                        cornerRadius = 18.dp,
+                        contentPadding = PaddingValues(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(RivoColors.SoftPurple),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = cfg.protocol.shortCode,
+                                    fontWeight = FontWeight.Black,
+                                    color = RivoColors.PrimaryPurpleDark,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = cfg.name,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = RivoColors.PrimaryText,
+                                )
+                                Text(
+                                    text = cfg.endpointSummary,
+                                    fontSize = 12.sp,
+                                    color = RivoColors.SecondaryText,
+                                )
+                                ProtocolBadge(
+                                    text = cfg.protocol.displayName,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    scope.launch {
+                                        graph.configRepository.moveToCollection(listOf(cfg.id), null)
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Remove from collection",
+                                    tint = RivoColors.SecondaryText,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

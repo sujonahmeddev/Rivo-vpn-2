@@ -1,0 +1,6 @@
+{
+  "name": "Rivo VPN",
+  "description": "Private, encrypted DNSTT + SSH VPN client for Android with on-device .rivo archive encryption and real network diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

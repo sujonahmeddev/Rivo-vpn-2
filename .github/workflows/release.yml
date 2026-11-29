@@ -1,0 +1,107 @@
+name: Signed Production Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Sign Universal Production APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required signing secrets exist
+        env:
+          HAS_KS: ${{ secrets.RIVO_KEYSTORE_BASE64 != '' }}
+          HAS_SP: ${{ secrets.RIVO_KEYSTORE_PASSWORD != '' }}
+          HAS_KP: ${{ secrets.RIVO_KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KS" != "true" ] || [ "$HAS_SP" != "true" ] || [ "$HAS_KP" != "true" ]; then
+            echo "::error::Missing required GitHub Secrets (RIVO_KEYSTORE_BASE64, RIVO_KEYSTORE_PASSWORD, RIVO_KEY_PASSWORD). Refusing to build an unsigned or debug-signed production APK."
+            exit 1
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Decode production keystore
+        env:
+          RIVO_KEYSTORE_BASE64: ${{ secrets.RIVO_KEYSTORE_BASE64 }}
+        run: |
+          set +x
+          printf '%s' "$RIVO_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/rivo-release.jks"
+          test -s "${{ runner.temp }}/rivo-release.jks"
+
+      - name: Run unit tests, release lint, and universal signed APK build
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/rivo-release.jks
+          STORE_PASSWORD: ${{ secrets.RIVO_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RIVO_KEY_PASSWORD }}
+        run: gradle :app:testDebugUnitTest :app:lintVitalRelease :app:assembleRelease --stacktrace
+
+      - name: Verify production APK signature and reject debug certificates
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::Expected release APK not found at $APK_PATH"
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          echo "$VERIFY_OUT"
+          if echo "$VERIFY_OUT" | grep -qi "Android Debug"; then
+            echo "::error::APK is signed with Android Debug certificate; aborting production release."
+            exit 1
+          fi
+          VERSION_TAG="${GITHUB_REF_NAME:-manual}"
+          OUT_APK="app/build/outputs/apk/release/rivo-vpn-${VERSION_TAG}-universal.apk"
+          cp "$APK_PATH" "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          echo "RELEASE_APK=${OUT_APK}" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA=${OUT_APK}.sha256" >> "$GITHUB_ENV"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/rivo-release.jks"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rivo-vpn-universal-signed-apk
+          path: |
+            ${{ env.RELEASE_APK }}
+            ${{ env.RELEASE_SHA }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: |
+            ${{ env.RELEASE_APK }}
+            ${{ env.RELEASE_SHA }}

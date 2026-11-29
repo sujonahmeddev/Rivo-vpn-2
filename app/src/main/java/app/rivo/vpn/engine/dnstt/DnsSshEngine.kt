@@ -1,0 +1,249 @@
+package app.rivo.vpn.engine.dnstt
+
+import android.content.Context
+import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.data.repository.LogRepository
+import app.rivo.vpn.engine.EngineConnectResult
+import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.engine.TunnelStream
+import app.rivo.vpn.engine.VpnEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Collections
+import java.util.concurrent.TimeUnit
+
+class DnsSshEngine(
+    private val context: Context,
+    private val logRepository: LogRepository,
+) : VpnEngine {
+    private val sshEngine = SshTunnelEngine()
+
+    @Volatile
+    private var dnsttProcess: Process? = null
+
+    @Volatile
+    private var outputReaderThread: Thread? = null
+
+    override suspend fun connect(
+        config: VpnConfig,
+        timeoutOverrideMs: Int?,
+        protector: ((Socket) -> Boolean)?,
+    ): EngineConnectResult = withContext(Dispatchers.IO) {
+        val startMs = System.currentTimeMillis()
+        val errors = EngineValidator.validate(config)
+        if (errors.isNotEmpty()) {
+            return@withContext EngineConnectResult.Failure(errors.joinToString("; "))
+        }
+
+        val binaryResult = DnsttBinaryLocator.locate(context)
+        val binary = when (binaryResult) {
+            is DnsttBinaryResult.Missing -> {
+                val msg = binaryResult.errorMessage
+                logRepository.error(TAG, msg)
+                return@withContext EngineConnectResult.Failure(msg)
+            }
+            is DnsttBinaryResult.Found -> binaryResult.executable
+        }
+
+        val localPort = allocateLocalPort()
+            ?: return@withContext EngineConnectResult.Failure("Could not allocate a local TCP port for dnstt")
+
+        val transport = config.dnsTransport.lowercase()
+        val defaultDnsPort = if (transport == "dot") 853 else 53
+        val (hostOnly, parsedPort) = Formatters.parseHostAndOptionalPort(
+            config.host,
+            defaultPort = defaultDnsPort,
+        )
+        val resolverArg = "$hostOnly:${parsedPort ?: defaultDnsPort}"
+
+        val cmd = mutableListOf(binary.absolutePath)
+        when (transport) {
+            "udp" -> {
+                cmd += "-udp"
+                cmd += resolverArg
+            }
+            "dot" -> {
+                cmd += "-dot"
+                cmd += resolverArg
+            }
+            "doh" -> {
+                cmd += "-doh"
+                cmd += config.dohUrl.trim()
+            }
+        }
+        cmd += "-pubkey"
+        cmd += config.publicKey.trim()
+        cmd += config.nameserver.trim()
+        cmd += "127.0.0.1:$localPort"
+
+        logRepository.info(TAG, "Starting dnstt-client ($transport via ${if (transport == "doh") config.dohUrl.trim() else resolverArg}) on 127.0.0.1:$localPort")
+
+        val process = try {
+            val pb = ProcessBuilder(cmd)
+            pb.environment().clear()
+            pb.redirectErrorStream(true)
+            pb.start()
+        } catch (e: Exception) {
+            val msg = "Could not start the dnstt client (${e.message ?: e::class.java.simpleName})"
+            logRepository.error(TAG, msg)
+            return@withContext EngineConnectResult.Failure(msg)
+        }
+        dnsttProcess = process
+
+        val recentOutput = Collections.synchronizedList(ArrayList<String>())
+        outputReaderThread = Thread {
+            runCatching {
+                BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        val trimmed = line?.trim().orEmpty()
+                        if (trimmed.isNotEmpty()) {
+                            synchronized(recentOutput) {
+                                if (recentOutput.size >= 8) recentOutput.removeAt(0)
+                                recentOutput.add(trimmed)
+                            }
+                            logRepository.debug("dnstt", trimmed)
+                        }
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "rivo-dnstt-log"
+            start()
+        }
+
+        try {
+            // Wait up to 15s for the local listener to accept connections.
+            val listenerDeadline = System.currentTimeMillis() + 15_000L
+            var listenerReady = false
+            while (System.currentTimeMillis() < listenerDeadline) {
+                if (!isProcessAlive(process)) {
+                    break
+                }
+                val probeOk = runCatching {
+                    Socket().use { s ->
+                        s.connect(InetSocketAddress("127.0.0.1", localPort), 250)
+                    }
+                    true
+                }.getOrDefault(false)
+                if (probeOk) {
+                    listenerReady = true
+                    break
+                }
+                delay(150L)
+            }
+
+            if (!listenerReady) {
+                val exitDetail = if (!isProcessAlive(process)) {
+                    val code = runCatching { process.exitValue() }.getOrNull()
+                    val tail = synchronized(recentOutput) { recentOutput.lastOrNull() }
+                    buildString {
+                        append("dnstt client exited")
+                        if (code != null) append(" (code $code)")
+                        if (!tail.isNullOrBlank()) append(": $tail")
+                    }
+                } else {
+                    "The dnstt tunnel did not open its local listener on time (see logs for the client's own error)"
+                }
+                killProcess()
+                logRepository.error(TAG, exitDetail)
+                return@withContext EngineConnectResult.Failure(exitDetail)
+            }
+
+            val configTimeoutSec = (config.timeout.toIntOrNull() ?: 15).coerceIn(1, 300)
+            val sshTimeoutMs = timeoutOverrideMs ?: (configTimeoutSec * 1000)
+
+            sshEngine.connect(
+                localHost = "127.0.0.1",
+                localPort = localPort,
+                config = config,
+                timeoutMs = sshTimeoutMs,
+                protector = protector,
+            )
+            val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+            logRepository.info(
+                TAG,
+                "dnstt + SSH tunnel established (${config.nameserver}) in $elapsedMs ms"
+            )
+            EngineConnectResult.Success(elapsedMs)
+        } catch (ce: CancellationException) {
+            disconnect()
+            throw ce
+        } catch (e: SshConnectException) {
+            disconnect()
+            val msg = e.message ?: "SSH connection failed"
+            logRepository.error(TAG, msg)
+            EngineConnectResult.Failure(msg)
+        } catch (e: Exception) {
+            disconnect()
+            val msg = e.message ?: "Tunnel establishment failed"
+            logRepository.error(TAG, msg)
+            EngineConnectResult.Failure(msg)
+        }
+    }
+
+    override fun openStream(host: String, port: Int): TunnelStream {
+        return sshEngine.openStream(host, port)
+    }
+
+    override fun disconnect() {
+        sshEngine.disconnect()
+        killProcess()
+    }
+
+    override fun isConnected(): Boolean {
+        return sshEngine.isConnected() && dnsttProcess?.let { isProcessAlive(it) } == true
+    }
+
+    private fun killProcess() {
+        val p = dnsttProcess
+        dnsttProcess = null
+        if (p != null) {
+            runCatching { p.destroy() }
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    if (!p.waitFor(400L, TimeUnit.MILLISECONDS)) {
+                        p.destroyForcibly()
+                    }
+                } else {
+                    Thread.sleep(200L)
+                    if (isProcessAlive(p)) {
+                        p.destroy()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isProcessAlive(process: Process): Boolean {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            process.isAlive
+        } else {
+            try {
+                process.exitValue()
+                false
+            } catch (_: IllegalThreadStateException) {
+                true
+            }
+        }
+    }
+
+    private fun allocateLocalPort(): Int? {
+        return runCatching {
+            ServerSocket(0).use { it.localPort }
+        }.getOrNull()
+    }
+
+    companion object {
+        private const val TAG = "DNSTT+SSH"
+    }
+}

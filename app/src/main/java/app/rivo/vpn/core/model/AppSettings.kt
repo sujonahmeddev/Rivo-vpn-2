@@ -1,0 +1,37 @@
+package app.rivo.vpn.core.model
+
+data class AppSettings(
+    val autoConnect: Boolean = false,
+    val autoReconnect: Boolean = true,
+    val dns: String = "1.1.1.1",
+    val mtu: Int = 1500,
+    val connectTimeoutSeconds: Int = 10,
+    val language: String = "en",
+    val animationsEnabled: Boolean = true,
+    val hapticFeedback: Boolean = true,
+    val notifyConnection: Boolean = true,
+    val notifyTraffic: Boolean = false,
+    val notifyError: Boolean = true,
+    val exportPasswordProtection: Boolean = false,
+    val exportExpiryDays: Int = 0,
+    val activeConfigId: String? = null,
+    val perAppEnabled: Boolean = false,
+    val perAppMode: String = MODE_EXCLUDE,
+    val perAppPackages: Set<String> = emptySet(),
+    val killSwitchEnabled: Boolean = false,
+    val autoConnectWifi: Boolean = false,
+    val autoConnectMobile: Boolean = false,
+    val autoConnectSsids: Set<String> = emptySet(),
+) {
+    val isIncludeMode: Boolean
+        get() = perAppMode.equals(MODE_INCLUDE, ignoreCase = true)
+
+    companion object {
+        const val MODE_EXCLUDE = "exclude"
+        const val MODE_INCLUDE = "include"
+
+        fun clampMtu(value: Int): Int = value.coerceIn(576, 9000)
+
+        fun clampConnectTimeout(value: Int): Int = value.coerceIn(3, 120)
+    }
+}

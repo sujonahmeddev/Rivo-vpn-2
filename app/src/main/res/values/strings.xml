@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Rivo VPN</string>
+    <string name="vpn_notification_channel_name">Rivo VPN connection</string>
+    <string name="vpn_notification_channel_description">Persistent status and connection alerts for Rivo VPN tunnels.</string>
+</resources>

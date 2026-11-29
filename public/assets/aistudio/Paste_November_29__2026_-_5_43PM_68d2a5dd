@@ -1,0 +1,1109 @@
+You are an expert Android developer. Build a complete, production-quality Android
+app called "Rivo VPN" that is an EXACT replica of the specification below — same
+features, same behaviour, same UI text (verbatim English copy), same colors, same
+flows. Do not invent features, do not omit features, and do not add any protocol
+other than the single one specified.
+
+====================================================================
+0. HOW TO WORK
+====================================================================
+- Output a complete, compilable Android Studio project (all files, full code —
+  never placeholders, never "// TODO", never truncated functions).
+- If the project is too large for one reply, output it file-by-file in order and
+  say "CONTINUE" at the end of each part; wait for me to say "continue" and then
+  resume exactly where you stopped, without repeating finished files.
+- Build order: (1) project/gradle/manifest, (2) theme + shared components,
+  (3) data layer (database, settings, file format, security), (4) engine + VPN
+  service, (5) screens in navigation order, (6) tools. Keep package structure:
+  app.rivo.vpn with subpackages ui, ui.screens, ui.components, ui.navigation,
+  core.model, core.fileformat, core.security, data.db, data.prefs,
+  data.repository, engine, engine.dnstt, service, net.relay, net.tools.
+- After finishing, print a checklist mapping every numbered requirement in this
+  prompt to the file(s) that implement it.
+
+====================================================================
+1. NON-NEGOTIABLE RULES
+====================================================================
+1.1 SINGLE PROTOCOL: The app supports exactly ONE protocol: "DNSTT + SSH"
+    (a dnstt DNS tunnel carrying an SSH session). Never add VMess, VLESS,
+    Trojan, Shadowsocks, WireGuard, OpenVPN, Hysteria, proxies, subscriptions,
+    QR import, or any other protocol anywhere (UI, models, parsers).
+1.2 HONESTY: Nothing may be faked or simulated. If something cannot really be
+    done, show the real error. No fake success, no placeholder data, no mock
+    network results. Every number shown (speeds, ping, bytes, IP) must come from
+    real measurement on the device.
+1.3 UI LANGUAGE: English only. Use the EXACT copy strings given in this prompt.
+1.4 THEME: One light theme only (white + purple glassmorphism). No dark mode.
+1.5 No analytics, no accounts, no ads, no tracking, no cloud. All data stays on
+    the device. android:allowBackup="false".
+
+====================================================================
+2. APP IDENTITY & TECH STACK
+====================================================================
+- App name: Rivo VPN. Package/applicationId: app.rivo.vpn.
+- minSdk 24, targetSdk 34, compileSdk 34. versionName "1.1.4", versionCode 10104.
+- Kotlin + Jetpack Compose + Material 3, single Activity (AppCompatActivity),
+  Navigation Compose. NO Hilt — a hand-written DI object (AppGraph) created in
+  the Application class.
+- Room (DB version 3) for configs/collections/history/logs; DataStore
+  Preferences for settings; kotlinx.serialization for JSON.
+- SSH: JSch 0.1.55 (pure Java). DNS tunnel: external native dnstt client (see §13).
+- Launcher icon: purple rounded square with white "R" (provide PNG densities or
+  an adaptive icon equivalent). License of the app: Apache-2.0.
+- Developer shown in About: "sujonahmeddev". Repository:
+  https://github.com/sujonahmeddev/Rivo-VPN
+
+====================================================================
+3. DESIGN SYSTEM (exact values)
+====================================================================
+Colors (hex):
+  Background #F8F7FC · Card #FFFFFF · PrimaryPurple #7950E8 ·
+  SecondaryPurple #A78BFA · SoftPurple #EEE8FF · Border #E9E2F7 ·
+  PrimaryText #211A31 · SecondaryText #817A91 · Success #16A36A ·
+  Error #E5485D · Warning #E8A33A · PrimaryPurpleDark #5B32C9 ·
+  PrimaryPurpleLight #B9A3FF · translucent glass white #CCFFFFFF ·
+  success tint bg #E9FBF1 · error tint bg #FDE8EA · protocol badge bg #FFF4E0
+  with text #B06C00.
+Primary gradient: linear #7950E8 → #A78BFA (logo box, central + button, ring,
+Save/Next buttons).
+Components:
+- GlassCard: translucent white, 24dp rounded corners (16–20dp variants allowed
+  where specified), subtle purple-tinted shadow, 1dp white-ish border. Tappable
+  cards have NO ripple.
+- Bottom sheets: white, 26–30dp top rounded corners.
+- Section label: small caps-style purple-grey bold text ("RivoSectionLabel").
+- DetailRow: label (SecondaryText) left, SemiBold value right.
+- ProtocolBadge: small pill, text "DNSTT + SSH", bg #FFF4E0, text #B06C00, bold.
+- StatusDot: 10dp colored circle.
+- EmptyState: 88dp SoftPurple circle with 38dp purple icon, bold title, centred
+  grey subtitle, optional purple action pill-button.
+- Buttons: primary = PrimaryPurple fill or primary gradient, 14–16dp corners;
+  secondary = outlined.
+- All icons: Material Icons (Filled). Horizontal screen padding 18–20dp.
+- Material 3 typography defaults; headings ExtraBold/Black.
+Bottom bar (only on the 4 tab screens): white 66dp bar within a 78dp area,
+top hairline border; items Home (Home icon), Configs (VpnLock icon), [centre
+space], Tools (Build icon), Settings (Settings icon); icon 23dp, label 10sp;
+selected item PrimaryPurple + Bold, others SecondaryText. Centre: a 64dp
+gradient circle "+" button floating 18dp above the bar, 2dp white border,
+purple shadow, white "+" icon 34dp.
+
+====================================================================
+4. NAVIGATION & GLOBAL BEHAVIOUR
+====================================================================
+Routes: tabs home, configs, tools, settings; pushed: add-vpn, dnstt-ssh,
+export/{target} (target = all | ids:<csv> | collection:<id>),
+collection/{collectionId}, tool/{toolId}, per-app, split-tunneling,
+device-access, logs, history, about.
+Rules:
+- Bottom bar visible ONLY on tab routes.
+- Tab switching: pop to Home as root with saveState/restoreState; tapping the
+  current tab does nothing; each tab keeps its scroll/search state. Android Back
+  from any tab returns to Home; Back from Home exits the app. Pushed screens pop
+  normally. (In-app shortcuts to a tab, e.g. Home's profile icon, must use the
+  SAME tab navigation, never a plain push.)
+- Snackbar: dark #211A31 background, white text.
+- Import is a root-level dialog host (§11) visible above any screen; multiple
+  files are processed one at a time in a queue.
+- Connection state machine (enums, used app-wide): DISCONNECTED, CONNECTING,
+  CONNECTED, RECONNECTING, DISCONNECTING, FAILED, BLOCKED (kill switch).
+  A process-wide state holder exposes: status, errorMessage, activeConfigId,
+  activeConfigName, activeHost, activeProtocol, sessionStartedAt, cumulative
+  bytesDown/bytesUp, packetsDown/packetsUp, instantaneous down/up bytes-per-
+  second (updated every second with millisecond-precise deltas), pingMs,
+  publicIp.
+- On app launch and on device boot (BootReceiver, RECEIVE_BOOT_COMPLETED): if
+  Auto connect is enabled, connect with the selected config (saved active id,
+  else most recently updated).
+
+====================================================================
+5. SCREEN: HOME (route home) — fully scrollable column, 20dp side padding
+====================================================================
+5.1 Top bar: 46dp gradient box (14dp corners) with white bold "R"; beside it
+    "Rivo VPN" (ExtraBold, letterSpacing 2) over "Private · Encrypted · Fast"
+    (small, SecondaryText). Right: bell icon — red dot at its corner when status
+    is FAILED; opens Logs. Person icon — goes to Settings TAB.
+5.2 Error banner (only when FAILED and an error message exists): bg #FDE8EA,
+    1dp Error-tinted border, 16dp corners, warning icon, the full error text,
+    a small ×. Tapping anywhere dismisses: clears the error AND resets status
+    FAILED -> DISCONNECTED.
+5.3 Status glass card: StatusDot + bold status title + small subtitle + (when
+    known) ProtocolBadge on the right. Exact mapping:
+      DISCONNECTED  "Disconnected"                     / "Tap the ring to connect"
+      CONNECTING    "Establishing tunnel…"             / "Authenticating and negotiating keys"
+      CONNECTED     "Protected connection"             / active host, else selected config endpoint
+      RECONNECTING  "Reconnecting…"                    / "Network changed — rebuilding the tunnel"
+      DISCONNECTING "Disconnecting…"                   / "Closing sessions and flushing state"
+      FAILED        "Connection failed"                / "Tap the ring to try again"
+      BLOCKED       "Kill switch — traffic blocked"    / "Tunnel down — tap the ring to reconnect, or disconnect to release"
+    Dot colors: grey, purple, Success green, Warning amber, grey, Error red,
+    Error red (same order).
+5.4 Glowing Ring Button (centrepiece): 244dp area, 150dp white circular core.
+    Outer rotating sweep-gradient arc (265°, or full 360° when CONNECTED) with
+    glow halo + subtle breathing pulse; inner crisp ring. Rotation speed: 9s
+    idle, 1.3s when CONNECTING/RECONNECTING (+ fast 650ms pulse), 2.6s when
+    DISCONNECTING, almost static when animations are disabled in settings.
+    Ring colors: purple (disconnected/connecting), Success green (connected,
+    secondary #4ADE9A), Warning amber (reconnecting, secondary #F5C575), grey
+    (disconnecting), Error red (failed/blocked, secondary #FF8A97). Core shows a
+    power glyph drawn in the ring color above a label (12sp, letterSpacing 3,
+    ExtraBold): CONNECT / LINKING / ACTIVE / RELINKING / CLOSING / RETRY /
+    BLOCKED per status.
+    TAP BEHAVIOUR (exact): if CONNECTED/CONNECTING/RECONNECTING -> disconnect.
+    Otherwise start connect flow: (a) on Android 13+ request POST_NOTIFICATIONS;
+    (b) if VpnService.prepare() returns an intent, launch the system VPN
+    permission dialog and connect only after it returns; (c) else start the VPN
+    foreground service with ACTION_CONNECT + the selected config id. Selected
+    config = saved active id, else most recently updated config. If NO config
+    exists at all: set status FAILED with error "No configuration selected.
+    Import a .rivo file or create one in Configs."
+5.5 "Selected configuration" row (white card): VpnLock purple icon, small label
+    "Selected configuration", bold config name (max 1 line) or
+    "None — import a .rivo file", chevron right. Tapping opens the Configs TAB.
+5.6 Four stat tiles (white cards, icon + value + 10sp label): Download (purple
+    download icon), Upload (SecondaryPurple upload icon), Duration (Warning
+    timer icon), Ping (Success speed icon). When not connected: speeds "0 B/s",
+    Duration "--:--", Ping "—". When connected: live values; Duration counts up
+    every second from session start (MM:SS, H:MM:SS beyond an hour).
+5.7 "Live throughput" glass card: header label + right-aligned "↓ X   ↑ Y"
+    total bytes. 140dp line graph of the last 60 seconds of combined
+    (down+up) bytes/sec samples (1 sample/sec, only while CONNECTED; cleared on
+    disconnect): purple 2.5dp smooth line, purple gradient fill under it (0.32
+    -> 0.02 alpha), 3 faint horizontal grid lines. If fewer than 2 samples show
+    text instead: "Gathering samples…" (connected) or "The graph fills in while
+    the tunnel is active".
+5.8 "Connection details" glass card (DetailRows with hairline dividers):
+    "Public IP" (while CONNECTED, fetched once per session over the tunnel via
+    https://api.ipify.org with ipwho.is fallback for geo; shows "Resolving…"
+    meanwhile, "Unavailable" on failure, "—" when disconnected; a copy icon
+    appears when a real IP is shown and copies it to the clipboard),
+    "Protocol", "Server" (active host else selected config's endpoint),
+    "Ping / latency" (live), "MTU" (settings value).
+5.9 "Recent connections": header row with section label + bold purple
+    "View all" (opens History). Latest 3 history entries: green check circle
+    (result SUCCESS or STOPPED) or red error circle (FAILED), bold config name,
+    "<protocol> · <duration> · ⇅<total bytes>", date on the right (first 12
+    chars of the formatted date-time). Empty: "No sessions recorded yet".
+5.10 "Connection logs" shortcut row: History icon, "Connection logs" /
+    "Live engine and tunnel events", chevron -> Logs screen.
+
+====================================================================
+6. SCREEN: CONFIGS (route configs)
+====================================================================
+6.1 Header: "Configurations" (titleLarge ExtraBold) + "<N> saved · DNSTT +
+    SSH only". Right icons: Sort, Auto Best Config (AutoAwesome/sparkle icon),
+    multi-select toggle (checkbox icon).
+    Sort menu: "Recently updated" (default; updatedAt desc), "Name (A–Z)",
+    "Favorites first" (favorites first, then updatedAt desc); current has ✓.
+6.2 Search field (16dp corners, search icon, clear × when non-empty), hint
+    "Search name, host, username…". Matches (case-insensitive substring) name,
+    host, username, protocol label, comment.
+6.3 Tab pills: "Configs" and "Collections (<count>)"; selected = purple filled
+    white text, other = SoftPurple with PrimaryPurpleDark text.
+6.4 CONFIGS TAB — filter chips: "★ Favorites" and "All" (mutually exclusive;
+    Favorites shows only favorites).
+6.5 Config card (glass, 18dp): left 52dp SoftPurple tile (16dp corners) with
+    protocol's first 2 letters "DN" (Black, PrimaryPurpleDark, 15sp). Name
+    (bold, 1 line, ellipsis); if it's the active config, a green "ACTIVE" tag
+    (bg #E9FBF1, Success text, 9sp ExtraBold). Second line: endpoint summary
+    "host:port" plus "  ·  username" when username non-blank. Third row:
+    ProtocolBadge + (when expiresAt set) relative expiry text (Error red when
+    already expired, else Warning). Right column: favorite heart (filled
+    Error-red when favorite, else SecondaryText outline; 20dp in a 38dp button)
+    and a ⋮ menu: Details / Rename / Duplicate / Export / Delete.
+    Card tap: detail sheet (6.7); in selection mode: toggles selection.
+    Duplicate: saves a copy with new UUID, name "<name> (copy)", fresh createdAt.
+    Rename dialog: title "Rename configuration", single-line Name field
+    (prefilled), "Cancel" / bold purple "Rename"; empty trimmed name = no-op.
+    Delete dialog: title `Delete "<name>"?`, body "This permanently removes the
+    configuration and its stored credentials from this device.", "Cancel" /
+    bold red "Delete".
+6.6 Empty states: (a) zero configs and no search/filter: EmptyState with
+    FileDownload icon, title "No configurations yet", subtitle "Import a .rivo
+    file, or build your own DNSTT + SSH configuration.", purple action button
+    "Import .rivo" (opens the system file picker), and below it a bold purple
+    text link "Create custom configuration" (opens the Add VPN flow, §7).
+    (b) search/filter without matches: Search icon, "No matches" / "Nothing
+    matches the current search or filters."
+6.7 Config detail bottom sheet (white, 26dp top corners, scrollable): header =
+    config name (titleMedium ExtraBold) + endpoint summary + ProtocolBadge
+    right. Green check row: "Built-in DNSTT + SSH engine available". Detail
+    lines (label fixed 110dp width): "Username" (value or "—"), "Password"
+    ("••••••••" or "—"), "Created" (date-time), "Expires" (only when set),
+    "Comment" (only when non-blank), then every extras entry: keys whose name
+    matches regex (?i)(pass|key|secret|uuid|token|psk) ALWAYS show "••••••••",
+    other keys show their value. Button row 1: purple filled "Set active"
+    (or "Selected ✓" when already active; sets the saved active id and closes)
+    + outlined "Export" (-> Export screen for this config). Button row 2:
+    outlined "Test connection" (Science/flask icon) + outlined "Duplicate".
+    Test behaviour: run engine validation first — invalid => red error text
+    (errors joined "; "). Else REALLY connect with the engine with a 12-second
+    timeout, showing spinner + "Testing…"; success => green text
+    "Reachable — handshake <N> ms" and disconnect immediately; failure => red
+    real error, or "No response (timeout)". Bottom-right red "Delete" (icon +
+    text) opens the delete dialog.
+6.8 MULTI-SELECT MODE: header replaced by a SoftPurple bar: × (exit), bold
+    "<N> selected" (PrimaryPurpleDark), "All" text button (selects all
+    currently filtered configs), export icon, move-to-collection icon (dropdown:
+    "Remove from collection" + each collection with its color dot), red delete
+    icon. Cards show a leading checkbox (checked = purple filled). Selection
+    auto-exits when it becomes empty; exiting clears selection. Bulk delete
+    dialog: `Delete <N> configuration(s)?` / "This permanently removes the
+    selected configurations." / "Cancel" / red "Delete all". Export icon goes
+    to Export with target ids:<selected ids>.
+6.9 AUTO BEST CONFIG dialog (opens from the sparkle icon; runs automatically):
+    Intro text: "Invalid and unsupported configurations are filtered out first;
+    survivors are ranked by real measured TCP latency (3 probes, median).
+    Nothing is chosen by name or port alone." While running: spinner +
+    "Validating and probing <N> configuration(s)…". Logic: filter out configs
+    failing engine validation or expired; probe survivors' endpoint TCP connect
+    3 times, use the median; cache results for 10 minutes. Each row: ✓ green /
+    ✗ red icon, config name (winner gets "  ★ best"), and a human reason line
+    (why eligible with its latency, or why rejected). If from cache, show amber
+    "Showing cached measurements from <N>s ago (10-minute cache)." If no winner:
+    red "No configuration passed. Every candidate was invalid, unsupported,
+    expired, or unreachable — fix or import a working configuration, then run
+    again." Buttons: "Run"/"Re-run" (invalidates cache), "Close", and when a
+    winner exists "Connect best" — which sets it active and connects
+    immediately; if VPN permission was never granted, show a long toast
+    "Grant the VPN permission from the Home screen once, then try again"
+    instead.
+6.10 COLLECTIONS TAB: header "Collections" + AssistChip "+ New collection".
+    Collection card: 44dp tile with the collection color at 16% alpha and a 16dp
+    color dot, bold name, "<N> configuration(s)", icon buttons: export
+    (purple), rename (grey), delete (red). Rename dialog "Rename collection".
+    Delete dialog: `Delete collection "<name>"?` / "The collection is removed;
+    its configurations are kept and simply become uncategorized." (configs are
+    NOT deleted; their collectionId is cleared). Empty: EmptyState
+    FolderSpecial icon, "No collections yet" / "Group configurations into
+    collections — for example per country, per provider or per purpose."
+    New Collection dialog (§14.3). NOTE: a Collection Detail screen exists
+    (§9.7) with its route, but in this UI collection cards do NOT navigate on
+    tap — preserve exactly that.
+6.11 Floating action button: on the CONFIGS tab only, when not in selection
+    mode: 54dp PrimaryPurple circle, white "+" (bottom-right, 20dp/22dp
+    margins). Opens the Add VPN flow (§7).
+
+====================================================================
+7. FLOW: ADD VPN — SELECT PROTOCOL (route add-vpn) -> CONFIG EDITOR
+====================================================================
+7.1 Both "+" buttons (bottom-bar centre and Configs FAB) open this screen.
+    There is NO quick-actions bottom sheet in the app; Import/Export/New
+    Collection live only where this prompt places them elsewhere.
+7.2 Layout: top row: back arrow (left), centred title "Add VPN", right a
+    purple circular "?" help button. Decorative header: a light world-map
+    illustration with a purple gradient shield containing a white "+", orbit
+    rings and dots around it. Big title "Select Protocol", subtitle "Choose a
+    protocol to add a new VPN configuration". ONE protocol card: small purple
+    "Available" badge at its top-left; purple tile with a white terminal
+    (">_") icon; bold "DNSTT + SSH"; under it "Fast & Secure Connection"; on
+    the right a selected (filled purple) radio circle. Below: a SoftPurple
+    note box with a lightbulb icon: "More protocols will be available in
+    future updates." Bottom: full-width gradient pill button "Next >" which
+    opens the editor (§8). Light purple wave decoration at the bottom of the
+    screen. The "?" button opens the same DNS Address help dialog as §8.4.
+
+====================================================================
+8. SCREEN: DNSTT + SSH CONFIGURATION (editor, route dnstt-ssh)
+====================================================================
+8.1 Header: back arrow at left (NO "Cancel"/"Save" text buttons anywhere), a
+    two-line centred title "DNSTT + SSH" / "Configuration", and a purple
+    circular "?" button at right (opens the §8.4 dialog). Below, a purple wave
+    header band holding a protocol card: purple tile with white terminal icon,
+    bold "DNSTT + SSH", subtitle "Configure your server details".
+8.2 Fields are white rounded cards, each with a purple leading icon, a bold
+    dark label and a grey placeholder; focused border is PrimaryPurple. There
+    are EXACTLY SIX primary fields, in this order:
+      1. Remarks (edit/pencil icon), default value "DNSTT + SSH",
+         placeholder "e.g. My SSH Server".
+      2. DNS address (globe icon), default "8.8.8.8", label with small "?"
+         help icon at its right (opens §8.4 dialog). The resolver address;
+         an optional ":port" suffix is allowed (default port 53).
+      3. Nameserver, placeholder "ns.example.com".
+      4. Public key (key icon): input filter allows ONLY hex characters
+         (0-9, a-f, A-F) while typing; monospace font; must be exactly 64 hex
+         digits.
+      5. Username (person icon), placeholder "Enter username".
+      6. Password (lock icon), placeholder "Enter password", eye toggle
+         (show/hide) at right.
+8.3 "Advanced Settings (Optional)": a collapsible row (gear icon + chevron).
+    Inside: SSH Port (numeric-only input, default "22"); "DNS transport"
+    chips "UDP :53" / "DoT :853" / "DoH (HTTPS)" (single choice, default udp);
+    DoH URL field (default "https://dns.google/dns-query") SHOWN ONLY when DoH
+    is selected; Host key fingerprint (optional) — pins the SSH server key;
+    Keep-alive (s) (numeric, default "30") and Timeout (s) (numeric, default
+    "15") side by side; Private key (optional, PEM) multiline field
+    (placeholder "-----BEGIN OPENSSH PRIVATE KEY-----").
+8.4 DNS Address help dialog — title "DNS Address", button "Got it", body
+    (verbatim paragraphs):
+      "The recursive DNS resolver this device will query — not your tunnel."
+      "Default: 8.8.8.8 (Google Public DNS). Any resolver that answers from
+      your network works; a fast nearby resolver reduces latency. Append :port
+      to change the port (default 53 for UDP)."
+      "If your carrier blocks or poisons UDP/53, switch DNS transport to DoT
+      (853) or DoH under Advanced Settings."
+      "Nameserver is your tunnel's NS domain (e.g. t.example.com) — the domain
+      you delegated to the dnstt server. Public Key is the server's 32-byte
+      public key as 64 hex digits."
+8.5 Below the fields, an info card "How it works": "How it works: the bundled,
+    source-built dnstt client carries SSH inside DNS queries to your recursive
+    resolver. Your traffic never leaves the tunnel except as DNS. If the tunnel
+    cannot be established, connecting fails with an explicit error — nothing is
+    simulated."
+8.6 Bottom: ONE full-width gradient button "Save Configuration" (save icon).
+    SAVE BEHAVIOUR: run the real engine validation (§12.1). Any typing in any
+    field clears the displayed errors. If invalid: do NOT save; show a red
+    error card under the form: bold "Cannot save — fix the following:" then one
+    "• <error>" line per error. If valid: save to the database, log
+    `Saved configuration "<name>"`, pop back, and show snackbar "DNSTT + SSH
+    configuration saved". FIELD-TO-DATA MAPPING: Remarks -> VpnConfig.name;
+    DNS address -> VpnConfig.host; VpnConfig.port is ALWAYS 53; username and
+    password map directly; extras map: nameserver, publicKey, sshPort,
+    dnsTransport ("udp"/"dot"/"doh"), dohUrl (only included when transport is
+    doh), hostKeyFingerprint (only when non-blank), keepAlive, timeout,
+    privateKey (only when non-blank). New configs get a fresh UUID id.
+
+====================================================================
+9. OTHER SCREENS
+====================================================================
+9.1 SETTINGS (route settings). Title "Settings". Sections = purple-grey
+    section label + white card of rows (purple icon 21dp + bold title + small
+    subtitle; switch rows at right, navigation rows with a chevron button).
+    Every toggle saves immediately to DataStore. Rows (title / subtitle /
+    control / default / behaviour):
+    GENERAL:
+    - Language / "English (only language shipped in this build)" / chevron ->
+      dialog title "Language": "This build ships English only. Additional
+      languages can be added by translating res/values/strings.xml — see
+      README.md." Button "OK". (No language change.)
+    - Animations / "Ring sweep, pulse and graph motion" / switch / ON.
+    - Haptic feedback / "Subtle vibration on connect/disconnect actions" /
+      switch / ON.
+    CONNECTION:
+    - Auto connect / "Reconnect to the last configuration on app launch and
+      after boot" / switch / OFF.
+    - Auto reconnect / "Rebuild the tunnel automatically when the default
+      network changes (up to 3 attempts)" / switch / ON.
+    - DNS / "Resolver used by the tunnel: <current>" / chevron -> radio dialog
+      "Tunnel DNS resolver": options 1.1.1.1 "Cloudflare — fast,
+      privacy-respecting", 1.0.0.1 "Cloudflare (secondary)", 8.8.8.8 "Google
+      Public DNS", 9.9.9.9 "Quad9 — blocks malicious domains", plus a custom IP
+      field with "Apply custom"; "Done" closes. Default 1.1.1.1.
+    - MTU / "Tunnel MTU: <current> bytes" / chevron -> radio dialog "Tunnel
+      MTU": 1500 "Standard Ethernet", 1420 "WireGuard-style headroom", 1280
+      "Safe for cellular/PPPoE", 576 "Maximum compatibility", custom field
+      "Custom MTU (576–9000)" (clamped to 576..9000). Default 1500. Numeric
+      custom input shows error "Enter a valid number" for non-numbers.
+    - Connect timeout / "Engine handshake timeout: <current>s" / chevron ->
+      radio dialog "Connect timeout": 5/10/15/30 seconds + custom
+      "Custom seconds (1–120)" (stored value clamped 3..120). Default 10.
+    - Per-app routing / dynamic subtitle: OFF => "All traffic uses the tunnel —
+      tap to choose apps to exclude or include"; ON =>
+      "<Only|Exclude> selected · <N> app(s) — applies on next connect" /
+      chevron -> PerApp screen (9.4).
+    - Smart Split Tunneling / "<mode label> — same routing, visual overview" /
+      chevron -> Split screen (9.5).
+    - Kill switch / "If the tunnel dies unexpectedly, hold a blocking interface
+      so traffic cannot leave unprotected. App-level protection — for OS
+      lockdown also enable \"Block connections without VPN\" in Android's VPN
+      settings for Rivo VPN." / switch / OFF (behaviour §13.5).
+    AUTO-CONNECT RULES:
+    - On Wi-Fi / "Connect the saved configuration when a Wi-Fi network becomes
+      the default (needs \"Auto connect\" on)" / switch / OFF.
+    - On mobile data / same wording for mobile data / switch / OFF.
+    - Selected Wi-Fi networks / empty: "None — tap to add network names (SSIDs)
+      that always trigger a connection"; else the sorted SSIDs joined ", " /
+      chevron -> dialog "Selected Wi-Fi networks": explanation "Comma-separated
+      network names (SSIDs). Joining one of these networks triggers an
+      auto-connect even when the generic Wi-Fi rule is off. Matching needs the
+      SSID Android reports (Android 12+); on older versions only the generic
+      rules apply." + field (hint "HomeWiFi, OfficeNet") + "Cancel"/"Save".
+    - Note under the card: "Rules run while the app process is alive and after
+      boot. Android can always stop background apps — no VPN app can guarantee
+      a reaction while force-stopped."
+    CONFIG MANAGEMENT:
+    - Import duplicates (info row, not tappable) / "Identical configurations
+      (same protocol, host, port, user and SNI/path) are skipped automatically
+      on import."
+    - Password-protect exports / "New .rivo exports require a password by
+      default" / switch / OFF (sets the Export screen's default).
+    - Default export expiry / "No default expiry" or "Exports expire after
+      <N> days" / radio dialog "Default export expiry": 0 "No expiry", 7,
+      30, 90, 365 ("1 year"). Default 0.
+    BACKUP & RESTORE:
+    - Export configuration backup (.rivo) / "Encrypt all configurations into a
+      portable, optionally password-protected archive" -> Export, target all.
+    - Restore from backup (.rivo) / "Import an exported .rivo archive —
+      recipient-restricted files enforce this device's access token" -> file
+      picker -> import dialog (§11).
+    ACCESS TOKEN MANAGER:
+    - Access token / "View, copy and understand this device's token — required
+      for recipient-restricted .rivo files" -> Device Access (9.3).
+    SECURITY (info rows only):
+    - Encrypted storage / "Passwords, private keys and tokens are stored
+      on-device encrypted with AES-256-GCM (seed derived from this device).
+      Nothing is uploaded."
+    - Transport verification / "SSH host keys can be pinned by SHA-256
+      fingerprint (recommended); TLS transports verify certificates by default
+      — insecure mode is explicit opt-in per configuration."
+    - Token honesty note / "Device tokens gate which devices may open
+      recipient-restricted exports. They are client-side controls, not
+      server-enforced licensing — a determined attacker with the file could
+      strip them."
+    NOTIFICATIONS:
+    - Connection notifications / "Show the persistent notification while the
+      tunnel is up" / ON.
+    - Traffic notifications / "Include live byte counts in the notification" /
+      OFF.
+    - Error notifications / "Alert when the tunnel drops or authentication
+      fails" / ON.
+    PRIVACY:
+    - Local data only (info) / "Configurations, history and logs never leave
+      this device. No analytics, no accounts, no tracking."
+    - Clear connection history -> confirm dialog "Clear connection history?" /
+      "Every recorded session (configuration, duration, bytes transferred)
+      will be deleted from this device." / confirm button "Clear history" (red).
+    - Clear logs -> "Clear logs?" / "Stored connection and engine logs will be
+      deleted from this device." / "Clear logs" (red).
+    - Open log viewer / "Inspect or export the current logs" -> Logs.
+    DEBUG & DIAGNOSTICS:
+    - Debug logs / "Ring-buffer of connection and engine logs — copy for
+      support" -> Logs.
+    - Export diagnostic report / "Logs capture every engine and connection
+      event; for live end-to-end probes use Tools → Connection Diagnostics" ->
+      Logs.
+    ABOUT:
+    - About Rivo VPN / "Version <installed versionName> — Apache-2.0" -> About.
+    Footer text: "Rivo VPN • sujonahmeddev/Rivo-VPN\nNo analytics. No accounts.
+    No cloud."
+
+9.2 EXPORT (route export/{target}). Top bar back + "Export .rivo". Intro:
+    "Everything is encrypted on-device (AES-256-GCM). Passwords never leave the
+    device in plain text." Sections:
+    - "Included configurations" card: resolved label — "All configurations
+      (<N>)", "Selected configuration", "Selected configurations (<N>)", or
+      "Collection “<name>” (<N>)"; lists up to 8 configs ("• <name>" +
+      ProtocolBadge), then "…and <N> more". While resolving: spinner +
+      "Resolving selection…". If zero configs: red "Nothing to export — the
+      selection resolved to zero configurations." and stop (no form).
+    - "File title" field. Default title: the single config's name; for a
+      collection "collection backup"; otherwise "Rivo backup". Empty title at
+      export time falls back to "Rivo export".
+    - "Protection" card: lock icon, "Password protect" / "Recipient devices
+      with the password can open the file" + switch (default from Settings
+      "Password-protect exports"). When on: password field labelled "Password
+      (min 6 characters)"; pressing Export with <6 chars sets field error
+      "Password must be at least 6 characters" and aborts.
+    - "Recipients (optional)" card: "Restrict this file to specific devices.
+      Paste a recipient's access token (RIVO1-…). No recipient selected =
+      anyone with the file can open it." Input auto-uppercases; purple "+"
+      button: valid token -> added; invalid -> field error "Not a valid RIVO
+      token (expected RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)"; same
+      token again -> "Recipient already added". Added tokens listed truncated
+      ("RIVO1-XXXX…" + last 4 chars) with a red delete icon each.
+    - "Expiry" chips: Never / 7 days / 30 days / 90 days / 1 year (default from
+      Settings default export expiry).
+    - Big purple button "Export .rivo" (52dp, download icon): opens the system
+      CreateDocument picker with a suggested file name derived from the title
+      (non [A-Za-z0-9._-] chars -> "-", lowercased) + ".rivo". While writing:
+      spinner + "Encrypting…". Success: green check + "Saved <filename>
+      (<KB> KB)" in-screen and snackbar "Exported to <filename>" on the
+      previous screen. Failure: "Export failed: <message>".
+    - If recipients non-empty, amber warning row: "Only the selected devices
+      will be able to decrypt this file. Keep a copy if you need it too — add
+      your own token as a recipient as well."
+
+9.3 DEVICE ACCESS (route device-access). Back + "Device Access". Intro:
+    "Authorize which devices can open a recipient-restricted .rivo file."
+    - "This device's token" card: fingerprint icon tile, "App-specific token",
+      "Fingerprint <XX XX …>" (first 8 bytes of the token's SHA-256, hex
+      pairs, spaces); the full token in a SoftPurple rounded box
+      ("RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX", letterSpacing 1);
+      purple button "Copy token" with copy icon; after copying the label
+      becomes "Copied to clipboard" (ClipboardManager, clip label
+      "RIVO access token").
+    - "How recipient export works" card, numbered purple circles:
+      1 "The sender picks this device as a recipient when exporting a .rivo
+      file." 2 "RIVO wraps the file's encryption key to your token only — no
+      server involved." 3 "Only a device whose token matches can decrypt the
+      payload; expiry is checked before decryption."
+    - "Honest limits" card: four amber warning rows (in meaning): offline-only,
+      no server-side revocation, ask sender for a fresh file if a device is
+      lost; reinstalling the app, wiping app data, or changing the device ID
+      RESETS the token — keep it safe; it is a client-side scheme, not a
+      substitute for server-side ACLs and it cannot hide metadata; one device's
+      token compromise does not endanger other devices.
+    - "Privacy" card with green verified icon: "No identity, account, contact
+      list or advertising ID is used. The token never leaves the device unless
+      you copy or share it yourself."
+    Token derivation (§12.3) makes the same device always show the same token.
+
+9.4 PER-APP ROUTING (route per-app). Back + "Per-app routing" with a live
+    subtitle: disabled -> "Everything is tunnelled"; enabled ->
+    "<N> app(s) tunnelled" (include mode) or "<N> app(s) bypassing" (exclude).
+    - SoftPurple master card: "Split tunneling" + "Applied the next time the
+      tunnel is established" + switch.
+    - Mode pills: "EXCLUDE SELECTED" / "ONLY SELECTED" (selected = purple
+      filled white text; other = SoftPurple). Explanation text switches:
+      include -> "Only the apps ticked below will use the VPN tunnel. All
+      other apps connect directly." exclude -> "Ticked apps connect directly;
+      all other traffic uses the VPN tunnel. Rivo VPN itself always connects
+      directly."
+    - Search field "Search apps…" (matches app label or package name).
+    - Count row: "Loading installed apps…" while loading, else "<filtered> of
+      <total> apps"; right side bold "Select all" (purple; adds all FILTERED
+      packages) and "Clear" (red; with an active search removes only filtered
+      ones, without search clears all).
+    - App list (lazy): every launchable installed app EXCEPT this app itself,
+      sorted by label; real app icon 40dp (10dp corners), bold label, small
+      package name, checkbox (purple when checked). Tapping the row or the
+      checkbox toggles and saves immediately. When the master switch is off the
+      rows render at 45% opacity (still selectable). Empty list: "No launchable
+      apps found on this device."; no search match: "Nothing matches
+      “<query>”."
+9.5 SMART SPLIT TUNNELING (route split-tunneling). This screen is a visual
+    front-end to the EXACT SAME settings as 9.4 (one shared routing model; no
+    second implementation). Back + "Smart Split Tunneling". Intro: "Choose
+    which apps travel through the VPN tunnel and which connect directly. This
+    is the same routing the Per-App screen edits — one shared system, applied
+    when the tunnel is (re)established."
+    - "Routing mode" card, three radio rows:
+      "All apps use the VPN" / "Split tunneling off — everything is tunnelled"
+      (selecting disables per-app); "Only selected apps use the VPN" /
+      "Everything else connects directly" (mode include + enabled); "Selected
+      apps bypass the VPN" / "Selected apps connect directly; the rest are
+      tunnelled" (mode exclude + enabled).
+    - "Effective routing" card computing from current settings: rows
+      "Through the VPN" and "Direct / bypassing" with values such as
+      "All apps (except Rivo VPN itself)", "<N> selected app(s)", "All apps
+      except <N> bypassed", "Rivo VPN itself only", "Every app not selected",
+      "<N> selected app(s) + Rivo VPN itself"; then a bold PrimaryPurpleDark
+      note line, and "Changes apply the next time the tunnel is established —
+      reconnect to apply them now."
+    - "Choose apps" card (Apps icon): "<N> app(s) selected — search, tick,
+      Select all / Clear" and bold purple "OPEN" at right -> PerApp screen.
+9.6 HISTORY (route history). Back + "History" + "<N> sessions"; red
+    DeleteSweep action icon (opens clear dialog) at right. Summary pills
+    (SoftPurple): "Sessions" count, "Total time" (sum of durations), "Data"
+    (sum of bytes). Rows (latest 200): 40dp tile with Play icon — green tint
+    bg when result SUCCESS else red tint (NOTE: on this screen only SUCCESS is
+    green; on Home's recent list STOPPED also counts as OK/green check), bold
+    config name, "<date-time>  ·  <duration>", "⇅ <total>  ·  ↓<down> ↑<up>",
+    ProtocolBadge at right, hairline divider. Empty: EmptyState History icon,
+    "No sessions yet" / "Every finished tunnel session — duration, bytes
+    transferred, result — is recorded here locally." Clear dialog: "Clear
+    connection history?" / "All recorded sessions will be deleted from this
+    device." / "Cancel" / bold red "Clear".
+9.7 COLLECTION DETAIL (route collection/{collectionId}). Back + collection
+    name + "<N> configuration(s)"; export icon at right (exports target
+    collection:<id>). Member cards: "DN" tile, bold name, endpoint, badge, and
+    a × icon that removes the config from the collection (config kept). Empty:
+    EmptyState "Empty collection" / "Assign configurations to this collection
+    from the Configs tab (multi-select → move)."
+9.8 LOGS (route logs). Back + "Logs" + "<N> entry/entries" (count AFTER
+    filtering); right actions: copy icon (purple) and red DeleteSweep (clear).
+    - Level chips: ALL / DEBUG / INFO / WARN / ERROR (selected purple filled).
+    - Search field "Filter logs…" (matches message or tag, case-insensitive).
+    - Entries (latest 500): left narrow timestamp, right "[<LEVEL>] <tag>" in
+      a level color (ERROR red, WARN amber, else SecondaryText; bold) and the
+      message below (12sp). Every displayed message passes through the redactor
+      (§14.2). Hairline dividers.
+    - Copy icon: copies the currently FILTERED entries as
+      "<date-time> [<LEVEL>] <tag>: <redacted message>" lines to the clipboard
+      (label "RIVO logs").
+    - Empty: when there are no logs at all — Minimize icon, "No logs yet" /
+      "Connect a tunnel and engine activity will appear here. Credentials and
+      tokens are always redacted."; when only filters exclude everything —
+      "Nothing matches" / "Adjust the level filter or search text."
+    - Clear dialog: "Clear all logs?" / "Stored logs will be deleted from
+      this device. Live engine logs are kept in memory only." / bold red
+      "Clear".
+9.9 ABOUT (route about). Back + "About". Centred brand block: 84dp
+    PrimaryPurple rounded box with white "R", "Rivo VPN", tagline "Real VPN
+    engines with honest status — nothing simulated, nothing faked", and
+    "v<versionName> (<versionCode>)" read from the INSTALLED package (never
+    hard-coded). Description card: "Rivo VPN is an open-source VPN client for
+    Android. It runs genuine protocol engines on your device, encrypts your
+    configurations at rest, and always tells you the truth about what is
+    connected, what failed, and what could not be verified."
+    - "Developer & community" card: rows (icon + title + subtitle + "Open"
+      text button): Telegram Channel (Send icon) / "Announcements and release
+      news" -> https://t.me/ItsRivo ; Contact Developer (Forum) / "Chat with
+      the developer on Telegram" -> https://t.me/RivoDev ; GitHub repository
+      (Public) / subtitle shows "github.com/sujonahmeddev/Rivo-VPN" with a copy
+      icon (turns green when copied) + Open ; Report an issue (Public) ->
+      https://github.com/sujonahmeddev/Rivo-VPN/issues with copy + Open.
+      Telegram open behaviour: try the Telegram app first, then the browser;
+      if neither works, copy the link and show toast "No app could open
+      <label> — link copied instead" (never crash). Browser failure toast:
+      "No browser available". Under it a card: bold "sujonahmeddev" +
+      "Independent developer. Contributions and issue reports are welcome on
+      GitHub; support requests are best sent via Contact Developer above."
+    - "Supported protocols" card: bold "The one protocol this app runs" +
+      "DNSTT + SSH — a source-built dnstt client carrying a real SSH session
+      through DNS tunnels. Every other protocol was permanently removed from
+      this app."
+    - "Privacy & terms" card: Privacy Policy (Policy icon) / "How this build
+      handles your data" -> dialog with the truthful local summary (no hosted
+      policy exists; state: no analytics/telemetry/accounts/ad IDs; configs &
+      credentials stay on device encrypted AES-256-GCM; history & logs local,
+      leave only if the user exports them; network requests happen only for
+      features the user invokes; ends with "When an official policy is
+      published, this entry will link to it — no URL is shown until one
+      exists."); Terms of Service (Description) / "Terms for using this
+      build" -> dialog: hosted terms not yet configured; the build is provided
+      under Apache License 2.0 without warranties; user is responsible for
+      their servers and applicable laws/policies; same "no URL until one
+      exists" ending. Dialogs have a single "OK" button. Apache License 2.0
+      (Description) copy/Open row -> https://www.apache.org/licenses/LICENSE-2.0
+    - "Open source licenses" card (component — license bullets): Kotlin &
+      Jetpack Compose — Apache-2.0; dnstt — CC0-1.0 / public domain; JSch
+      0.1.55 — BSD-style; kotlinx.coroutines — Apache-2.0;
+      kotlinx.serialization — Apache-2.0; Room / DataStore — Apache-2.0.
+      Note: "Full dependency list: THIRD_PARTY_LICENSES.md in the repository."
+    - "Security model" card (shield/security icon + bold title + text):
+      "Encrypted at rest" — "Configurations and credentials are sealed with
+      AES-256-GCM; exported .rivo files use PBKDF2-HMAC-SHA256 key derivation
+      and per-file nonces." ; "No analytics" — "No telemetry, accounts, crash
+      reporters or advertising identifiers. Network access happens only when a
+      feature you invoked needs the network." ; "Honest engines" — "Only the
+      protocols listed above as working have real engines. Everything else
+      fails loudly — never silently faked." ; "Device tokens" —
+      "Recipient-restricted .rivo files are a client-side convenience, not an
+      access-control system — a determined attacker with the file and token can
+      attempt offline cracking. See README.md."
+    - Bottom centred SoftPurple pill: shield icon + bold "No tracking. No
+      accounts. No cloud."
+
+====================================================================
+10. SCREEN: TOOLS (route tools) + TOOL DETAIL (route tool/{toolId})
+====================================================================
+Header: "Tools" + "Real network operations — nothing here is simulated".
+Two-column grid of glass cards (SoftPurple circle icon 44dp, bold title, small
+subtitle). Detail screens: back arrow + tool title, scrollable content with
+this shared pattern: intro text (SecondaryText), input fields, purple action
+button (disabled with white spinner while running), results in a glass card as
+label:value rows with hairline dividers (label width 42%), red error line with
+error icon, and an info note (small ⓘ + grey text) where specified. ALL tools
+perform REAL network operations:
+10.1 IP Lookup (id "ip", Public icon, "Your public IP & geo"): intro "See the
+    IP address the world sees for this connection — with the tunnel up, this
+    is your exit node." Button "Look up public IP". Queries
+    https://api.ipify.org then ipwho.is over HTTPS. Result card: the IP in
+    headline size PrimaryPurpleDark bold; rows "Country", "City", "ISP" (only
+    when present). Failure: red error. Note: "Queries api.ipify.org and
+    ipwho.is over HTTPS. Nothing is sent except what a normal web request
+    discloses."
+10.2 Ping Test (id "ping", Timer, "TCP latency, loss, jitter"): intro
+    "Measures TCP connect latency from this device. ICMP echo needs privileges
+    Android apps don't have, so RIVO probes TCP instead." Fields Host (default
+    "1.1.1.1") and Port (default "443"). Button "Ping 4 times": 4 TCP-connect
+    attempts, 2000ms timeout each. Result rows: "Transmitted / received",
+    "Min latency", "Avg latency" (PrimaryPurpleDark), "Max latency" (each
+    "<N> ms" or "—"), "Loss" "<N>%" (red when >0 else Success green), and a
+    small line "Attempts: " with each attempt ("<N> ms" or "timeout").
+    Unresolvable host: result card with the red error.
+10.3 Speed Test (id "speed", Speed, "Download & upload Mbps"): intro "Streams
+    10 MB down / 5 MB up through speed.cloudflare.com and computes real
+    throughput for this connection (through the tunnel, when connected)." Two
+    side-by-side buttons "Test download" (downloads 10,000,000 bytes, 25s cap)
+    and "Test upload" (uploads 5,000,000 bytes). While running:
+    "Measuring — this can take up to 25 seconds…". Result line format:
+    "Download: 42.3 Mbps (10.0 MB in 1890 ms)" (one decimal, US locale);
+    failures show the real error. Note: "Uses Cloudflare's public speed-test
+    endpoints (speed.cloudflare.com/__down and /__up). No account or key
+    required."
+10.4 Host Checker (id "host", Dns, "Resolve & reverse DNS"): intro "Resolves
+    a hostname to its addresses and reports reverse DNS." Field "Hostname or
+    IP (e.g. example.com)". Button "Check host". Result: one "Addresses" row
+    per resolved address, then "Reverse DNS" when available. Failure: red
+    error.
+10.5 DNS Lookup (id "dns", Language, "A, AAAA, MX, NS, TXT"): intro "Raw DNS
+    query to a resolver of your choice, parsed on-device." Fields "Hostname
+    (e.g. example.com)" and "Resolver (IP)" (default "1.1.1.1"); record-type
+    chips A / AAAA / MX / NS / TXT / CNAME. Button "Look up". Implementation:
+    build a real DNS wire-format query packet over UDP to the resolver,
+    parse the response on-device (must handle MX/NS/TXT/CNAME rdata properly).
+    Result rows: "<TYPE>  ·  TTL <n>s" : value for each record; footer
+    "Answered by <server> in <ms> ms". No records: "NOERROR — no records of
+    this type (<rcode label>)". Failure: red error (or rcode label).
+10.6 Port Checker (id "port", Lan, "Is a port reachable?"): intro "Tests
+    whether TCP ports accept connections on a host." Fields "Host" and "Ports
+    (comma-separated)" (default "22, 80, 443, 8080, 8443"; parse: split on
+    commas, integers in 1..65535, distinct, max 32). Button "Check ports".
+    Rows: "Port <p>" : "OPEN — <ms> ms" (Success) or "closed / filtered"
+    (grey). Unresolvable host: separate error card "Host could not be
+    resolved".
+10.7 TLS Checker (id "tls", Https, "Cert chain & expiry"): intro "Performs a
+    full TLS handshake and inspects the presented certificate chain." Fields
+    "Host", "Port" (default "443"), "SNI override (optional)". Button
+    "Inspect TLS". Result rows: "Protocol", "Cipher suite", "Subject",
+    "Issuer", "Valid from", "Valid to", "Days until expiry" ("<N> days";
+    Warning amber when <14 days remain, for "Valid to" too), then when SANs
+    exist: "Subject alt names (first 6):" followed by "• <san>" lines.
+    Failure: red error.
+10.8 Traceroute (id "traceroute", CallSplit, "Hop-by-hop route"): intro
+    "Traces the route to a host using the system ping with increasing TTLs.
+    Hops that stay silent are shown as timeouts." Field "Host (e.g. 1.1.1.1
+    or example.com)". Button "Trace route". Runs the system ping binary with
+    increasing TTLs and parses replies. Rows: 2-wide TTL number, address or
+    "* * *  (timeout)" (grey), RTT "<x.x> ms" at right (1 decimal); the hop
+    that reaches the destination is Success-green. Note: "Requires the toybox
+    ping binary (present on stock Android). Some carriers rate-limit or
+    filter ICMP; missing hops are reported honestly."
+10.9 Network Information (id "netinfo", Wifi, "Transport, link, addresses"):
+    live snapshot (no button needed) + refresh icon at the right of the intro
+    "Live snapshot of the active network, as reported by Android." Rows:
+    "Transport", "Metered" Yes/No, "Link downstream"/"Link upstream"
+    ("<Mbps> Mbps" from link speed in kbps, else "Unknown"), "IPv4 addresses"
+    (comma-joined, or "None found"). Footer note explains the platform
+    limitation on reading DNS servers.
+10.10 Connection Diagnostics (id "diagnostics", Build, "End-to-end health
+    checks"): intro "Real end-to-end checks: connectivity, DNS, VPN
+    permission, the selected configuration's engine, and endpoint latency."
+    Button "Run diagnostics" (while running: "Probing…"). Each check renders
+    its own result card with green check / red error icon, bold name, detail:
+    "Network connectivity" (active network has internet capability),
+    "DNS resolution" (platform resolver answers), "VPN permission" (granted,
+    else "VPN permission not granted — connect once from Home to approve it"),
+    "Selected configuration" (fails with "No configuration selected on Home"
+    when none), "Tunnel engine (DNSTT + SSH)" (engine can be created),
+    "Configuration validity" ("All DNSTT + SSH fields pass validation" or the
+    errors), "Endpoint latency (<host>)" (TCP-connect RTT average ms, else
+    "Endpoint did not accept a TCP connection").
+10.11 Config Tester (id "tester", Build, "11-stage diagnostic of a saved
+    config"): intro (meaning): runs eleven real stages against a saved
+    configuration; a stage only passes if it actually executed; while a VPN
+    session is active the network stages are blocked (the tester never
+    interrupts a connection). With no saved configs: note "No saved
+    configurations yet — import or create one in the Configs tab first." and
+    nothing else. Config picker: rows (name bold + "<protocol> · <endpoint>")
+    — selected row SoftPurple bg with purple check; tapping switches and
+    clears previous results. Button "Run full test" ("Testing…" while
+    running). Results card: verdict line (bold), then one row per stage:
+    status chip (PASS=Success, FAIL=Error, WARN("WARNING")=Warning,
+    "NOT TESTED"=SecondaryText, BLOCKED=PrimaryPurple; chip bg = color at 15%
+    alpha, bold small text), stage label (SemiBold), detail text, and when
+    present "Fix: <suggestion>" in PrimaryPurpleDark.
+    THE 11 STAGES (in order):
+      1 Syntax — the stored configuration parses structurally.
+      2 Required fields — all universally required fields present.
+      3 Format — host is an IP literal or valid DNS name (and protocol format
+        rules like the 64-hex public key).
+      4 Cross-field — full engine validation passes (fields consistent).
+      5 DNS resolution — host resolves to real addresses ("Host is an IP
+        literal — no resolution needed" passes immediately; failure
+        "Could not resolve '<host>'", fix "Check the hostname, or use the
+        server's IP address").
+      6 Server reachability — real TCP connect to the endpoint, timed
+        ("TCP connect succeeded in <N> ms"; failure suggests confirming the
+        server is online/port open/firewall).
+      7 Engine initialisation — an engine exists for the protocol (failure:
+        "No engine for <protocol> is bundled in this build", fix "Use a
+        protocol with a bundled engine (see About → Supported protocols)").
+      8 Handshake — real engine handshake ("Engine handshake completed" +
+        " in <N> ms" when known); on failure the error + fix "Check server
+        address/port, credentials and that the server speaks DNSTT + SSH".
+      9 Authentication — PASS when the handshake authenticated; when the
+        handshake failed: NOT_TESTED "Not reached — the handshake failed
+        first".
+      10 Tunnel establishment — normally NOT_TESTED: "The tester does not
+        take over the device VPN slot", fix "Connect from the Home screen — a
+        successful connect proves this stage". BUT if this very config is
+        currently connected: PASS "This configuration is connected right now".
+      11 Traffic forwarding — NOT_TESTED "Requires an active tunnel with live
+        counters", fix "Connect, generate some traffic, then re-run while
+        connected". Connected with bytes moved: PASS "Live session counters
+        show <N> bytes transferred through the tunnel"; connected but zero
+        bytes: WARNING "Tunnel is up but no traffic has been counted yet",
+        fix "Open an app or web page, then re-run".
+    Rules: when a stage FAILs, all dependent later stages become NOT_TESTED
+    "Not run — an earlier stage failed". While ANY VPN session is active,
+    stages 5–9 are BLOCKED with details like "Another VPN session is active —
+    the tester never interrupts it" (fix "Disconnect the current session,
+    then run the full test"); when the tested config is itself the connected
+    one, stages 5–9 are BLOCKED ("Already connected…" style details) while
+    10/11 evaluate against the live session as above.
+    VERDICT: first FAIL => "FAIL — <stage label>: <detail>". Unrun stages
+    (NOT_TESTED/BLOCKED) must be mentioned as not fully verified (never claim
+    full PASS). All executed stages passed: "PASS with <N> warning(s)" when
+    warnings exist, else "PASS — all stages executed successfully".
+10.12 JSON Validator (id "json", Code, "Syntax & error position report"):
+    intro "Validate raw JSON documents. Errors report line, column and the
+    offending character offset when available." A multiline field (min 6
+    lines) "JSON document" and button "Validate JSON". Valid: green result
+    "Valid JSON — <N> chars when compact.\n\n<pretty-printed JSON>" (2-space
+    pretty print). Invalid: red "Invalid JSON (line <L>, column <C>, offset
+    <N>)\n<parser message>" — compute line/column from the parser's reported
+    offset. Typing in the field clears the previous report.
+
+====================================================================
+11. IMPORT FLOW (root-level dialogs) + .RIVO FORMAT
+====================================================================
+Entry points: Configs empty-state "Import .rivo" button and Settings "Restore
+from backup" (system file picker, multiple files allowed -> queued, snackbar
+"Importing <N> files…" when >1), ACTION_VIEW on a .rivo file, ACTION_SEND
+share (EXTRA_STREAM), and rivo://import deep links. Dialog states:
+  READING: non-dismissable dialog "Reading file…" + spinner +
+  "Validating container and decrypting". Unreadable file -> failure
+  "Could not read the selected file."
+  NEED PASSWORD: dialog "Password-protected file": "This RIVO file is
+  encrypted with a password. Enter it to import." + "Password" field (<6
+  chars -> "Password must be at least 6 characters"); "Cancel" / "Unlock"
+  (retries decryption).
+  SUCCESS: dialog "Import complete": the file title in bold quotes
+  ("“<title>”"); green "Authorized via this device's access token." when the
+  device token unlocked it, or "Unlocked with password."; section
+  "Imported (<N>)" with up to 6 lines "• <name> — DNSTT + SSH", then
+  "…and <N> more"; amber "<N> duplicate(s) skipped" when duplicates were
+  skipped; "File expiry: <date-time>" when the file expires. Button "Done".
+  Imported configs appear in the Configs list immediately.
+  FAILURE: dialog "Import failed" (title "Access Denied" for the access case),
+  button "OK", exact messages by cause:
+    empty file -> "The selected file is empty"
+    wrong password -> "Incorrect password — the file was not modified."
+    tampered -> "This file failed its integrity check — it may have been
+      modified or damaged. Import rejected."
+    not a RIVO file -> "This is not a valid RIVO file (bad magic, structure
+      or payload)."
+    newer format -> "This .rivo file uses a newer format version than this
+      build supports."
+    expired -> "This .rivo file has expired and can no longer be imported."
+    no configs inside -> "This RIVO file contains no configurations"
+    restricted to other devices -> red "Access Denied — This RIVO file is not
+      authorized for this device." plus "The exporter restricted this file to
+      specific device access tokens. Ask them to re-export including this
+      device's token (Settings → Device Access)."
+Import pipeline order: read header -> validate format (reject >32 MiB) ->
+derive this device token -> recipient authorization -> expiry check ->
+integrity (AES-GCM tag) -> decrypt -> payload schema validation -> duplicate
+detection -> save. DUPLICATE = same protocol, host, port, username, password
+and identical extras map as an existing config (or an earlier config in the
+same file): duplicates are skipped, the rest imported with their file ids.
+
+====================================================================
+12. DATA MODEL, STORAGE, SETTINGS DEFAULTS, TOKEN, FORMAT
+====================================================================
+12.1 VpnConfig (serializable): id (UUID string), name, protocol (only DNSTT),
+    host, port (always 53), username "", password "", createdAt, updatedAt
+    (epoch ms), expiresAt (nullable), favorite (false), comment "",
+    collectionId (nullable), extras: Map<String,String> with keys nameserver,
+    publicKey, sshPort, dnsTransport, dohUrl, hostKeyFingerprint, keepAlive,
+    timeout, privateKey. isExpired = expiresAt != null && now > expiresAt.
+    Endpoint summary = "host:port" + ("  ·  username" when non-blank). Never
+    includes credentials.
+12.2 Room DB v3 tables: configurations (id PK, name, protocol, host, port,
+    username, secretCipher, extrasCipher, createdAt, updatedAt, expiresAt,
+    favorite, comment, collectionId, lastConnectedAt, connectCount) — password
+    and extras are stored ENCRYPTED with AES-256-GCM (CredentialCipher), the
+    key derived from a per-device secret seed kept in app-private storage, so
+    the database is unreadable off-device; collections (id, name, color hex,
+    createdAt); connection_history (auto id, configId, configName, protocol
+    label, host, startedAt, durationSeconds, bytesUp, bytesDown, result
+    SUCCESS/FAILED/STOPPED); connection_logs (auto id, timestamp, level
+    DEBUG/INFO/WARN/ERROR, tag, message — redacted BEFORE storing, §14.2).
+    Legacy rows with any other protocol name are dropped on load, never
+    relabelled.
+12.3 Device access token: from a device-bound secret seed compute
+    HMAC-SHA-256 (key purpose string bound to the seed) and take the first 16
+    bytes as uppercase hex grouped by 4 with dashes, prefixed "RIVO1-":
+    "RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" (8 groups). Validity regex
+    ^RIVO1(-[0-9A-F]{4}){8}$. Display fingerprint = first 8 bytes of the
+    token's SHA-256 hex with ":" separators. The token never leaves the device
+    unless the user copies it.
+12.4 Settings (DataStore "rivo_settings") with EXACT defaults:
+    autoConnect=false, autoReconnect=true, dns="1.1.1.1", mtu=1500 (setter
+    clamps 576..9000), connectTimeoutSeconds=10 (clamps 3..120),
+    language="en", animationsEnabled=true, hapticFeedback=true,
+    notifyConnection=true, notifyTraffic=false, notifyError=true,
+    exportPasswordProtection=false, exportExpiryDays=0 (0 = none),
+    activeConfigId=null, perAppEnabled=false, perAppMode="exclude",
+    perAppPackages=empty set, killSwitchEnabled=false, autoConnectWifi=false,
+    autoConnectMobile=false, autoConnectSsids=empty set. Writes trim strings
+    and take effect immediately.
+12.5 .rivo FILE FORMAT "RIVO-1" (implement reading AND writing):
+    Binary layout: magic "RIVO" (4 bytes) | version 1 (1 byte) | flags
+    (password?/recipients?/expiry?) | PBKDF2 iteration count (120000) |
+    per-file random salt (32 bytes) | metadata JSON (UTF-8 plaintext:
+    title, createdAt, config count, optional expiresAt, optional collection
+    name) | wrapped-key entries | payload nonce (12 bytes) | payload
+    ciphertext. Crypto: a random 32-byte content key encrypts the payload
+    (JSON, schema tag "rivo/1", containing all configs) with AES-256-GCM; the
+    ENTIRE preceding header is the GCM AAD so any header/metadata tampering
+    fails decryption. The content key is wrapped (AES-256-GCM) once per unlock
+    method: (a) password entry — key = PBKDF2-HMAC-SHA256(password, salt,
+    120000); (b) one entry per recipient token — key =
+    PBKDF2(token, salt, 120000), entry identified by
+    SHA-256("RIVO-RECIPIENT:" + token); (c) when neither password nor
+    recipients: an "open" entry whose key is derived from the salt with the
+    domain string "RIVO-OPEN:" (file still encrypted at rest). Passwords never
+    appear in the file. Reader: enforce 32 MiB max, check expiry BEFORE
+    decrypting payload, report outcomes distinctly: PasswordRequired,
+    AccessDenied (recipients exist, this device not among them, no/failed
+    password), BadPassword, Tampered (GCM failure), InvalidFile,
+    UnsupportedVersion, FileExpired, Success (with viaRecipient/viaPassword
+    flags). Passwords must be >= 6 chars (UI enforces).
+12.6 Formatting helpers used everywhere: bytes (B/KB/MB/GB, 1024 base, e.g.
+    "1.5 KB"), speed = bytes + "/s", ping (<0 -> "—" else "<N> ms"), duration
+    (MM:SS, H:MM:SS beyond 1h), locale medium date-time, relative expiry text
+    ("Expires in <N>d"-style / expired).
+
+====================================================================
+13. VPN SERVICE & ENGINE (the real tunnel)
+====================================================================
+13.1 Foreground VPN service (VpnService subclass, foreground type
+    specialUse) with intents ACTION_CONNECT (extra: config id) and
+    ACTION_DISCONNECT. Notification channel "Rivo VPN connection" (low
+    importance); persistent notification title "Rivo VPN" with live status
+    text, app-open pending intent, and a "Disconnect" action; byte counts in
+    the text when "Traffic notifications" is on. Connect sequence: read
+    settings -> establish TUN FIRST -> attach socket protector to the engine
+    (engine sockets must bypass the TUN) -> run the engine handshake -> on
+    success set CONNECTED, start the 1-second stats ticker (bytes counters
+    -> speeds, TCP ping to the endpoint via a protected socket, public-IP
+    fetch once) -> on failure tear the TUN down, set FAILED with the real
+    error, record a FAILED history entry, post an error notification when
+    enabled. Disconnect: stop engine, close TUN, record history (user-stop =
+    SUCCESS/STOPPED), reset counters, stop self. onRevoke behaves like
+    disconnect.
+13.2 TUN: address 10.77.0.2/32, route 0.0.0.0/0, MTU from settings, DNS =
+    settings DNS (fallback 1.1.1.1), blocking mode, setBlocking(true).
+    Per-app routing applied here at establishment: mode exclude ->
+    addDisallowedApplication for each selected package; mode include ->
+    addAllowedApplication for each; this app's own package always excluded.
+    Relay (userspace): read raw IPv4 packets from the TUN; forward TCP flows
+    as SSH direct-tcpip channels to their original destinations; relay UDP/53
+    DNS queries through the tunnel and write answers back; non-DNS UDP gets
+    an ICMP port-unreachable reply; IPv6 packets are NOT relayed (documented
+    limitation — do not fake it).
+13.3 DNSTT + SSH ENGINE (DnsSshEngine over an internal JSch SSH engine):
+    connect(config):
+    a) validate (§14.1) — invalid => fail with the joined errors.
+    b) Locate the bundled dnstt client binary (see §13.6). Missing or wrong
+       CPU architecture => fail immediately with a user-facing reason like
+       "dnstt client is not available on this device (processor type:
+       <abi>)" — never fake success. Supported ABIs: arm64-v8a, armeabi-v7a,
+       x86_64, x86.
+    c) Pick a free local TCP port; start the native process with arguments by
+       transport: UDP "dnstt-client -udp <resolver> -pubkey <64hex>
+       <nameserver> 127.0.0.1:<port>", DoT same with -dot, DoH same with -doh
+       <dohUrl>. Capture the process output into the app logs (tag "dnstt").
+       Process start failure => "Could not start the dnstt client (<msg>)".
+    d) Wait up to 15 s for the local listener to accept connections; if the
+       process dies first or time runs out => kill it and fail with "The
+       dnstt tunnel did not open its local listener on time (see logs for the
+       client's own error)".
+    e) SSH (JSch) to 127.0.0.1:<port> with config username + password or PEM
+       private key. Apply extras: sshPort is informational for the server
+       behind the tunnel (the SSH server the dnstt backend forwards to —
+       use it when constructing the inner SSH target if the backend expects
+       it; the local listener remains the transport), keepAlive seconds as
+       server-alive interval, timeout seconds as connect timeout. If
+       hostKeyFingerprint is set, pin: compute the SHA-256 fingerprint of the
+       presented host key and reject on mismatch. Map SSH failures to clear
+       user-facing errors (auth failure, host key mismatch, timeout, refused).
+    f) Success: log "dnstt + SSH tunnel established (<nameserver>) in <N> ms",
+       the total elapsed ms is the connection latency. openStream(host, port)
+       opens JSch direct-tcpip channels for the relay. disconnect(): close SSH
+       session, destroy the dnstt process (terminate, then forcibly after a
+       grace period), close all streams.
+    Test-connection (Configs detail + tester) reuses this same engine without
+    taking the VPN slot.
+13.4 Network changes & reconnect: observe the default network. When it is
+    lost/changes mid-session and autoReconnect is on: status RECONNECTING and
+    retry the whole connect up to 3 attempts (log "Network change detected —
+    reconnecting (attempt <N>/3)"); after 3 failures stop (log
+    "Auto-reconnect gave up after 3 attempts") and surface FAILED (or BLOCKED
+    when the kill switch applies). When the network returns while BLOCKED,
+    attempt one recovery reconnect automatically.
+13.5 KILL SWITCH: when enabled and a live session dies UNEXPECTEDLY (not by
+    user disconnect): immediately establish a bare blocking TUN (same address/
+    route, no relay, no engine) so traffic is blackholed, set status BLOCKED,
+    and change the notification text to explain traffic is blocked (mention
+    the current routing mode). The user pressing the ring in BLOCKED tries
+    reconnecting again; a deliberate disconnect tears the blockade down to
+    DISCONNECTED. This is app-level protection only.
+13.6 NATIVE BINARY NOTE (important for the build): the dnstt client is an
+    external Go binary. Place per-ABI executables named "libdnsttclient.so"
+    under src/main/jniLibs/<abi>/ (they are executables, not real libraries)
+    and set packaging { jniLibs { useLegacyPackaging = true } } so Android
+    extracts them to nativeLibraryDir at install time where they can be
+    executed. (In the original project they are compiled in CI from the pinned
+    upstream dnstt source for arm64-v8a, armeabi-v7a, x86_64, x86; if you
+    cannot provide the binaries, still implement the full lookup/execute path
+    and the honest "not available on this device" failure.) The app executes
+    the binary via ProcessBuilder with a cleared environment.
+
+====================================================================
+14. VALIDATION, HELPERS, SHARED DIALOGS
+====================================================================
+14.1 ENGINE VALIDATION for a DNSTT + SSH config (used by editor save, test
+    connection, diagnostics, tester, best-config). Collect ALL errors, exact
+    strings:
+    - name blank -> "Remarks (name) must not be empty"
+    - host blank -> "DNS address must not be empty (e.g. 8.8.8.8)"; host not an
+      IPv4 literal or valid hostname -> "DNS address must be an IPv4 literal
+      or a hostname"; parsed :port outside 1..65535 -> "DNS address port must
+      be 1-65535"
+    - nameserver blank -> "Nameserver must not be empty (e.g. t.example.com)";
+      not a valid domain (labels of [A-Za-z0-9-], contains a dot, <=253 chars)
+      -> "Nameserver must be a valid domain (e.g. t.example.com)"
+    - publicKey blank -> "Public key must not be empty (64 hex digits from
+      'dnstt-server -gen-key')"; not exactly 64 hex -> "Public key must be
+      exactly 64 hex digits"
+    - username blank -> "Username must not be empty"
+    - no privateKey and password blank -> "Password must not be empty (or
+      provide a private key)"
+    - sshPort present but non-numeric -> "SSH port must be a number"; numeric
+      outside 1..65535 -> "SSH port must be 1-65535"
+    - dnsTransport not in {udp,dot,doh} -> "DNS transport must be one of:
+      udp, dot, doh"
+    - transport doh and dohUrl not starting with https:// -> "DoH URL must
+      start with https:// (e.g. https://resolver.example/dns-query)"
+    - timeout outside 1..300 -> "timeout must be between 1 and 300 seconds";
+      keepAlive < 0 -> "keepAlive must be >= 0 seconds"
+    - privateKey present without "PRIVATE KEY" -> "Private key must be a PEM
+      block containing \"PRIVATE KEY\""
+14.2 Redactor: before any message is stored in logs or copied, mask values of
+    password/token/secret/key-like fields (patterns for password=..., token,
+    RIVO1-…, private key blocks) — secrets must never appear in Logs, history,
+    or exports of logs.
+14.3 New Collection dialog (shared): title "New collection" (parameterizable),
+    "Collection name" field (blank -> "Name must not be empty"), "Color" label
+    with 7 selectable color circles: #7950E8, #A78BFA, #2F5FD0, #087E8B,
+    #16A36A, #E8A33A, #E5485D (first is default; selected gets a dark ring),
+    "Cancel" / bold purple "Create".
+14.4 Logging: an app-wide in-memory + Room-backed logger (levels DEBUG/INFO/
+    WARN/ERROR, tags like "DNSTT+SSH", "VpnService", "dnstt") feeding the Logs
+    screen; log successful editor saves, connection attempts, engine failures,
+    reconnect attempts, imports/exports (without secrets).
+
+====================================================================
+15. MANIFEST & PERMISSIONS
+====================================================================
+Permissions: INTERNET, ACCESS_NETWORK_STATE, ACCESS_WIFI_STATE,
+CHANGE_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_SPECIAL_USE,
+POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED; <queries> for ACTION_MAIN +
+CATEGORY_LAUNCHER (to list launchable apps). NO location/contacts/phone.
+MainActivity intent-filters: MAIN/LAUNCHER; VIEW with schemes file+content,
+mimeType */* and application/octet-stream with pathPattern ".*\\.rivo"; VIEW
+with scheme "rivo" host "import"; SEND with mimeType application/octet-stream
+and */*. Also handle onNewIntent the same way (single-top). VPN service:
+android.permission.BIND_VPN_SERVICE, foregroundServiceType="specialUse",
+exported=false. BootReceiver for BOOT_COMPLETED. FileProvider not required
+(exports go through CreateDocument; imports through content URIs).
+
+====================================================================
+16. QUALITY BAR & FINAL CHECKLIST
+====================================================================
+- The project must compile as-is. No TODOs, no stubs, no "implement later".
+- Never hard-code: app version (read from PackageManager where displayed),
+  the token, or measured values.
+- Add unit tests mirroring the pure logic: .rivo round-trip (open, password,
+  recipient allowed/denied, tampered, expired), token format/validity,
+  duplicate detection, engine validation rules, speed math, per-app routing
+  resolution, config-tester verdict rules.
+- When printing the final summary, include the requirement->file checklist
+  from §0 and explicitly state anything you could not implement and why
+  (especially the native dnstt binaries from §13.6) instead of silently
+  skipping it.

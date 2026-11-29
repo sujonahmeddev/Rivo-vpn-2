@@ -1,0 +1,337 @@
+package app.rivo.vpn.ui.screens
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rivo.vpn.AppGraph
+import app.rivo.vpn.core.fileformat.RivoFileFormat
+import app.rivo.vpn.core.fileformat.RivoReadResult
+import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.ui.theme.RivoColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private sealed class ImportDialogState {
+    data object Idle : ImportDialogState()
+    data object Reading : ImportDialogState()
+    data class NeedPassword(val bytes: ByteArray, val error: String? = null) : ImportDialogState()
+    data class Success(
+        val title: String,
+        val imported: List<VpnConfig>,
+        val skippedDuplicates: Int,
+        val expiresAt: Long?,
+    ) : ImportDialogState()
+
+    data class Failure(
+        val dialogTitle: String,
+        val primaryMessage: String,
+        val secondaryMessage: String? = null,
+    ) : ImportDialogState()
+}
+
+@Composable
+fun ImportDialogHost(graph: AppGraph) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pendingUris by graph.pendingImportUris.collectAsStateWithLifecycle()
+    val headUri: Uri? = pendingUris.firstOrNull()
+
+    var dialogState by remember { mutableStateOf<ImportDialogState>(ImportDialogState.Idle) }
+
+    suspend fun processFileBytes(bytes: ByteArray, password: String?) {
+        val result = withContext(Dispatchers.IO) {
+            RivoFileFormat.read(
+                bytes = bytes,
+                password = password,
+            )
+        }
+        when (result) {
+            is RivoReadResult.Success -> {
+                val outcome = graph.configRepository.importConfigs(result.configs)
+                graph.logRepository.info(
+                    "Import",
+                    "Imported ${outcome.imported.size} config(s) from \"${result.title}\" (${outcome.skippedDuplicates} duplicate(s) skipped)",
+                )
+                dialogState = ImportDialogState.Success(
+                    title = result.title,
+                    imported = outcome.imported,
+                    skippedDuplicates = outcome.skippedDuplicates,
+                    expiresAt = result.expiresAt,
+                )
+            }
+            RivoReadResult.PasswordRequired -> {
+                dialogState = ImportDialogState.NeedPassword(bytes)
+            }
+            RivoReadResult.BadPassword -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "Incorrect password — the file was not modified.",
+                )
+            }
+            RivoReadResult.EmptyFile -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "The selected file is empty",
+                )
+            }
+            RivoReadResult.Tampered -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "This file failed its integrity check — it may have been modified or damaged. Import rejected.",
+                )
+            }
+            is RivoReadResult.InvalidFile -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "This is not a valid RIVO file (bad magic, structure or payload).",
+                )
+            }
+            is RivoReadResult.UnsupportedVersion -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "This .rivo file uses a newer format version than this build supports.",
+                )
+            }
+            RivoReadResult.FileExpired -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "This .rivo file has expired and can no longer be imported.",
+                )
+            }
+            RivoReadResult.EmptyConfigs -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = "This RIVO file contains no configurations",
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(headUri) {
+        if (headUri == null) {
+            dialogState = ImportDialogState.Idle
+            return@LaunchedEffect
+        }
+        dialogState = ImportDialogState.Reading
+        val readBytes = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.openInputStream(headUri)?.use { it.readBytes() }
+            }.getOrNull()
+        }
+        if (readBytes == null) {
+            dialogState = ImportDialogState.Failure(
+                dialogTitle = "Import failed",
+                primaryMessage = "Could not read the selected file.",
+            )
+        } else {
+            processFileBytes(readBytes, password = null)
+        }
+    }
+
+    fun finishCurrent() {
+        dialogState = ImportDialogState.Idle
+        graph.consumeHeadImportUri()
+    }
+
+    when (val state = dialogState) {
+        ImportDialogState.Idle -> Unit
+
+        ImportDialogState.Reading -> {
+            AlertDialog(
+                onDismissRequest = {},
+                containerColor = RivoColors.Card,
+                title = { Text("Reading file…", fontWeight = FontWeight.Bold) },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.5.dp,
+                            color = RivoColors.PrimaryPurple,
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text("Validating container and decrypting")
+                    }
+                },
+                confirmButton = {},
+            )
+        }
+
+        is ImportDialogState.NeedPassword -> {
+            var password by remember(state) { mutableStateOf("") }
+            var fieldError by remember(state) { mutableStateOf(state.error) }
+            AlertDialog(
+                onDismissRequest = ::finishCurrent,
+                containerColor = RivoColors.Card,
+                title = { Text("Password-protected file", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("This RIVO file is encrypted with a password. Enter it to import.")
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = {
+                                password = it
+                                fieldError = null
+                            },
+                            label = { Text("Password") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            isError = fieldError != null,
+                            supportingText = fieldError?.let { { Text(it, color = RivoColors.Error) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (password.length < 6) {
+                                fieldError = "Password must be at least 6 characters"
+                            } else {
+                                dialogState = ImportDialogState.Reading
+                                scope.launch {
+                                    processFileBytes(state.bytes, password)
+                                }
+                            }
+                        },
+                    ) {
+                        Text("Unlock", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = ::finishCurrent) {
+                        Text("Cancel", color = RivoColors.SecondaryText)
+                    }
+                },
+            )
+        }
+
+        is ImportDialogState.Success -> {
+            AlertDialog(
+                onDismissRequest = ::finishCurrent,
+                containerColor = RivoColors.Card,
+                title = { Text("Import complete", fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "“${state.title}”",
+                            fontWeight = FontWeight.Bold,
+                            color = RivoColors.PrimaryText,
+                        )
+                        Text(
+                            text = "Unlocked with password.",
+                            color = RivoColors.Success,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                        if (state.imported.isNotEmpty()) {
+                            Text(
+                                text = "Imported (${state.imported.size})",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = RivoColors.PrimaryText,
+                            )
+                            state.imported.take(6).forEach { cfg ->
+                                Text(
+                                    text = "• ${cfg.name} — DNSTT + SSH",
+                                    fontSize = 12.sp,
+                                    color = RivoColors.PrimaryText,
+                                )
+                            }
+                            if (state.imported.size > 6) {
+                                Text(
+                                    text = "…and ${state.imported.size - 6} more",
+                                    fontSize = 12.sp,
+                                    color = RivoColors.SecondaryText,
+                                )
+                            }
+                        }
+                        if (state.skippedDuplicates > 0) {
+                            Text(
+                                text = "${state.skippedDuplicates} duplicate(s) skipped",
+                                color = RivoColors.Warning,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                            )
+                        }
+                        state.expiresAt?.let { exp ->
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "File expiry: ${Formatters.formatDateTime(exp)}",
+                                fontSize = 12.sp,
+                                color = RivoColors.SecondaryText,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = ::finishCurrent) {
+                        Text("Done", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                    }
+                },
+            )
+        }
+
+        is ImportDialogState.Failure -> {
+            AlertDialog(
+                onDismissRequest = ::finishCurrent,
+                containerColor = RivoColors.Card,
+                title = { Text(state.dialogTitle, fontWeight = FontWeight.Bold) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = state.primaryMessage,
+                            color = RivoColors.PrimaryText,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
+                        state.secondaryMessage?.let { sec ->
+                            Text(
+                                text = sec,
+                                color = RivoColors.SecondaryText,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = ::finishCurrent) {
+                        Text("OK", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                    }
+                },
+            )
+        }
+    }
+}

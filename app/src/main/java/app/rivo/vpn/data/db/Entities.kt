@@ -1,0 +1,55 @@
+package app.rivo.vpn.data.db
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "configurations")
+data class VpnConfigEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val protocol: String,
+    val host: String,
+    val port: Int,
+    val username: String,
+    val secretCipher: String,
+    val extrasCipher: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val expiresAt: Long?,
+    val favorite: Boolean,
+    val comment: String,
+    val collectionId: String?,
+    val lastConnectedAt: Long?,
+    val connectCount: Int,
+)
+
+@Entity(tableName = "collections")
+data class ConfigCollectionEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val colorHex: String,
+    val createdAt: Long,
+)
+
+@Entity(tableName = "connection_history")
+data class ConnectionHistoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val configId: String,
+    val configName: String,
+    val protocolLabel: String,
+    val host: String,
+    val startedAt: Long,
+    val durationSeconds: Long,
+    val bytesUp: Long,
+    val bytesDown: Long,
+    val result: String,
+)
+
+@Entity(tableName = "connection_logs")
+data class ConnectionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val timestamp: Long,
+    val level: String,
+    val tag: String,
+    val message: String,
+)

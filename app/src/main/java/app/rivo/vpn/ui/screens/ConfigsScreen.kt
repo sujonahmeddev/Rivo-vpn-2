@@ -1,0 +1,1441 @@
+package app.rivo.vpn.ui.screens
+
+import android.net.VpnService
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rivo.vpn.AppGraph
+import app.rivo.vpn.core.model.AppSettings
+import app.rivo.vpn.core.model.ConfigCollection
+import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.security.Redactor
+import app.rivo.vpn.engine.EngineConnectResult
+import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.net.tools.BestConfigReport
+import app.rivo.vpn.service.RivoVpnService
+import app.rivo.vpn.ui.components.EmptyState
+import app.rivo.vpn.ui.components.GlassCard
+import app.rivo.vpn.ui.components.NewCollectionDialog
+import app.rivo.vpn.ui.components.ProtocolBadge
+import app.rivo.vpn.ui.components.parseHexColor
+import app.rivo.vpn.ui.theme.RivoColors
+import kotlinx.coroutines.launch
+
+private enum class ConfigSortOrder(val label: String) {
+    RECENTLY_UPDATED("Recently updated"),
+    NAME_ASC("Name (A–Z)"),
+    FAVORITES_FIRST("Favorites first"),
+}
+
+private enum class ConfigTab {
+    CONFIGS,
+    COLLECTIONS,
+}
+
+private sealed class TestConnState {
+    data object Idle : TestConnState()
+    data object Testing : TestConnState()
+    data class Reachable(val handshakeMs: Long) : TestConnState()
+    data class Failed(val error: String) : TestConnState()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConfigsScreen(
+    graph: AppGraph,
+    onOpenAddVpn: () -> Unit,
+    onOpenImportPicker: () -> Unit,
+    onOpenExport: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val configs by graph.configRepository.configsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val collections by graph.configRepository.collectionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
+
+    var activeTab by rememberSaveable { mutableStateOf(ConfigTab.CONFIGS) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var favoritesOnly by rememberSaveable { mutableStateOf(false) }
+    var sortOrder by rememberSaveable { mutableStateOf(ConfigSortOrder.RECENTLY_UPDATED) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
+    var selectionMode by rememberSaveable { mutableStateOf(false) }
+    var selectedIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
+    var showMoveMenu by remember { mutableStateOf(false) }
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }
+
+    var detailConfig by remember { mutableStateOf<VpnConfig?>(null) }
+    var renameTarget by remember { mutableStateOf<VpnConfig?>(null) }
+    var deleteTarget by remember { mutableStateOf<VpnConfig?>(null) }
+
+    var showAutoBestDialog by remember { mutableStateOf(false) }
+    var showNewCollectionDialog by remember { mutableStateOf(false) }
+    var renameCollectionTarget by remember { mutableStateOf<ConfigCollection?>(null) }
+    var deleteCollectionTarget by remember { mutableStateOf<ConfigCollection?>(null) }
+
+    val effectiveActiveId = remember(configs, settings.activeConfigId) {
+        if (!settings.activeConfigId.isNullOrBlank() && configs.any { it.id == settings.activeConfigId }) {
+            settings.activeConfigId
+        } else {
+            configs.maxByOrNull { it.updatedAt }?.id
+        }
+    }
+
+    val filteredConfigs = remember(configs, searchQuery, favoritesOnly, sortOrder) {
+        val q = searchQuery.trim().lowercase()
+        configs
+            .filter { cfg ->
+                if (favoritesOnly && !cfg.favorite) return@filter false
+                if (q.isEmpty()) return@filter true
+                cfg.name.lowercase().contains(q) ||
+                    cfg.host.lowercase().contains(q) ||
+                    cfg.username.lowercase().contains(q) ||
+                    cfg.protocol.displayName.lowercase().contains(q) ||
+                    cfg.comment.lowercase().contains(q)
+            }
+            .let { list ->
+                when (sortOrder) {
+                    ConfigSortOrder.RECENTLY_UPDATED -> list.sortedByDescending { it.updatedAt }
+                    ConfigSortOrder.NAME_ASC -> list.sortedBy { it.name.lowercase() }
+                    ConfigSortOrder.FAVORITES_FIRST -> list.sortedWith(
+                        compareByDescending<VpnConfig> { it.favorite }.thenByDescending { it.updatedAt }
+                    )
+                }
+            }
+    }
+
+    LaunchedEffect(selectionMode, selectedIds) {
+        if (selectionMode && selectedIds.isEmpty()) {
+            selectionMode = false
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 18.dp),
+        ) {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 6.1 Header or 6.8 Multi-select bar
+            if (selectionMode) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = RivoColors.SoftPurple,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = {
+                            selectedIds = emptySet()
+                            selectionMode = false
+                        }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Exit selection",
+                                tint = RivoColors.PrimaryPurpleDark,
+                            )
+                        }
+                        Text(
+                            text = "${selectedIds.size} selected",
+                            color = RivoColors.PrimaryPurpleDark,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = {
+                            selectedIds = filteredConfigs.map { it.id }.toSet()
+                        }) {
+                            Text("All", color = RivoColors.PrimaryPurpleDark, fontWeight = FontWeight.Bold)
+                        }
+                        IconButton(onClick = {
+                            if (selectedIds.isNotEmpty()) {
+                                onOpenExport("ids:${selectedIds.joinToString(",")}")
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Filled.Upload,
+                                contentDescription = "Export selected",
+                                tint = RivoColors.PrimaryPurpleDark,
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { showMoveMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Filled.DriveFileMove,
+                                    contentDescription = "Move to collection",
+                                    tint = RivoColors.PrimaryPurpleDark,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showMoveMenu,
+                                onDismissRequest = { showMoveMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Remove from collection") },
+                                    onClick = {
+                                        showMoveMenu = false
+                                        val ids = selectedIds.toList()
+                                        scope.launch {
+                                            graph.configRepository.moveToCollection(ids, null)
+                                            selectedIds = emptySet()
+                                            selectionMode = false
+                                        }
+                                    },
+                                )
+                                collections.forEach { col ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(parseHexColor(col.colorHex)),
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(col.name)
+                                            }
+                                        },
+                                        onClick = {
+                                            showMoveMenu = false
+                                            val ids = selectedIds.toList()
+                                            scope.launch {
+                                                graph.configRepository.moveToCollection(ids, col.id)
+                                                selectedIds = emptySet()
+                                                selectionMode = false
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { showBulkDeleteDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Delete selected",
+                                tint = RivoColors.Error,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Configurations",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = RivoColors.PrimaryText,
+                        )
+                        Text(
+                            text = "${configs.size} saved · DNSTT + SSH only",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RivoColors.SecondaryText,
+                        )
+                    }
+                    Box {
+                        IconButton(
+                            onClick = { showSortMenu = true },
+                            modifier = Modifier.testTag("configs_sort_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Sort,
+                                contentDescription = "Sort configurations",
+                                tint = RivoColors.PrimaryText,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showSortMenu,
+                            onDismissRequest = { showSortMenu = false },
+                        ) {
+                            ConfigSortOrder.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    trailingIcon = if (sortOrder == option) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = null,
+                                                tint = RivoColors.PrimaryPurple,
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        sortOrder = option
+                                        showSortMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = { showAutoBestDialog = true },
+                        modifier = Modifier.testTag("configs_best_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = "Auto Best Config",
+                            tint = RivoColors.PrimaryPurple,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            if (activeTab == ConfigTab.CONFIGS && filteredConfigs.isNotEmpty()) {
+                                selectionMode = true
+                                selectedIds = setOf(filteredConfigs.first().id)
+                            }
+                        },
+                        modifier = Modifier.testTag("configs_multiselect_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckBoxOutlineBlank,
+                            contentDescription = "Multi-select",
+                            tint = RivoColors.PrimaryText,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 6.2 Search field
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Search name, host, username…", color = RivoColors.SecondaryText) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = RivoColors.SecondaryText,
+                    )
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Clear search",
+                                tint = RivoColors.SecondaryText,
+                            )
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = RivoColors.PrimaryPurple,
+                    unfocusedBorderColor = RivoColors.Border,
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("configs_search_field"),
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // 6.3 Tab pills
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TabPillButton(
+                    text = "Configs",
+                    selected = activeTab == ConfigTab.CONFIGS,
+                    onClick = { activeTab = ConfigTab.CONFIGS },
+                    modifier = Modifier.testTag("configs_tab_configs"),
+                )
+                TabPillButton(
+                    text = "Collections (${collections.size})",
+                    selected = activeTab == ConfigTab.COLLECTIONS,
+                    onClick = {
+                        activeTab = ConfigTab.COLLECTIONS
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    },
+                    modifier = Modifier.testTag("configs_tab_collections"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (activeTab == ConfigTab.CONFIGS) {
+                // 6.4 Filter chips
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = favoritesOnly,
+                        onClick = { favoritesOnly = true },
+                        label = { Text("★ Favorites") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = RivoColors.SoftPurple,
+                            selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                        ),
+                    )
+                    FilterChip(
+                        selected = !favoritesOnly,
+                        onClick = { favoritesOnly = false },
+                        label = { Text("All") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = RivoColors.SoftPurple,
+                            selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                        ),
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (configs.isEmpty() && searchQuery.isBlank() && !favoritesOnly) {
+                    EmptyState(
+                        icon = Icons.Filled.FileDownload,
+                        title = "No configurations yet",
+                        subtitle = "Import a .rivo file, or build your own DNSTT + SSH configuration.",
+                        actionLabel = "Import .rivo",
+                        onAction = onOpenImportPicker,
+                        secondaryLinkLabel = "Create custom configuration",
+                        onSecondaryLink = onOpenAddVpn,
+                    )
+                } else if (filteredConfigs.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Filled.Search,
+                        title = "No matches",
+                        subtitle = "Nothing matches the current search or filters.",
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(filteredConfigs, key = { it.id }) { cfg ->
+                            val isSelected = cfg.id in selectedIds
+                            ConfigItemCard(
+                                config = cfg,
+                                isActive = cfg.id == effectiveActiveId,
+                                selectionMode = selectionMode,
+                                isSelected = isSelected,
+                                onTap = {
+                                    if (selectionMode) {
+                                        selectedIds = if (isSelected) {
+                                            selectedIds - cfg.id
+                                        } else {
+                                            selectedIds + cfg.id
+                                        }
+                                    } else {
+                                        detailConfig = cfg
+                                    }
+                                },
+                                onToggleFavorite = {
+                                    scope.launch {
+                                        graph.configRepository.setFavorite(cfg.id, !cfg.favorite)
+                                    }
+                                },
+                                onDetails = { detailConfig = cfg },
+                                onRename = { renameTarget = cfg },
+                                onDuplicate = {
+                                    scope.launch { graph.configRepository.duplicateConfig(cfg) }
+                                },
+                                onExport = { onOpenExport("ids:${cfg.id}") },
+                                onDelete = { deleteTarget = cfg },
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 6.10 COLLECTIONS TAB
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Collections",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = RivoColors.PrimaryText,
+                    )
+                    AssistChip(
+                        onClick = { showNewCollectionDialog = true },
+                        label = { Text("+ New collection", color = RivoColors.PrimaryPurpleDark, fontWeight = FontWeight.SemiBold) },
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (collections.isEmpty()) {
+                    EmptyState(
+                        icon = Icons.Filled.FolderSpecial,
+                        title = "No collections yet",
+                        subtitle = "Group configurations into collections — for example per country, per provider or per purpose.",
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(collections, key = { it.id }) { col ->
+                            val memberCount = configs.count { it.collectionId == col.id }
+                            val colColor = parseHexColor(col.colorHex)
+                            GlassCard(
+                                cornerRadius = 18.dp,
+                                contentPadding = PaddingValues(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(colColor.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .clip(CircleShape)
+                                                .background(colColor),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = col.name,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = RivoColors.PrimaryText,
+                                        )
+                                        Text(
+                                            text = "$memberCount configuration(s)",
+                                            fontSize = 12.sp,
+                                            color = RivoColors.SecondaryText,
+                                        )
+                                    }
+                                    IconButton(onClick = { onOpenExport("collection:${col.id}") }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Upload,
+                                            contentDescription = "Export collection",
+                                            tint = RivoColors.PrimaryPurple,
+                                        )
+                                    }
+                                    IconButton(onClick = { renameCollectionTarget = col }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = "Rename collection",
+                                            tint = RivoColors.SecondaryText,
+                                        )
+                                    }
+                                    IconButton(onClick = { deleteCollectionTarget = col }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = "Delete collection",
+                                            tint = RivoColors.Error,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 6.11 Floating action button on CONFIGS tab when not in selection mode
+        if (activeTab == ConfigTab.CONFIGS && !selectionMode) {
+            FloatingActionButton(
+                onClick = onOpenAddVpn,
+                shape = CircleShape,
+                containerColor = RivoColors.PrimaryPurple,
+                contentColor = Color.White,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 22.dp)
+                    .size(54.dp)
+                    .testTag("configs_fab"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = "Add configuration",
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
+    }
+
+    // 6.7 Config detail bottom sheet
+    detailConfig?.let { cfg ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var testState by remember(cfg.id) { mutableStateOf<TestConnState>(TestConnState.Idle) }
+
+        ModalBottomSheet(
+            onDismissRequest = { detailConfig = null },
+            sheetState = sheetState,
+            containerColor = Color.White,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = cfg.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = RivoColors.PrimaryText,
+                        )
+                        Text(
+                            text = cfg.endpointSummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RivoColors.SecondaryText,
+                        )
+                    }
+                    ProtocolBadge(cfg.protocol.displayName)
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(RivoColors.SuccessTintBg)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = RivoColors.Success,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Built-in DNSTT + SSH engine available",
+                        color = RivoColors.Success,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                SheetDetailRow("Username", cfg.username.ifBlank { "—" })
+                SheetDetailRow("Password", if (cfg.password.isNotEmpty()) "••••••••" else "—")
+                SheetDetailRow("Created", Formatters.formatDateTime(cfg.createdAt))
+                cfg.expiresAt?.let { exp ->
+                    SheetDetailRow("Expires", Formatters.formatDateTime(exp))
+                }
+                if (cfg.comment.isNotBlank()) {
+                    SheetDetailRow("Comment", cfg.comment)
+                }
+                cfg.extras.forEach { (key, value) ->
+                    val displayVal = if (Redactor.isSensitiveExtraKey(key)) "••••••••" else value
+                    SheetDetailRow(key, displayVal.ifBlank { "—" })
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Button row 1
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val isAlreadyActive = cfg.id == effectiveActiveId
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                graph.settingsDataStore.setActiveConfigId(cfg.id)
+                                detailConfig = null
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = if (isAlreadyActive) "Selected ✓" else "Set active",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            detailConfig = null
+                            onOpenExport("ids:${cfg.id}")
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, RivoColors.Border),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Export", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Button row 2
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val validationErrors = EngineValidator.validate(cfg)
+                            if (validationErrors.isNotEmpty()) {
+                                testState = TestConnState.Failed(validationErrors.joinToString("; "))
+                                return@OutlinedButton
+                            }
+                            testState = TestConnState.Testing
+                            scope.launch {
+                                val engine = graph.createVpnEngine()
+                                val res = try {
+                                    engine.connect(cfg, timeoutOverrideMs = 12_000)
+                                } finally {
+                                    engine.disconnect()
+                                }
+                                testState = when (res) {
+                                    is EngineConnectResult.Success -> TestConnState.Reachable(res.handshakeMs)
+                                    is EngineConnectResult.Failure -> {
+                                        val msg = if (res.message.contains("timeout", ignoreCase = true) ||
+                                            res.message.contains("timed out", ignoreCase = true)
+                                        ) {
+                                            "No response (timeout)"
+                                        } else {
+                                            res.message
+                                        }
+                                        TestConnState.Failed(msg)
+                                    }
+                                }
+                            }
+                        },
+                        enabled = testState !is TestConnState.Testing,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, RivoColors.Border),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Science,
+                            contentDescription = null,
+                            tint = RivoColors.PrimaryPurple,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Test connection", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                graph.configRepository.duplicateConfig(cfg)
+                                detailConfig = null
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, RivoColors.Border),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Duplicate", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                when (val ts = testState) {
+                    TestConnState.Idle -> Unit
+                    TestConnState.Testing -> {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = RivoColors.PrimaryPurple,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Testing…", fontSize = 13.sp, color = RivoColors.SecondaryText)
+                        }
+                    }
+                    is TestConnState.Reachable -> {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Reachable — handshake ${ts.handshakeMs} ms",
+                            color = RivoColors.Success,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    is TestConnState.Failed -> {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = ts.error,
+                            color = RivoColors.Error,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    TextButton(
+                        onClick = {
+                            detailConfig = null
+                            deleteTarget = cfg
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = RivoColors.Error,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Delete", color = RivoColors.Error, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Rename config dialog
+    renameTarget?.let { cfg ->
+        var newName by remember(cfg.id) { mutableStateOf(cfg.name) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = RivoColors.Card,
+            title = { Text("Rename configuration", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = { Text("Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = newName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            scope.launch { graph.configRepository.renameConfig(cfg.id, trimmed) }
+                        }
+                        renameTarget = null
+                    },
+                ) {
+                    Text("Rename", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameTarget = null }) {
+                    Text("Cancel", color = RivoColors.SecondaryText)
+                }
+            },
+        )
+    }
+
+    // Delete single config dialog
+    deleteTarget?.let { cfg ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = RivoColors.Card,
+            title = { Text("Delete \"${cfg.name}\"?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("This permanently removes the configuration and its stored credentials from this device.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch { graph.configRepository.deleteConfig(cfg.id) }
+                        deleteTarget = null
+                    },
+                ) {
+                    Text("Delete", color = RivoColors.Error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancel", color = RivoColors.SecondaryText)
+                }
+            },
+        )
+    }
+
+    // Bulk delete dialog
+    if (showBulkDeleteDialog) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteDialog = false },
+            containerColor = RivoColors.Card,
+            title = { Text("Delete $count configuration(s)?", fontWeight = FontWeight.Bold) },
+            text = { Text("This permanently removes the selected configurations.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val ids = selectedIds.toList()
+                        scope.launch {
+                            graph.configRepository.deleteConfigs(ids)
+                            selectedIds = emptySet()
+                            selectionMode = false
+                        }
+                        showBulkDeleteDialog = false
+                    },
+                ) {
+                    Text("Delete all", color = RivoColors.Error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteDialog = false }) {
+                    Text("Cancel", color = RivoColors.SecondaryText)
+                }
+            },
+        )
+    }
+
+    // 6.9 Auto Best Config dialog
+    if (showAutoBestDialog) {
+        AutoBestConfigDialog(
+            graph = graph,
+            configs = configs,
+            onDismiss = { showAutoBestDialog = false },
+            onConnectWinner = { winnerId ->
+                scope.launch {
+                    graph.settingsDataStore.setActiveConfigId(winnerId)
+                    if (VpnService.prepare(context) != null) {
+                        Toast.makeText(
+                            context,
+                            "Grant the VPN permission from the Home screen once, then try again",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        RivoVpnService.startConnect(context, winnerId)
+                        showAutoBestDialog = false
+                    }
+                }
+            },
+        )
+    }
+
+    // New collection dialog
+    if (showNewCollectionDialog) {
+        NewCollectionDialog(
+            onDismiss = { showNewCollectionDialog = false },
+            onCreate = { name, color ->
+                scope.launch { graph.configRepository.createCollection(name, color) }
+                showNewCollectionDialog = false
+            },
+        )
+    }
+
+    // Rename collection dialog
+    renameCollectionTarget?.let { col ->
+        var colName by remember(col.id) { mutableStateOf(col.name) }
+        AlertDialog(
+            onDismissRequest = { renameCollectionTarget = null },
+            containerColor = RivoColors.Card,
+            title = { Text("Rename collection", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = colName,
+                    onValueChange = { colName = it },
+                    label = { Text("Collection name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val trimmed = colName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            scope.launch { graph.configRepository.renameCollection(col.id, trimmed) }
+                        }
+                        renameCollectionTarget = null
+                    },
+                ) {
+                    Text("Rename", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameCollectionTarget = null }) {
+                    Text("Cancel", color = RivoColors.SecondaryText)
+                }
+            },
+        )
+    }
+
+    // Delete collection dialog
+    deleteCollectionTarget?.let { col ->
+        AlertDialog(
+            onDismissRequest = { deleteCollectionTarget = null },
+            containerColor = RivoColors.Card,
+            title = { Text("Delete collection \"${col.name}\"?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("The collection is removed; its configurations are kept and simply become uncategorized.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch { graph.configRepository.deleteCollection(col.id) }
+                        deleteCollectionTarget = null
+                    },
+                ) {
+                    Text("Delete", color = RivoColors.Error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCollectionTarget = null }) {
+                    Text("Cancel", color = RivoColors.SecondaryText)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TabPillButton(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (selected) RivoColors.PrimaryPurple else RivoColors.SoftPurple,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) Color.White else RivoColors.PrimaryPurpleDark,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+        )
+    }
+}
+
+@Composable
+private fun ConfigItemCard(
+    config: VpnConfig,
+    isActive: Boolean,
+    selectionMode: Boolean,
+    isSelected: Boolean,
+    onTap: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDetails: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var showMenu by remember { mutableStateOf(false) }
+    val expiryText = Formatters.formatRelativeExpiry(config.expiresAt)
+    val isExpired = config.isExpired()
+
+    GlassCard(
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        onClick = onTap,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("config_card_${config.id}"),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onTap() },
+                    colors = CheckboxDefaults.colors(checkedColor = RivoColors.PrimaryPurple),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(RivoColors.SoftPurple),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = config.protocol.shortCode,
+                    color = RivoColors.PrimaryPurpleDark,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 15.sp,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = config.name,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = RivoColors.PrimaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isActive) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(RivoColors.SuccessTintBg)
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "ACTIVE",
+                                color = RivoColors.Success,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = config.endpointSummary,
+                    fontSize = 12.sp,
+                    color = RivoColors.SecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ProtocolBadge(config.protocol.displayName)
+                    if (expiryText != null) {
+                        Text(
+                            text = expiryText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isExpired) RivoColors.Error else RivoColors.Warning,
+                        )
+                    }
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                IconButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Icon(
+                        imageVector = if (config.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "Toggle favorite",
+                        tint = if (config.favorite) RivoColors.Error else RivoColors.SecondaryText,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = "More actions",
+                            tint = RivoColors.SecondaryText,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                    ) {
+                        DropdownMenuItem(text = { Text("Details") }, onClick = { showMenu = false; onDetails() })
+                        DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; onRename() })
+                        DropdownMenuItem(text = { Text("Duplicate") }, onClick = { showMenu = false; onDuplicate() })
+                        DropdownMenuItem(text = { Text("Export") }, onClick = { showMenu = false; onExport() })
+                        DropdownMenuItem(
+                            text = { Text("Delete", color = RivoColors.Error) },
+                            onClick = { showMenu = false; onDelete() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            color = RivoColors.SecondaryText,
+            modifier = Modifier.width(110.dp),
+        )
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = RivoColors.PrimaryText,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun AutoBestConfigDialog(
+    graph: AppGraph,
+    configs: List<VpnConfig>,
+    onDismiss: () -> Unit,
+    onConnectWinner: (String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(true) }
+    var report by remember { mutableStateOf<BestConfigReport?>(null) }
+
+    fun runProbe(forceRefresh: Boolean) {
+        running = true
+        scope.launch {
+            if (forceRefresh) graph.bestConfigFinder.invalidateCache()
+            report = graph.bestConfigFinder.evaluate(configs, forceRefresh = forceRefresh)
+            running = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runProbe(forceRefresh = false)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RivoColors.Card,
+        title = { Text("Auto Best Config", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Invalid and unsupported configurations are filtered out first; survivors are ranked by real measured TCP latency (3 probes, median). Nothing is chosen by name or port alone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                )
+                if (running) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = RivoColors.PrimaryPurple,
+                        )
+                        Text(
+                            text = "Validating and probing ${configs.size} configuration(s)…",
+                            fontSize = 13.sp,
+                            color = RivoColors.PrimaryText,
+                        )
+                    }
+                } else {
+                    val rep = report
+                    if (rep != null) {
+                        if (rep.fromCache) {
+                            val ageSec = ((System.currentTimeMillis() - rep.evaluatedAtMs) / 1000L).coerceAtLeast(1L)
+                            Text(
+                                text = "Showing cached measurements from ${ageSec}s ago (10-minute cache).",
+                                color = RivoColors.Warning,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        rep.evaluations.forEach { eval ->
+                            val isWinner = rep.winner?.config?.id == eval.config.id
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Icon(
+                                    imageVector = if (eval.passed) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                                    contentDescription = null,
+                                    tint = if (eval.passed) RivoColors.Success else RivoColors.Error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = eval.config.name + if (isWinner) "  ★ best" else "",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = RivoColors.PrimaryText,
+                                    )
+                                    Text(
+                                        text = eval.reason,
+                                        fontSize = 11.sp,
+                                        color = RivoColors.SecondaryText,
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = RivoColors.Hairline)
+                        }
+                        if (rep.winner == null) {
+                            Text(
+                                text = "No configuration passed. Every candidate was invalid, unsupported, expired, or unreachable — fix or import a working configuration, then run again.",
+                                color = RivoColors.Error,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = { runProbe(forceRefresh = true) },
+                    enabled = !running,
+                ) {
+                    Text(if (report == null) "Run" else "Re-run", color = RivoColors.PrimaryPurple)
+                }
+                val winner = report?.winner
+                if (winner != null && !running) {
+                    TextButton(onClick = { onConnectWinner(winner.config.id) }) {
+                        Text("Connect best", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = RivoColors.SecondaryText)
+            }
+        },
+    )
+}
