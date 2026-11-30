@@ -39,6 +39,20 @@ if [ "$RC" -ne 0 ]; then
   annotate '^(e: |\* Where:|> Task .*FAILED)' 6
   echo "::endgroup::"
 
+  # Android Lint writes its findings to a report instead of the console, so the
+  # first real lint errors are read from there (paths + messages).
+  LINT_TXT="app/build/reports/lint-results-debug.txt"
+  if [ -f "$LINT_TXT" ]; then
+    echo "::group::Lint findings"
+    grep -E ':( Error| Warning): ' "$LINT_TXT" | head -25 | while IFS= read -r line; do
+      echo "::error::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+    done
+    grep -E '^[0-9]+ errors?, [0-9]+ warnings?' "$LINT_TXT" | while IFS= read -r line; do
+      echo "::error::lint summary: $line"
+    done
+    echo "::endgroup::"
+  fi
+
   echo "::group::Failing tasks"
   annotate '^> Task .*(FAILED|SKIPPED)$|^BUILD FAILED' 15
   echo "::endgroup::"
