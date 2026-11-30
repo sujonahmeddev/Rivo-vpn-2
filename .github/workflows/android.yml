@@ -193,10 +193,10 @@ jobs:
       - name: Run unit tests
         # Never cached: a Kotlin/KSP change must re-run the compile, and this is
         # the step that surfaces the FIRST real Kotlin/Android error.
-        run: gradle :app:testDebugUnitTest --rerun-tasks --stacktrace
+        run: bash .github/scripts/gradle-annotate.sh :app:testDebugUnitTest --rerun-tasks
 
       - name: Run Android Lint
-        run: gradle :app:lintDebug --stacktrace
+        run: bash .github/scripts/gradle-annotate.sh :app:lintDebug
 
       - name: Upload test & lint diagnostics
         if: always()
