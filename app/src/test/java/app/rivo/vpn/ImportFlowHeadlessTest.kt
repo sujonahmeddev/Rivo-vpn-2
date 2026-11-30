@@ -72,6 +72,11 @@ class ImportFlowHeadlessTest {
             VpnConfig.KEY_UUID to "bf000d23-0752-40b4-affe-68f7707a9661",
             VpnConfig.KEY_SECURITY to "reality",
             VpnConfig.KEY_SNI to "edge.example.com",
+            // The strict validator requires these for Reality; a real server
+            // always ships them in its share link.
+            VpnConfig.KEY_REALITY_PUBLIC_KEY to
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            VpnConfig.KEY_REALITY_SHORT_ID to "ab12",
         ),
     )
 
@@ -211,7 +216,12 @@ class ImportFlowHeadlessTest {
             val success = read as RivoReadResult.Success
             assertEquals("Channel notice", success.message)
 
-            val imported = repo.importConfigs(success.configs).imported.single()
+            val outcome = repo.importConfigs(success.configs)
+            assertTrue(
+                "import rejected the locked VLESS config: imported=${outcome.imported.size} skipped=${outcome.skippedDuplicates}",
+                outcome.imported.size == 1,
+            )
+            val imported = outcome.imported.single()
             assertEquals(VpnProtocol.VLESS, imported.protocol)
             assertTrue("locked not applied", imported.locked)
             assertEquals("Channel notice", imported.sourceMessage)
