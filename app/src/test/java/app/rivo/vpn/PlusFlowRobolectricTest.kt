@@ -142,10 +142,9 @@ class PlusFlowRobolectricTest {
 
     @Test
     fun `clicking Import handles password, open, recipient authorized, access denied, expired before password, duplicate, and invalid copy`() {
-        // The import dialog shows progress while it decrypts (PBKDF2). Compose's
-        // automatic clock would keep waiting for that animation to settle, so
-        // this test drives the clock itself and polls the UI instead.
-        composeRule.mainClock.autoAdvance = false
+        // autoAdvance (idle synchronisation) stays on so taps are dispatched
+        // normally; the import progress indicator is a determinate one, so it
+        // settles and never blocks idleness.
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
         val thisDeviceToken = graph.deviceAccessToken
@@ -268,7 +267,6 @@ class PlusFlowRobolectricTest {
         graph.enqueueImportUris(listOf(Uri.fromFile(corruptFile)))
         waitForText("This is not a valid RIVO file (bad magic, structure or payload).")
         composeRule.onNodeWithText("OK").performClick()
-        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals(3, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
     }
