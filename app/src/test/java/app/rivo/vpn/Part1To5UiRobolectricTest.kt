@@ -227,13 +227,13 @@ class Part1To5UiRobolectricTest {
         // Settings Export message persists to DataStore
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
+        // Both fields start empty in this test, so typing is enough; keeping the
+        // chain to the stable actions avoids version-specific text-clearance APIs.
         composeRule.onNodeWithTag("settings_export_message_input")
             .performScrollTo()
-            .performTextClearance()
             .performTextInput("Default Channel Note")
         composeRule.onNodeWithTag("settings_export_link_input")
             .performScrollTo()
-            .performTextClearance()
             .performTextInput("https://rivo.example")
         composeRule.waitForIdle()
 
