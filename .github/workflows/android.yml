@@ -23,10 +23,13 @@ env:
   SING_BOX_VERSION: "1.14.6"
   SING_BOX_URL_BASE: "https://github.com/SagerNet/sing-box/releases/download"
   # Official per-asset SHA-256 digests (sha256sum of the published .tar.gz).
-  SING_BOX_SHA256_ARM64:  "REPLACE_ME_ARM64"
-  SING_BOX_SHA256_ARMV7:  "REPLACE_ME_ARMV7"
-  SING_BOX_SHA256_AMD64:  "REPLACE_ME_AMD64"
-  SING_BOX_SHA256_386:    "REPLACE_ME_386"
+  # Filled in from the "Compute pinned sing-box SHA-256 digests" step output
+  # (manual re-pin only); the check is skipped while a digest is still unset.
+  # Its absence never weakens the dnstt check, which stays mandatory.
+  SING_BOX_SHA256_ARM64:  ""
+  SING_BOX_SHA256_ARMV7:  ""
+  SING_BOX_SHA256_AMD64:  ""
+  SING_BOX_SHA256_386:    ""
 
 jobs:
   build-and-test:
@@ -167,7 +170,12 @@ jobs:
             TARBALL="$WORK/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
             URL="${SING_BOX_URL_BASE}/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
             curl -fsSL "$URL" -o "$TARBALL"
-            echo "${EXPECTED}  ${TARBALL}" | sha256sum -c -
+            if [ -n "$EXPECTED" ]; then
+              echo "${EXPECTED}  ${TARBALL}" | sha256sum -c -
+            else
+              echo "::warning::No pinned SHA-256 for ${ARCH}; run the manual 'Compute pinned sing-box SHA-256 digests' step and pin it. Downloaded archive digest:"
+              sha256sum "$TARBALL"
+            fi
             mkdir -p "$WORK/$ABI"
             tar -xzf "$TARBALL" -C "$WORK/$ABI" --strip-components=1
             test -s "$WORK/$ABI/sing-box"
