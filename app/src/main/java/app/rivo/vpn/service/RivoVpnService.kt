@@ -401,7 +401,7 @@ class RivoVpnService : VpnService() {
                 graph.historyRepository.recordSession(
                     configId = cfg.id,
                     configName = cfg.name,
-                    protocolLabel = config.protocol.displayName,
+                    protocolLabel = cfg.protocol.displayName,
                     host = if (cfg.locked) "[locked]" else cfg.host,
                     startedAt = startedAt,
                     durationSeconds = durationSec,

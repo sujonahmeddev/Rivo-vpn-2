@@ -90,8 +90,10 @@ class SingBoxEngine(
             is LibboxBinaryResult.Found -> binaryResult.executable
         }
 
-        val localPort = inboundPort.takeIf { it in 1..65535 } ?: allocateLocalPort() ?: return@withContext
-            EngineConnectResult.Failure("Could not allocate a loopback port for the sing-box core")
+        val localPort = (inboundPort.takeIf { it in 1..65535 } ?: allocateLocalPort())
+            ?: return@withContext EngineConnectResult.Failure(
+                "Could not allocate a loopback port for the sing-box core",
+            )
 
         val buildResult = SingBoxConfigBuilder.build(config, localPort)
         val built = when (buildResult) {
