@@ -130,6 +130,18 @@ class PlusFlowRobolectricTest {
      * that disable autoAdvance because a screen shows a continuously animating
      * indicator (progress while decrypting).
      */
+    /**
+     * Caps Espresso's idling wait for the import stages: if composition never
+     * settles, fail in seconds with a clear message instead of grinding for a
+     * minute. The cap only applies to the test that installs it.
+     */
+    private fun capIdlingTimeout(seconds: Long = 12) {
+        androidx.test.espresso.IdlingPolicies.setMasterPolicyTimeout(
+            seconds,
+            java.util.concurrent.TimeUnit.SECONDS,
+        )
+    }
+
     private fun waitForText(text: String, timeoutMs: Long = 20_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -173,6 +185,7 @@ class PlusFlowRobolectricTest {
 
     @Test
     fun `clicking Import handles password, open, recipient authorized, access denied, expired before password, duplicate, and invalid copy`() {
+        capIdlingTimeout()
         try {
             importFlowBody()
         } catch (t: Throwable) {
