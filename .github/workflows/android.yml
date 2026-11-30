@@ -191,10 +191,24 @@ jobs:
           done
 
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        # Never cached: a Kotlin/KSP change must re-run the compile, and this is
+        # the step that surfaces the FIRST real Kotlin/Android error.
+        run: gradle :app:testDebugUnitTest --rerun-tasks --stacktrace
 
       - name: Run Android Lint
         run: gradle :app:lintDebug --stacktrace
+
+      - name: Upload test & lint diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rivo-test-lint-logs
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Assemble debug APK
         run: gradle :app:assembleDebug --stacktrace
@@ -256,6 +270,7 @@ jobs:
             app/build/outputs/apk/release/*.apk
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.*
+            app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: ignore
 
       - name: Verify release signing secrets for tag build
