@@ -111,7 +111,9 @@ class PlusFlowRobolectricTest {
         // Back from Editor -> Protocol Selection -> Plus Menu -> Home
         composeRule.onNodeWithTag("editor_back").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("select_protocol_title").assertIsDisplayed()
+        // Returning from the editor restores the Select Protocol screen; scroll
+        // its page column back up to the title.
+        composeRule.onNodeWithTag("select_protocol_title").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("add_vpn_back").performScrollTo().performClick()
         composeRule.waitForIdle()

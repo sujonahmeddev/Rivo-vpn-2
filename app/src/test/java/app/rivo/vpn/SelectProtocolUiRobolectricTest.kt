@@ -45,8 +45,13 @@ class SelectProtocolUiRobolectricTest {
             "dnstt", "ssh", "vless", "vmess", "trojan", "shadowsocks",
             "hysteria2", "tuic", "wireguard", "proxy", "raw_json",
         )
+        // The card list scrolls inside the page, so each card is scrolled into
+        // view twice: once inside the LazyColumn, once inside the page column.
         for (card in cards) {
-            composeRule.onNodeWithTag("protocol_card_$card").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("protocol_card_$card")
+                .performScrollTo()
+                .performScrollTo()
+                .assertIsDisplayed()
         }
         listOf(
             "DNSTT + SSH", "SSH", "VLESS", "VMess", "Trojan", "Shadowsocks",
@@ -59,7 +64,7 @@ class SelectProtocolUiRobolectricTest {
     @Test
     fun `selecting vless and pressing next opens the vless editor`() {
         openSelectProtocol()
-        composeRule.onNodeWithTag("protocol_card_vless").performScrollTo().performClick()
+        composeRule.onNodeWithTag("protocol_card_vless").performScrollTo().performScrollTo().performClick()
         composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
         // Assert on the editor's own controls: the Select Protocol list is still
         // in the back stack and also contains the text "VLESS", and this test
@@ -72,7 +77,7 @@ class SelectProtocolUiRobolectricTest {
     @Test
     fun `dnstt plus ssh keeps the original editor`() {
         openSelectProtocol()
-        composeRule.onNodeWithTag("protocol_card_dnstt").performScrollTo().performClick()
+        composeRule.onNodeWithTag("protocol_card_dnstt").performScrollTo().performScrollTo().performClick()
         composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
         // The DNSTT editor's own fields are unchanged.
         composeRule.onNodeWithTag("field_nameserver").assertIsDisplayed()
