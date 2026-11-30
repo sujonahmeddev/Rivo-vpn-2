@@ -136,10 +136,17 @@ class PlusFlowRobolectricTest {
      * minute. The cap only applies to the test that installs it.
      */
     private fun capIdlingTimeout(seconds: Long = 12) {
-        androidx.test.espresso.IdlingPolicies.setMasterPolicyTimeout(
-            seconds,
-            java.util.concurrent.TimeUnit.SECONDS,
-        )
+        // Espresso's idling registry is on the unit-test classpath through
+        // compose-ui-test-junit4; reflect to it so this file needs no new
+        // dependency and simply skips the cap if it is ever absent.
+        runCatching {
+            val policies = Class.forName("androidx.test.espresso.IdlingPolicies")
+            val timeoutClass = Class.forName("androidx.test.espresso.IdlingPolicies\$MasterPolicy")
+            val get = policies.getMethod("getMasterPolicy")
+            val policy = get.invoke(null)
+            val set = timeoutClass.getMethod("setIdleTimeout", Long::class.javaPrimitiveType, java.util.concurrent.TimeUnit::class.java)
+            set.invoke(policy, seconds, java.util.concurrent.TimeUnit.SECONDS)
+        }
     }
 
     private fun waitForText(text: String, timeoutMs: Long = 20_000) {
