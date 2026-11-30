@@ -2,6 +2,9 @@ package app.rivo.vpn
 
 import android.content.Context
 import android.net.Uri
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnCoreEngine
+import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.CredentialCipher
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.data.db.RivoDatabase
@@ -11,6 +14,10 @@ import app.rivo.vpn.data.repository.HistoryRepository
 import app.rivo.vpn.data.repository.LogRepository
 import app.rivo.vpn.engine.VpnEngine
 import app.rivo.vpn.engine.dnstt.DnsSshEngine
+import app.rivo.vpn.engine.singbox.LibboxBinaryLocator
+import app.rivo.vpn.engine.singbox.LibboxBinaryResult
+import app.rivo.vpn.engine.singbox.SingBoxEngine
+import app.rivo.vpn.engine.ssh.SshOnlyEngine
 import app.rivo.vpn.net.tools.BestConfigFinder
 import app.rivo.vpn.service.AutoConnectObserver
 import app.rivo.vpn.service.ConnectionStateHolder
@@ -85,6 +92,22 @@ class AppGraph(val appContext: Context) {
     private val _pendingImportBytes = MutableStateFlow<List<ByteArray>>(emptyList())
     val pendingImportBytes: StateFlow<List<ByteArray>> = _pendingImportBytes.asStateFlow()
 
+    /** Share links pasted into the Import flow (vless://, ss://, wg://, …). */
+    private val _pendingImportLinks = MutableStateFlow<List<String>>(emptyList())
+    val pendingImportLinks: StateFlow<List<String>> = _pendingImportLinks.asStateFlow()
+
+    fun enqueueImportLink(link: String) {
+        val trimmed = link.trim()
+        if (trimmed.isEmpty()) return
+        _pendingImportLinks.update { it + trimmed }
+    }
+
+    fun consumeHeadImportLink() {
+        _pendingImportLinks.update { current ->
+            if (current.isEmpty()) current else current.drop(1)
+        }
+    }
+
     @Volatile
     var pendingQrShare: PendingQrShareData? = null
         private set
@@ -115,8 +138,20 @@ class AppGraph(val appContext: Context) {
         pendingQrShare = PendingQrShareData(title = title, bytes = bytes)
     }
 
-    fun createVpnEngine(): VpnEngine {
-        return DnsSshEngine(appContext, logRepository)
+    /** Engine for a specific configuration; falls back to the DNSTT engine. */
+    fun createVpnEngine(config: VpnConfig? = null): VpnEngine {
+        return when (config?.protocol?.coreEngine) {
+            VpnCoreEngine.SSH_ONLY -> SshOnlyEngine(appContext, logRepository)
+            VpnCoreEngine.SING_BOX -> SingBoxEngine(appContext, logRepository)
+            else -> DnsSshEngine(appContext, logRepository)
+        }
+    }
+
+    /** True when an engine exists for this protocol in this build. */
+    fun hasEngineFor(protocol: VpnProtocol): Boolean = when (protocol.coreEngine) {
+        VpnCoreEngine.DNSTT_SSH -> true
+        VpnCoreEngine.SSH_ONLY -> true
+        VpnCoreEngine.SING_BOX -> LibboxBinaryLocator.locate(appContext) is LibboxBinaryResult.Found
     }
 
     companion object {

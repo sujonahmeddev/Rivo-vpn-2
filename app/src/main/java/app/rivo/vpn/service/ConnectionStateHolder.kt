@@ -70,7 +70,13 @@ class ConnectionStateHolder {
         _state.value = ConnectionState(status = ConnectionStatus.DISCONNECTED)
     }
 
-    fun setFailed(message: String, configId: String? = null, configName: String? = null, host: String? = null) {
+    fun setFailed(
+        message: String,
+        configId: String? = null,
+        configName: String? = null,
+        host: String? = null,
+        protocol: VpnProtocol? = null,
+    ) {
         _throughputSamples.value = emptyList()
         _state.value = ConnectionState(
             status = ConnectionStatus.FAILED,
@@ -78,7 +84,7 @@ class ConnectionStateHolder {
             activeConfigId = configId,
             activeConfigName = configName,
             activeHost = host,
-            activeProtocol = if (configId != null) VpnProtocol.DNSTT else null,
+            activeProtocol = protocol ?: if (configId != null) VpnProtocol.DNSTT else null,
         )
     }
 

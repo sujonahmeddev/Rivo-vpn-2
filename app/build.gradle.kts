@@ -15,12 +15,16 @@ android {
 
   defaultConfig {
     applicationId = "app.rivo.vpn"
-    minSdk = 24
+    minSdk = 23
     targetSdk = 34
     versionCode = 10104
     versionName = "1.1.4"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Pinned sing-box release bundled as libsingbox-core.so (verified in CI).
+    // Surfaced in About → open source licenses.
+    buildConfigField("String", "SING_BOX_VERSION", "\"1.14.6\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -65,6 +69,18 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+
+  // Per-ABI split APKs for size control. The default (no property) build is
+  // still the universal APK with all four ABIs for BOTH native cores; CI passes
+  // -PsplitApks=true to additionally emit one APK per ABI.
+  splits {
+    abi {
+      isEnable = (project.findProperty("splitApks") as String?)?.toBoolean() ?: false
+      reset()
+      include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+      isUniversalApk = true
+    }
   }
 
   packaging {

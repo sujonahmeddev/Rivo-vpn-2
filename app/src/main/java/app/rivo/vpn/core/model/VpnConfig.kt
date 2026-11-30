@@ -3,6 +3,19 @@ package app.rivo.vpn.core.model
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
+/**
+ * A saved configuration.
+ *
+ * The four original fields (`name`, `host`, `port`, `username`, `password`,
+ * `extras`) keep their exact meaning for `DNSTT` configs, so every record that
+ * exists in users' databases and every `.rivo` file written before this update
+ * decodes and behaves identically. New protocol families add:
+ *
+ *  * `subtype`  — Shadowsocks (SS/SSR/2022) and Proxy (SOCKS/HTTP) variants.
+ *  * `protocolData` — the remaining protocol-specific values as a JSON object
+ *    of strings. Unknown keys are ignored by older readers, so `.rivo` payloads
+ *    stay compatible in both directions.
+ */
 @Serializable
 data class VpnConfig(
     val id: String = UUID.randomUUID().toString(),
@@ -24,6 +37,8 @@ data class VpnConfig(
     val locked: Boolean = false,
     val sourceMessage: String? = null,
     val sourceLink: String? = null,
+    val subtype: ConfigSubtype = ConfigSubtype.NONE,
+    val protocolData: Map<String, String> = emptyMap(),
 ) {
     fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean {
         return expiresAt != null && nowMs > expiresAt
@@ -42,6 +57,13 @@ data class VpnConfig(
 
     val safeSummary: String
         get() = if (locked) "Locked configuration" else endpointSummary
+
+    val badgeLabel: String
+        get() = protocol.badgeLabel(subtype)
+
+    // ---------------------------------------------------------------------
+    // DNSTT + SSH extras (unchanged keys)
+    // ---------------------------------------------------------------------
 
     val nameserver: String
         get() = extras[EXTRA_NAMESERVER].orEmpty()
@@ -70,6 +92,86 @@ data class VpnConfig(
     val privateKey: String
         get() = extras[EXTRA_PRIVATE_KEY].orEmpty()
 
+    // ---------------------------------------------------------------------
+    // Protocol-typed accessors for the new protocol families
+    // ---------------------------------------------------------------------
+
+    fun data(key: String): String = protocolData[key].orEmpty()
+
+    fun dataInt(key: String, fallback: Int): Int =
+        protocolData[key]?.trim()?.toIntOrNull() ?: fallback
+
+    /** VLESS / VMess / TUIC identifier. */
+    val uuid: String get() = data(KEY_UUID)
+
+    val flow: String get() = data(KEY_FLOW)
+
+    /** tcp | ws | grpc | httpupgrade | quic | kcp ... */
+    val transport: String get() = data(KEY_TRANSPORT).ifBlank { "tcp" }
+
+    /** none | tls | reality */
+    val security: String get() = data(KEY_SECURITY).ifBlank { "none" }
+
+    val sni: String get() = data(KEY_SNI)
+
+    val serverName: String get() = sni.ifBlank { host }
+
+    /** uTLS fingerprint (`chrome`, `firefox`, `safari`, ...). */
+    val fingerprint: String get() = data(KEY_FINGERPRINT)
+
+    val realityPublicKey: String get() = data(KEY_REALITY_PUBLIC_KEY)
+
+    val realityShortId: String get() = data(KEY_REALITY_SHORT_ID)
+
+    val alterId: String get() = data(KEY_ALTER_ID).ifBlank { "0" }
+
+    val encryptMethod: String get() = data(KEY_ENCRYPT_METHOD).ifBlank { "auto" }
+
+    val transferProtocol: String get() = data(KEY_TRANSFER_PROTOCOL)
+
+    val headerType: String get() = data(KEY_HEADER_TYPE)
+
+    val tlsType: String get() = data(KEY_TLS_TYPE).ifBlank { "none" }
+
+    /** Shadowsocks / Shadowsocks 2022 cipher method. */
+    val ssMethod: String
+        get() = data(KEY_SS_METHOD).ifBlank {
+            if (subtype == ConfigSubtype.SS2022) "2022-blake3-aes-128-gcm" else "aes-256-gcm"
+        }
+
+    val ssrProtocol: String get() = data(KEY_SSR_PROTOCOL).ifBlank { "origin" }
+
+    val ssrProtocolParam: String get() = data(KEY_SSR_PROTOCOL_PARAM)
+
+    val ssrObfs: String get() = data(KEY_SSR_OBFS).ifBlank { "plain" }
+
+    val ssrObfsParam: String get() = data(KEY_SSR_OBFS_PARAM)
+
+    /** Hysteria2 obfuscation: none | salamander. */
+    val obfs: String get() = data(KEY_OBFS).ifBlank { "none" }
+
+    val obfsPassword: String get() = data(KEY_OBFS_PASSWORD)
+
+    val congestionControl: String get() = data(KEY_CONGESTION).ifBlank { "bbr" }
+
+    val alpn: String get() = data(KEY_ALPN)
+
+    val peerPublicKey: String get() = data(KEY_PEER_PUBLIC_KEY)
+
+    val presharedKey: String get() = data(KEY_PRESHARED_KEY)
+
+    val localAddress: String get() = data(KEY_LOCAL_ADDRESS).ifBlank { "10.7.0.2/32" }
+
+    /** WireGuard MTU (tunnel interface, not the Android TUN MTU setting). */
+    val wireGuardMtu: Int get() = dataInt(KEY_WIREGUARD_MTU, 1280).coerceIn(576, 9000)
+
+    /** RAW config payload: a complete sing-box configuration document. */
+    val rawJson: String get() = data(KEY_RAW_JSON)
+
+    /** WireGuard endpoint (`host:port`), falling back to host/port. */
+    val endpoint: String
+        get() = data(KEY_ENDPOINT).ifBlank { Formatters.formatHostPort(host, port) }
+
     companion object {
         const val EXTRA_NAMESERVER = "nameserver"
         const val EXTRA_PUBLIC_KEY = "publicKey"
@@ -81,13 +183,68 @@ data class VpnConfig(
         const val EXTRA_TIMEOUT = "timeout"
         const val EXTRA_PRIVATE_KEY = "privateKey"
 
+        // protocolData keys
+        const val KEY_UUID = "uuid"
+        const val KEY_FLOW = "flow"
+        const val KEY_TRANSPORT = "transport"
+        const val KEY_SECURITY = "security"
+        const val KEY_SNI = "sni"
+        const val KEY_FINGERPRINT = "fingerprint"
+        const val KEY_REALITY_PUBLIC_KEY = "realityPublicKey"
+        const val KEY_REALITY_SHORT_ID = "realityShortId"
+        const val KEY_ALTER_ID = "alterId"
+        const val KEY_ENCRYPT_METHOD = "encryptMethod"
+        const val KEY_TRANSFER_PROTOCOL = "transferProtocol"
+        const val KEY_HEADER_TYPE = "headerType"
+        const val KEY_TLS_TYPE = "tlsType"
+        const val KEY_SS_METHOD = "ssMethod"
+        const val KEY_SSR_PROTOCOL = "ssrProtocol"
+        const val KEY_SSR_PROTOCOL_PARAM = "ssrProtocolParam"
+        const val KEY_SSR_OBFS = "ssrObfs"
+        const val KEY_SSR_OBFS_PARAM = "ssrObfsParam"
+        const val KEY_OBFS = "obfs"
+        const val KEY_OBFS_PASSWORD = "obfsPassword"
+        const val KEY_CONGESTION = "congestion"
+        const val KEY_ALPN = "alpn"
+        const val KEY_PEER_PUBLIC_KEY = "peerPublicKey"
+        const val KEY_PRESHARED_KEY = "presharedKey"
+        const val KEY_LOCAL_ADDRESS = "localAddress"
+        const val KEY_WIREGUARD_MTU = "wireguardMtu"
+        const val KEY_RAW_JSON = "rawJson"
+        const val KEY_ENDPOINT = "endpoint"
+
+        /**
+         * Duplicate identity. Includes the protocol family *and* sub-type plus
+         * the protocol-specific payload, so switching a Shadowsocks config from
+         * SS to SSR keeps it, and a VLESS config never collides with a VMess one
+         * that happens to share host/port.
+         */
         fun isDuplicate(a: VpnConfig, b: VpnConfig): Boolean {
             return a.protocol == b.protocol &&
+                a.effectiveSubtype() == b.effectiveSubtype() &&
                 a.host.trim() == b.host.trim() &&
                 a.port == b.port &&
                 a.username.trim() == b.username.trim() &&
                 a.password == b.password &&
-                a.extras == b.extras
+                a.extras == b.extras &&
+                a.protocolData == b.protocolData
+        }
+    }
+
+    /** Sub-type normalised for duplicate checks and badges. */
+    fun effectiveSubtype(): ConfigSubtype {
+        return when (protocol) {
+            VpnProtocol.SHADOWSOCKS -> if (subtype in ConfigSubtype.SHADOWSOCKS_VARIANTS) {
+                subtype
+            } else {
+                ConfigSubtype.SS
+            }
+            VpnProtocol.PROXY -> if (subtype in ConfigSubtype.PROXY_VARIANTS) {
+                subtype
+            } else {
+                ConfigSubtype.SOCKS
+            }
+            else -> ConfigSubtype.NONE
         }
     }
 }

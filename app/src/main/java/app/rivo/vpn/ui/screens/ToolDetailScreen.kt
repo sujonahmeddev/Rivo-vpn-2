@@ -902,7 +902,7 @@ private fun DiagnosticsTool(graph: AppGraph) {
         onClick = {
             running = true
             scope.launch {
-                checks = NetworkTools.runDiagnostics(context, selected) { graph.createVpnEngine() }
+                checks = NetworkTools.runDiagnostics(context, selected) { graph.createVpnEngine(selected) }
                 running = false
             }
         },
@@ -1029,7 +1029,8 @@ private fun ConfigTesterTool(graph: AppGraph) {
                 report = ConfigTester.run(
                     config = target,
                     connectionState = connState,
-                    engineFactory = { graph.createVpnEngine() },
+                    engineFactory = { graph.createVpnEngine(target) },
+                    engineAvailable = { protocol -> graph.hasEngineFor(protocol) },
                 )
                 running = false
             }

@@ -419,7 +419,7 @@ fun HomeScreen(
                 }
                 if (showProtocolBadge) {
                     Spacer(modifier = Modifier.width(8.dp))
-                    ProtocolBadge((connState.activeProtocol ?: selectedConfig?.protocol ?: VpnProtocol.DNSTT).displayName)
+                    ProtocolBadge(selectedConfig?.badgeLabel ?: (connState.activeProtocol ?: VpnProtocol.DNSTT).displayName)
                 }
             }
         }

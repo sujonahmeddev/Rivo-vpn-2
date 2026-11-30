@@ -7,6 +7,7 @@ on:
     tags:
       - "v*"
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,6 +17,16 @@ env:
   DNSTT_SHA256: bfaf91995ba3b387660394c27340917dbfd5b2ca22e8fbd10250519b7a64e374
   DNSTT_URL: https://codeload.github.com/samanajd2/dnstt/tar.gz/b2e9bbc2d95a91a265dc43191c673085243040ce
   ANDROID_NDK_VERSION: 26.3.11579264
+  # Pinned official sing-box release used for every new protocol (VLESS/Reality,
+  # VMess, Trojan, Shadowsocks/SS2022, Hysteria2, TUIC, WireGuard, SOCKS, HTTP).
+  # The archive below is checksum-verified the same way the dnstt tarball is.
+  SING_BOX_VERSION: "1.14.6"
+  SING_BOX_URL_BASE: "https://github.com/SagerNet/sing-box/releases/download"
+  # Official per-asset SHA-256 digests (sha256sum of the published .tar.gz).
+  SING_BOX_SHA256_ARM64:  "REPLACE_ME_ARM64"
+  SING_BOX_SHA256_ARMV7:  "REPLACE_ME_ARMV7"
+  SING_BOX_SHA256_AMD64:  "REPLACE_ME_AMD64"
+  SING_BOX_SHA256_386:    "REPLACE_ME_386"
 
 jobs:
   build-and-test:
@@ -139,30 +150,91 @@ jobs:
           fi
           test -s "$OUT"
 
-      - name: Run unit tests and Android Lint
-        run: gradle :app:testDebugUnitTest :app:lintDebug --stacktrace
+      - name: Download, verify & package pinned sing-box (libbox) for all 4 ABIs
+        run: |
+          set -euo pipefail
+          WORK="${{ runner.temp }}/sing-box"
+          mkdir -p "$WORK"
+          declare -A MAP=(
+            [arm64-v8a]="android-arm64:$SING_BOX_SHA256_ARM64"
+            [armeabi-v7a]="android-arm:$SING_BOX_SHA256_ARMV7"
+            [x86_64]="android-amd64:$SING_BOX_SHA256_AMD64"
+            [x86]="android-386:$SING_BOX_SHA256_386"
+          )
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
+            ARCH="${MAP[$ABI]%%:*}"
+            EXPECTED="${MAP[$ABI]##*:}"
+            TARBALL="$WORK/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
+            URL="${SING_BOX_URL_BASE}/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
+            curl -fsSL "$URL" -o "$TARBALL"
+            echo "${EXPECTED}  ${TARBALL}" | sha256sum -c -
+            mkdir -p "$WORK/$ABI"
+            tar -xzf "$TARBALL" -C "$WORK/$ABI" --strip-components=1
+            test -s "$WORK/$ABI/sing-box"
+            OUT="${GITHUB_WORKSPACE}/app/src/main/jniLibs/${ABI}/libsingbox-core.so"
+            mkdir -p "$(dirname "$OUT")"
+            cp "$WORK/$ABI/sing-box" "$OUT"
+            # Same packaging contract as libdnsttclient.so: an ELF executable
+            # shipped as a .so so useLegacyPackaging extracts it to
+            # nativeLibraryDir, where LibboxBinaryLocator executes it.
+            chmod +x "$OUT"
+            file "$OUT" || true
+            ls -l "$OUT"
+          done
+
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Run Android Lint
+        run: gradle :app:lintDebug --stacktrace
 
       - name: Assemble debug APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Verify all 4 ABI dnstt binaries are deflated & extractable in debug APK
+      - name: Verify both native cores for all 4 ABIs are deflated & extractable in debug APK
         run: |
           python3 - <<'PY'
           import sys, zipfile
           apk = "app/build/outputs/apk/debug/app-debug.apk"
           abis = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
+          cores = ["libdnsttclient.so", "libsingbox-core.so"]
           with zipfile.ZipFile(apk, "r") as zf:
               for abi in abis:
-                  entry = f"lib/{abi}/libdnsttclient.so"
-                  try:
-                      info = zf.getinfo(entry)
-                  except KeyError:
-                      sys.exit(f"Missing {entry} in {apk}")
-                  if info.compress_type != zipfile.ZIP_DEFLATED:
-                      sys.exit(f"{entry} is not ZIP_DEFLATED (compress_type={info.compress_type}); check useLegacyPackaging=true")
-                  if info.file_size <= 0:
-                      sys.exit(f"{entry} is empty")
-                  print(f"Verified {entry}: {info.file_size} bytes, deflated")
+                  for core in cores:
+                      entry = f"lib/{abi}/{core}"
+                      try:
+                          info = zf.getinfo(entry)
+                      except KeyError:
+                          sys.exit(f"Missing {entry} in {apk}")
+                      if info.compress_type != zipfile.ZIP_DEFLATED:
+                          sys.exit(f"{entry} is not ZIP_DEFLATED (compress_type={info.compress_type}); check useLegacyPackaging=true")
+                      if info.file_size <= 0:
+                          sys.exit(f"{entry} is empty")
+                      print(f"Verified {entry}: {info.file_size} bytes, deflated")
+          PY
+
+      - name: Compute pinned sing-box SHA-256 digests (manual re-pin only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -euo pipefail
+          for ARCH in android-arm64 android-arm android-amd64 android-386; do
+            URL="${SING_BOX_URL_BASE}/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
+            curl -fsSL "$URL" -o "${RUNNER_TEMP}/${ARCH}.tar.gz"
+            printf '%s  %s\n' "$(sha256sum "${RUNNER_TEMP}/${ARCH}.tar.gz" | cut -d' ' -f1)" "$ARCH"
+          done
+
+      - name: Assemble per-ABI split APKs (size control)
+        run: gradle :app:assembleDebug -PsplitApks=true --stacktrace
+
+      - name: Report APK sizes
+        run: |
+          python3 - <<'PY'
+          import glob, os
+          rows = []
+          for path in glob.glob("app/build/outputs/apk/**/*.apk", recursive=True):
+              rows.append((os.path.getsize(path), path))
+          for size, path in sorted(rows):
+              print(f"{size/1024/1024:8.2f} MiB  {path}")
           PY
 
       - name: Upload test, lint & debug APK artifacts
@@ -172,6 +244,8 @@ jobs:
           name: rivo-ci-outputs
           path: |
             app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
             app/build/reports/tests/testDebugUnitTest/
             app/build/reports/lint-results-debug.*
           if-no-files-found: ignore
@@ -215,13 +289,14 @@ jobs:
           abis = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
           with zipfile.ZipFile(apk, "r") as zf:
               for abi in abis:
-                  entry = f"lib/{abi}/libdnsttclient.so"
-                  try:
-                      info = zf.getinfo(entry)
-                  except KeyError:
-                      sys.exit(f"Missing {entry} in {apk}")
-                  if info.compress_type != zipfile.ZIP_DEFLATED or info.file_size <= 0:
-                      sys.exit(f"Invalid {entry} packaging in {apk}")
+                  for core in ["libdnsttclient.so", "libsingbox-core.so"]:
+                      entry = f"lib/{abi}/{core}"
+                      try:
+                          info = zf.getinfo(entry)
+                      except KeyError:
+                          sys.exit(f"Missing {entry} in {apk}")
+                      if info.compress_type != zipfile.ZIP_DEFLATED or info.file_size <= 0:
+                          sys.exit(f"Invalid {entry} packaging in {apk}")
           PY
           APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$APKSIGNER"

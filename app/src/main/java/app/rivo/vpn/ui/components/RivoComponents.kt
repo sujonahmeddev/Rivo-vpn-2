@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -180,6 +181,69 @@ fun ProtocolBadge(
             fontWeight = FontWeight.Bold,
         )
     }
+}
+
+/**
+ * Shared "paste a share link" dialog used by the editors and the Import flow.
+ *
+ * The parser runs in [ShareLinkCodec]; this dialog only collects text and shows
+ * the parser's message, so invalid links always produce a clear error.
+ */
+@Composable
+fun PasteShareLinkDialog(
+    title: String,
+    hint: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+    confirmLabel: String = "Import",
+) {
+    var link by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color.White,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it; error = null },
+                    placeholder = { Text(hint, fontSize = 12.sp) },
+                    minLines = 3,
+                    singleLine = false,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RivoColors.PrimaryPurple,
+                        unfocusedBorderColor = RivoColors.Border,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("share_link_input"),
+                )
+                if (error != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(error.orEmpty(), color = RivoColors.Error, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmed = link.trim()
+                    if (trimmed.isEmpty()) {
+                        error = "Paste a link first"
+                    } else {
+                        onConfirm(trimmed)
+                    }
+                },
+                modifier = Modifier.testTag("share_link_confirm"),
+            ) {
+                Text(confirmLabel, color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = RivoColors.SecondaryText) }
+        },
+    )
 }
 
 @Composable

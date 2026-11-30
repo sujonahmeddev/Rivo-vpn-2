@@ -2,6 +2,8 @@ package app.rivo.vpn.ui.navigation
 
 import android.net.Uri
 import androidx.navigation.NavHostController
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
 
 object Routes {
     const val HOME = "home"
@@ -26,9 +28,25 @@ object Routes {
     const val ABOUT = "about"
     const val DEVICE_ACCESS = "device-access"
 
+    /** New protocol editors: `protocol/{protocolName}` and its edit variant. */
+    const val PROTOCOL_EDITOR_PATTERN = "protocol/{protocol}"
+    const val PROTOCOL_EDIT_PATTERN = "protocol/{protocol}/{configId}"
+
     val TAB_ROUTES = setOf(HOME, CONFIGS, TOOLS, SETTINGS)
 
     fun dnsttSshEdit(configId: String): String = "dnstt-ssh/${Uri.encode(configId)}"
+
+    fun protocolEditor(protocol: VpnProtocol): String = "protocol/${protocol.name}"
+
+    fun protocolEdit(protocol: VpnProtocol, configId: String): String =
+        "protocol/${protocol.name}/${Uri.encode(configId)}"
+
+    /** Editor route for a saved config, by protocol. */
+    fun editorFor(config: VpnConfig): String = if (config.protocol == VpnProtocol.DNSTT) {
+        dnsttSshEdit(config.id)
+    } else {
+        protocolEdit(config.protocol, config.id)
+    }
     fun export(target: String): String = "export/${Uri.encode(target)}"
     fun collection(collectionId: String): String = "collection/${Uri.encode(collectionId)}"
     fun tool(toolId: String): String = "tool/${Uri.encode(toolId)}"

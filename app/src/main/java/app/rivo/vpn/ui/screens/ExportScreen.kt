@@ -319,7 +319,7 @@ fun ExportScreen(
                                         color = RivoColors.PrimaryText,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    ProtocolBadge(cfg.protocol.displayName)
+                                    ProtocolBadge(cfg.badgeLabel)
                                 }
                             }
                             if (resolvedConfigs.size > 8) {

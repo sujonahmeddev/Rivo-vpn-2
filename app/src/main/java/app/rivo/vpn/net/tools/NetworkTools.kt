@@ -7,7 +7,7 @@ import android.net.VpnService
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
-import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.engine.VpnEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -672,24 +672,38 @@ object NetworkTools {
         )
 
         // 5. Tunnel engine
-        val engineCreated = selectedConfig.protocol == VpnProtocol.DNSTT && runCatching { engineFactory() }.isSuccess
+        val engineCreated = runCatching { engineFactory() }.isSuccess
+        val engineLabel = when (selectedConfig.protocol.coreEngine) {
+            app.rivo.vpn.core.model.VpnCoreEngine.DNSTT_SSH -> "DNSTT + SSH engine"
+            app.rivo.vpn.core.model.VpnCoreEngine.SSH_ONLY -> "SSH engine"
+            app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
+        }
         checks += DiagnosticCheckItem(
             name = "Tunnel engine (${selectedConfig.protocol.displayName})",
             passed = engineCreated,
-            detail = if (engineCreated) "DNSTT + SSH engine is available" else "Engine could not be instantiated",
+            detail = if (engineCreated) "$engineLabel is available" else "Engine could not be instantiated",
         )
 
         // 6. Configuration validity
-        val validationErrors = EngineValidator.validate(selectedConfig)
+        val validationErrors = ProtocolValidator.validate(selectedConfig)
         checks += DiagnosticCheckItem(
             name = "Configuration validity",
             passed = validationErrors.isEmpty(),
-            detail = if (validationErrors.isEmpty()) "All DNSTT + SSH fields pass validation" else validationErrors.joinToString("; "),
+            detail = if (validationErrors.isEmpty()) {
+                "All ${selectedConfig.protocol.displayName} fields pass validation"
+            } else {
+                validationErrors.joinToString("; ")
+            },
         )
 
         // 7. Endpoint latency
         val (hostOnly, portPart) = Formatters.parseHostAndOptionalPort(selectedConfig.host, selectedConfig.port)
-        val pingRes = pingTcp(hostOnly, portPart ?: selectedConfig.port, count = 3, timeoutMs = 2000)
+        val pingPort = if (selectedConfig.protocol == VpnProtocol.DNSTT) {
+            portPart ?: selectedConfig.port
+        } else {
+            selectedConfig.port
+        }
+        val pingRes = pingTcp(hostOnly, pingPort, count = 3, timeoutMs = 2000)
         checks += DiagnosticCheckItem(
             name = if (selectedConfig.locked) "Endpoint latency" else "Endpoint latency ($hostOnly)",
             passed = pingRes.avgMs != null,

@@ -146,7 +146,7 @@ class RivoVpnService : VpnService() {
             Redactor.setActiveLockedConfig(config)
             val safeHost = if (config.locked) "Locked configuration" else config.host
 
-            val engine = graph.createVpnEngine()
+            val engine = graph.createVpnEngine(config)
             activeEngine = engine
             val connectResult = engine.connect(
                 config = config,
@@ -215,7 +215,9 @@ class RivoVpnService : VpnService() {
                             connectResult.message
                         }
                         graph.logRepository.error(TAG, "Connect failed: $safeMsg")
-                        graph.connectionStateHolder.setFailed(safeMsg, config.id, config.name, safeHost)
+                        graph.connectionStateHolder.setFailed(
+                            safeMsg, config.id, config.name, safeHost, config.protocol,
+                        )
                         recordFailureHistory(config, safeMsg)
                     }
                     false
@@ -399,7 +401,7 @@ class RivoVpnService : VpnService() {
                 graph.historyRepository.recordSession(
                     configId = cfg.id,
                     configName = cfg.name,
-                    protocolLabel = VpnProtocol.DNSTT.displayName,
+                    protocolLabel = config.protocol.displayName,
                     host = if (cfg.locked) "[locked]" else cfg.host,
                     startedAt = startedAt,
                     durationSeconds = durationSec,

@@ -25,8 +25,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DataObject
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QuestionMark
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,21 +59,33 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.ui.components.DnsHelpDialog
 import app.rivo.vpn.ui.components.RivoGradientPillButton
 import app.rivo.vpn.ui.theme.RivoColors
 
+private data class ProtocolCardSpec(
+    val protocol: VpnProtocol,
+    val icon: ImageVector,
+    val subtitle: String,
+)
+
 @Composable
 fun AddVpnScreen(
     onBack: () -> Unit,
-    onNextDnsttSsh: () -> Unit,
+    onNext: (VpnProtocol) -> Unit,
     modifier: Modifier = Modifier,
+    // Kept for source compatibility with the existing call sites/tests: the
+    // "Next" button defaults to the DNSTT + SSH editor through onNext.
+    onNextDnsttSsh: () -> Unit = { onNext(VpnProtocol.DNSTT) },
 ) {
     var showHelpDialog by remember { mutableStateOf(false) }
+    var selectedProtocol by rememberSaveable { mutableStateOf(VpnProtocol.DNSTT) }
 
     Box(
         modifier = modifier
@@ -237,71 +260,139 @@ fun AddVpnScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // ONE protocol card: DNSTT + SSH
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = Color.White,
-                border = BorderStroke(1.5.dp, RivoColors.PrimaryPurple),
-                shadowElevation = 6.dp,
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(RivoColors.SoftPurple)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = "Available",
-                            color = RivoColors.PrimaryPurpleDark,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+            // One card per protocol family, in the same one-line style. DNSTT + SSH
+            // keeps its position, design and "Available" treatment; the new cards
+            // reuse the exact same card layout.
+            val protocols = listOf(
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.DNSTT,
+                    icon = Icons.Filled.Terminal,
+                    subtitle = "Fast & Secure Connection",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.SSH,
+                    icon = Icons.Filled.Key,
+                    subtitle = "Classic SSH tunnel",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.VLESS,
+                    icon = Icons.Filled.Bolt,
+                    subtitle = "Reality / TLS, low overhead",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.VMESS,
+                    icon = Icons.Filled.SwapVert,
+                    subtitle = "Wide compatibility",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.TROJAN,
+                    icon = Icons.Filled.Shield,
+                    subtitle = "TLS-disguised tunnel",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.SHADOWSOCKS,
+                    icon = Icons.Filled.Lock,
+                    subtitle = "SS, SSR & 2022",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.HYSTERIA2,
+                    icon = Icons.Filled.Speed,
+                    subtitle = "QUIC, fast on mobile",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.TUIC,
+                    icon = Icons.Filled.Sync,
+                    subtitle = "QUIC with BBR",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.WIREGUARD,
+                    icon = Icons.Filled.Security,
+                    subtitle = "Modern kernel VPN",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.PROXY,
+                    icon = Icons.Filled.Dns,
+                    subtitle = "SOCKS or HTTP",
+                ),
+                ProtocolCardSpec(
+                    protocol = VpnProtocol.RAW_JSON,
+                    icon = Icons.Filled.DataObject,
+                    subtitle = "Paste a sing-box config",
+                ),
+            )
+
+            protocols.forEach { spec ->
+                val selected = selectedProtocol == spec.protocol
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("protocol_card_${spec.protocol.name.lowercase()}")
+                        .clickable { selectedProtocol = spec.protocol },
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.White,
+                    border = BorderStroke(
+                        if (selected) 1.5.dp else 1.dp,
+                        if (selected) RivoColors.PrimaryPurple else RivoColors.Border,
+                    ),
+                    shadowElevation = if (selected) 6.dp else 2.dp,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(50.dp)
-                                .clip(RoundedCornerShape(15.dp))
-                                .background(RivoColors.PrimaryGradient),
-                            contentAlignment = Alignment.Center,
+                                .clip(RoundedCornerShape(50))
+                                .background(RivoColors.SoftPurple)
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Terminal,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(26.dp),
+                            Text(
+                                text = "Available",
+                                color = RivoColors.PrimaryPurpleDark,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "DNSTT + SSH",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 17.sp,
-                                color = RivoColors.PrimaryText,
-                            )
-                            Text(
-                                text = "Fast & Secure Connection",
-                                fontSize = 13.sp,
-                                color = RivoColors.SecondaryText,
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(RivoColors.PrimaryGradient),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = spec.icon,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = spec.protocol.displayName,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.sp,
+                                    color = RivoColors.PrimaryText,
+                                )
+                                Text(
+                                    text = spec.subtitle,
+                                    fontSize = 13.sp,
+                                    color = RivoColors.SecondaryText,
+                                )
+                            }
+                            RadioButton(
+                                selected = selected,
+                                onClick = { selectedProtocol = spec.protocol },
+                                colors = RadioButtonDefaults.colors(selectedColor = RivoColors.PrimaryPurple),
                             )
                         }
-                        RadioButton(
-                            selected = true,
-                            onClick = null,
-                            colors = RadioButtonDefaults.colors(selectedColor = RivoColors.PrimaryPurple),
-                        )
                     }
                 }
+                Spacer(modifier = Modifier.height(14.dp))
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
 
             // SoftPurple note box with lightbulb icon
             Surface(
@@ -321,7 +412,7 @@ fun AddVpnScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "More protocols coming soon.",
+                        text = "Every editor can fill itself from a standard share link.",
                         color = RivoColors.PrimaryPurpleDark,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
@@ -334,7 +425,7 @@ fun AddVpnScreen(
             RivoGradientPillButton(
                 text = "Next",
                 trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                onClick = onNextDnsttSsh,
+                onClick = { onNext(selectedProtocol) },
                 testTag = "add_vpn_next_button",
             )
 

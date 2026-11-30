@@ -147,7 +147,7 @@ fun CollectionDetailScreen(
                                     color = RivoColors.SecondaryText,
                                 )
                                 ProtocolBadge(
-                                    text = cfg.protocol.displayName,
+                                    text = cfg.badgeLabel,
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }

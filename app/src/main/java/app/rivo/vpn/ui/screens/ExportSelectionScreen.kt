@@ -342,7 +342,7 @@ private fun ExportSelectableConfigCard(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            ProtocolBadge(config.protocol.displayName)
+            ProtocolBadge(config.badgeLabel)
         }
     }
 }
