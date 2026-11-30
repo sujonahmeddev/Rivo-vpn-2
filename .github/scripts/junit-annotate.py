@@ -30,11 +30,18 @@ def main() -> int:
                 message = (node.get("message") or "").strip()
                 body = (node.text or "").strip().splitlines()
                 detail = message.splitlines()[0][:600] if message else ""
+                # Prefer the test's own stack frame: it names the exact line that
+                # failed, which is what makes a red CI run diagnosable.
                 where = ""
                 for line in body:
-                    if "Exception" in line or "Error" in line or "at app.rivo" in line:
+                    if "Test.kt:" in line:
                         where = line.strip()[:300]
                         break
+                if not where:
+                    for line in body:
+                        if "Exception" in line or "Error" in line:
+                            where = line.strip()[:300]
+                            break
                 name = "%s.%s" % (case.get("classname", "?"), case.get("name", "?"))
                 print("::error::%s :: %s | %s" % (name[:200], detail, where))
                 printed += 1

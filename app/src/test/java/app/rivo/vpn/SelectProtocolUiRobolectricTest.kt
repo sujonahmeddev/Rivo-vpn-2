@@ -24,9 +24,18 @@ class SelectProtocolUiRobolectricTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    /**
+     * Home -> "+" -> Custom -> Select Protocol. The plus button lives in the
+     * bottom bar, which only exists on the tabbed destination, so the menu has
+     * to be opened first (same path as PlusFlowRobolectricTest).
+     */
     private fun openSelectProtocol() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bottom_bar_add_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("plus_option_custom").performClick()
-        composeRule.onNodeWithText("Select Protocol").assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("select_protocol_title").assertIsDisplayed()
     }
 
     @Test
