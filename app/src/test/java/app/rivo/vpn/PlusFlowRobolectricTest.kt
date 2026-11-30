@@ -9,9 +9,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -143,7 +143,25 @@ class PlusFlowRobolectricTest {
 
     /** Emits the current semantics tree as CI annotations (chunked). */
     private fun dumpUi(label: String) {
-        val tree = runCatching { composeRule.onRoot().printToString() }.getOrElse { "<no tree: $it>" }
+        val tree = runCatching {
+            composeRule.onRoot(useUnmergedTree = false).fetchSemanticsNode().let { node ->
+                buildString {
+                    fun walk(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int) {
+                        if (depth > 12) return
+                        val cfg = n.config
+                        val text = cfg.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
+                            ?.joinToString(" ") { it.text }
+                        val tag = cfg.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+                        append("  ".repeat(depth)).append(n.id)
+                        if (!tag.isNullOrBlank()) append(" #").append(tag)
+                        if (!text.isNullOrBlank()) append(" \"").append(text.take(60)).append("\"")
+                        append(" | ")
+                        n.children.forEach { walk(it, depth + 1) }
+                    }
+                    walk(node, 0)
+                }
+            }
+        }.getOrElse { "<no tree: $it>" }
         val flat = tree.replace("\n", " | ")
         flat.chunked(900).take(6).forEachIndexed { index, chunk ->
             println("::error::DIAG $label [$index] $chunk")
