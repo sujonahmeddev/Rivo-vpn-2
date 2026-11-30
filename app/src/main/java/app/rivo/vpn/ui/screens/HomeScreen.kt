@@ -355,12 +355,12 @@ fun HomeScreen(
             )
             ConnectionStatus.RECONNECTING -> Triple(
                 "Reconnecting…",
-                "Network changed — rebuilding the tunnel",
+                "Network changed — rebuilding tunnel",
                 RivoColors.Warning,
             )
             ConnectionStatus.DISCONNECTING -> Triple(
                 "Disconnecting…",
-                "Closing sessions and flushing state",
+                "Closing sessions",
                 RivoColors.MutedDot,
             )
             ConnectionStatus.FAILED -> Triple(
@@ -370,7 +370,7 @@ fun HomeScreen(
             )
             ConnectionStatus.BLOCKED -> Triple(
                 "Kill switch — traffic blocked",
-                "Tunnel down — tap the ring to reconnect, or disconnect to release",
+                "Tap ring to reconnect or disconnect",
                 RivoColors.Error,
             )
         }
@@ -968,7 +968,7 @@ private fun ThroughputGraph(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = if (isConnected) "Gathering samples…" else "The graph fills in while the tunnel is active",
+                text = if (isConnected) "Gathering samples…" else "Active traffic appears here",
                 style = MaterialTheme.typography.bodySmall,
                 color = RivoColors.SecondaryText,
             )

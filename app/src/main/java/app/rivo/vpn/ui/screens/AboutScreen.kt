@@ -176,7 +176,7 @@ fun AboutScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Real VPN engines with honest status — nothing simulated, nothing faked",
+                    text = "Private · Encrypted · Fast",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.SecondaryText,
                     textAlign = TextAlign.Center,
@@ -187,15 +187,6 @@ fun AboutScreen(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = RivoColors.PrimaryPurpleDark,
-                )
-            }
-
-            // Description card
-            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Rivo VPN is an open-source VPN client for Android. It runs genuine protocol engines on your device, encrypts your configurations at rest, and always tells you the truth about what is connected, what failed, and what could not be verified.",
-                    fontSize = 13.sp,
-                    color = RivoColors.PrimaryText,
                 )
             }
 
@@ -211,14 +202,14 @@ fun AboutScreen(
                 AboutLinkRow(
                     icon = Icons.AutoMirrored.Filled.Send,
                     title = "Telegram Channel",
-                    subtitle = "Announcements and release news",
+                    subtitle = "Release announcements",
                     onOpen = { openTelegramOrFallback("Telegram Channel", "https://t.me/ItsRivo") },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
                 AboutLinkRow(
                     icon = Icons.Filled.Forum,
                     title = "Contact Developer",
-                    subtitle = "Chat with the developer on Telegram",
+                    subtitle = "Telegram support",
                     onOpen = { openTelegramOrFallback("Contact Developer", "https://t.me/RivoDev") },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
@@ -236,28 +227,12 @@ fun AboutScreen(
                 AboutLinkRow(
                     icon = Icons.Filled.Public,
                     title = "Report an issue",
-                    subtitle = "https://github.com/sujonahmeddev/Rivo-VPN/issues",
+                    subtitle = "GitHub issue tracker",
                     copied = copiedKey == "issues",
                     onCopy = {
                         copyToClipboard("issues", "Report an issue", "https://github.com/sujonahmeddev/Rivo-VPN/issues")
                     },
                     onOpen = { openBrowserUrl("https://github.com/sujonahmeddev/Rivo-VPN/issues") },
-                )
-            }
-
-            // Developer note card
-            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "sujonahmeddev",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = RivoColors.PrimaryText,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Independent developer. Contributions and issue reports are welcome on GitHub; support requests are best sent via Contact Developer above.",
-                    fontSize = 12.sp,
-                    color = RivoColors.SecondaryText,
                 )
             }
 
@@ -271,14 +246,14 @@ fun AboutScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "The one protocol this app runs",
+                    text = "DNSTT + SSH",
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     color = RivoColors.PrimaryPurpleDark,
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "DNSTT + SSH — a source-built dnstt client carrying a real SSH session through DNS tunnels. Every other protocol was permanently removed from this app.",
+                    text = "SSH over DNS tunnel",
                     fontSize = 12.sp,
                     color = RivoColors.SecondaryText,
                 )
@@ -296,21 +271,21 @@ fun AboutScreen(
                 AboutLinkRow(
                     icon = Icons.Filled.Policy,
                     title = "Privacy Policy",
-                    subtitle = "How this build handles your data",
+                    subtitle = "Local-only data summary",
                     onOpen = { showPrivacyDialog = true },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
                 AboutLinkRow(
                     icon = Icons.Filled.Description,
                     title = "Terms of Service",
-                    subtitle = "Terms for using this build",
+                    subtitle = "Apache-2.0 terms",
                     onOpen = { showTermsDialog = true },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
                 AboutLinkRow(
                     icon = Icons.Filled.Description,
                     title = "Apache License 2.0",
-                    subtitle = "https://www.apache.org/licenses/LICENSE-2.0",
+                    subtitle = "apache.org/licenses/LICENSE-2.0",
                     copied = copiedKey == "apache",
                     onCopy = {
                         copyToClipboard("apache", "Apache License 2.0", "https://www.apache.org/licenses/LICENSE-2.0")
@@ -345,7 +320,7 @@ fun AboutScreen(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Full dependency list: THIRD_PARTY_LICENSES.md in the repository.",
+                    text = "See THIRD_PARTY_LICENSES.md",
                     fontSize = 11.sp,
                     color = RivoColors.SecondaryText,
                 )
@@ -362,17 +337,17 @@ fun AboutScreen(
                 Spacer(modifier = Modifier.height(8.dp))
                 SecurityModelItem(
                     "Encrypted at rest",
-                    "Configurations and credentials are sealed with AES-256-GCM; exported .rivo files use PBKDF2-HMAC-SHA256 key derivation and per-file nonces.",
+                    "AES-256-GCM local & .rivo encryption",
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SecurityModelItem(
                     "No analytics",
-                    "No telemetry, accounts, crash reporters or advertising identifiers. Network access happens only when a feature you invoked needs the network.",
+                    "Zero telemetry, accounts, or tracking",
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 SecurityModelItem(
                     "Honest engines",
-                    "Only the protocols listed above as working have real engines. Everything else fails loudly — never silently faked.",
+                    "Real tunnel engines, explicit errors",
                 )
             }
 
@@ -419,13 +394,7 @@ fun AboutScreen(
             title = { Text("Privacy Policy", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "No hosted privacy policy URL is configured in this build.\n\n" +
-                        "Summary of how this build handles data:\n" +
-                        "• No analytics, telemetry, user accounts, or advertising identifiers.\n" +
-                        "• Configurations and credentials stay on-device encrypted with AES-256-GCM.\n" +
-                        "• Connection history and logs remain local and leave the device only if you export or copy them.\n" +
-                        "• Network requests happen only for features you explicitly invoke.\n\n" +
-                        "When an official policy is published, this entry will link to it — no URL is shown until one exists.",
+                    text = "No analytics or telemetry. Configs stay encrypted on-device.",
                     fontSize = 13.sp,
                 )
             },
@@ -444,9 +413,7 @@ fun AboutScreen(
             title = { Text("Terms of Service", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    text = "Hosted terms are not yet configured.\n\n" +
-                        "This build is provided under Apache License 2.0 without warranties of any kind. You are solely responsible for the servers you connect to and compliance with applicable laws and network policies.\n\n" +
-                        "When an official policy is published, this entry will link to it — no URL is shown until one exists.",
+                    text = "Provided under Apache License 2.0 without warranty.",
                     fontSize = 13.sp,
                 )
             },

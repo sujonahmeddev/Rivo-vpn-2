@@ -120,9 +120,8 @@ fun ExportScreen(
 
     LaunchedEffect(target) {
         resolving = true
-        val settings = graph.settingsDataStore.getSnapshot()
-        expiryDays = settings.exportExpiryDays
-        passwordProtectEnabled = settings.exportPasswordProtection
+        passwordProtectEnabled = false
+        expiryDays = 0
 
         val all = graph.configRepository.getAllConfigsOnce()
         when {
@@ -239,11 +238,6 @@ fun ExportScreen(
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Everything is encrypted on-device (AES-256-GCM). Passwords never leave the device in plain text.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = RivoColors.SecondaryText,
-                )
 
                 // Included configurations card
                 GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
@@ -353,7 +347,7 @@ fun ExportScreen(
                                     color = RivoColors.PrimaryText,
                                 )
                                 Text(
-                                    text = "Recipient devices with the password can open the file",
+                                    text = "Require a password to open",
                                     fontSize = 12.sp,
                                     color = RivoColors.SecondaryText,
                                 )
@@ -404,10 +398,9 @@ fun ExportScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Restrict this file to specific devices. Paste a recipient's access token (RIVO1-…). No recipient selected = anyone with the file can open it.",
+                            text = "Empty = anyone can open.",
                             fontSize = 12.sp,
                             color = RivoColors.SecondaryText,
-                            lineHeight = 16.sp,
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
@@ -616,7 +609,7 @@ fun ExportScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "Only the selected devices will be able to decrypt this file. Keep a copy if you need it too — add your own token as a recipient as well.",
+                                    text = "Only selected devices can open this file.",
                                     fontSize = 12.sp,
                                     color = RivoColors.PrimaryText,
                                     lineHeight = 16.sp,

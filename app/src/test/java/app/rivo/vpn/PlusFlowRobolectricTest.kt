@@ -277,7 +277,8 @@ class PlusFlowRobolectricTest {
         runBlocking {
             graph.configRepository.saveConfig(cfg1)
             graph.configRepository.saveConfig(cfg2)
-            graph.settingsDataStore.setExportPasswordProtection(false)
+            graph.settingsDataStore.setExportPasswordProtection(true)
+            graph.settingsDataStore.setExportExpiryDays(90)
         }
 
         // Tap "+" -> Export
@@ -336,9 +337,7 @@ class PlusFlowRobolectricTest {
         val truncated = "${sampleRecipient.take(14)}…${sampleRecipient.takeLast(4)}"
         composeRule.onNodeWithText(truncated).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("export_recipient_self_warning").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(
-            "Only the selected devices will be able to decrypt this file. Keep a copy if you need it too — add your own token as a recipient as well."
-        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Only selected devices can open this file.").performScrollTo().assertIsDisplayed()
 
         // Adding same token again shows duplicate error
         composeRule.onNodeWithTag("export_recipient_input").performScrollTo()
@@ -351,7 +350,7 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithTag("export_remove_recipient_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithText(truncated).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("Only the selected devices will be able to decrypt this file", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Only selected devices can open this file.", substring = true).fetchSemanticsNodes().isEmpty())
 
         // Set File title -> SAF CREATE_DOCUMENT uses title-derived filename (team-pack.rivo)
         composeRule.onNodeWithTag("export_title_input").performScrollTo()
@@ -386,23 +385,31 @@ class PlusFlowRobolectricTest {
     }
 
     @Test
-    fun `Settings Password-protect exports switch controls ExportScreen default and Access token opens DeviceAccessScreen`() {
+    fun `Settings hides removed config backup sections and Access token opens streamlined DeviceAccessScreen`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
         val cfg = sampleConfig(id = "set-1", name = "Settings Node")
         runBlocking {
             graph.configRepository.saveConfig(cfg)
-            graph.settingsDataStore.setExportPasswordProtection(false)
+            graph.settingsDataStore.setExportPasswordProtection(true)
+            graph.settingsDataStore.setExportExpiryDays(30)
         }
 
         // Open Settings tab
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
 
-        // Toggle "Password-protect exports" ON
-        composeRule.onNodeWithTag("settings_export_password_switch").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertTrue(runBlocking { graph.settingsDataStore.getSnapshot().exportPasswordProtection })
+        // Removed sections & items must not appear in Settings
+        assertTrue(composeRule.onAllNodesWithText("Config management", ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Backup & restore", ignoreCase = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Password-protect exports").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Default export expiry").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Export configuration backup (.rivo)").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Restore from backup (.rivo)").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Import duplicates").fetchSemanticsNodes().isEmpty())
+
+        // Short Kill switch subtitle is shown
+        composeRule.onNodeWithText("Blocks traffic if the tunnel drops.").performScrollTo().assertIsDisplayed()
 
         // Open "Access token" under "Access Token Manager" -> navigates to DeviceAccessScreen
         composeRule.onNodeWithText("Access Token Manager", ignoreCase = true).performScrollTo().assertIsDisplayed()
@@ -410,7 +417,8 @@ class PlusFlowRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Device Access").assertIsDisplayed()
-        composeRule.onNodeWithText("Authorize which devices can open a recipient-restricted .rivo file.").assertIsDisplayed()
+        composeRule.onNodeWithText("Authorize devices for restricted .rivo files.").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Honest limits").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithTag("device_access_token_text").assertIsDisplayed()
         composeRule.onNodeWithText(graph.deviceAccessToken).assertIsDisplayed()
 
@@ -431,17 +439,6 @@ class PlusFlowRobolectricTest {
         // Back to Settings
         composeRule.onNodeWithTag("top_bar_back").performClick()
         composeRule.waitForIdle()
-
-        // Now verify Export Backup screen initializes "Password protect" ON from the toggled setting
-        composeRule.onNodeWithTag("settings_export_all").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("export_password_input").performScrollTo().assertIsDisplayed()
-
-        // Also toggle setting back OFF and verify open export works cleanly
-        composeRule.onNodeWithTag("top_bar_back").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_export_password_switch").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertFalse(runBlocking { graph.settingsDataStore.getSnapshot().exportPasswordProtection })
+        composeRule.onNodeWithTag("settings_access_token").assertIsDisplayed()
     }
 }

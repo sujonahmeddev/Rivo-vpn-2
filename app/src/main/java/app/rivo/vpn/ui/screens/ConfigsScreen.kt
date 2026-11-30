@@ -490,7 +490,7 @@ fun ConfigsScreen(
                     EmptyState(
                         icon = Icons.Filled.FileDownload,
                         title = "No configurations yet",
-                        subtitle = "Import a .rivo file, or build your own DNSTT + SSH configuration.",
+                        subtitle = "Import a .rivo file or create one.",
                         actionLabel = "Import .rivo",
                         onAction = onOpenImportPicker,
                         secondaryLinkLabel = "Create custom configuration",
@@ -567,7 +567,7 @@ fun ConfigsScreen(
                     EmptyState(
                         icon = Icons.Filled.FolderSpecial,
                         title = "No collections yet",
-                        subtitle = "Group configurations into collections — for example per country, per provider or per purpose.",
+                        subtitle = "Group configs by region or provider.",
                     )
                 } else {
                     LazyColumn(
@@ -949,7 +949,7 @@ fun ConfigsScreen(
             containerColor = RivoColors.Card,
             title = { Text("Delete \"${cfg.name}\"?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("This permanently removes the configuration and its stored credentials from this device.")
+                Text("Permanently deletes this configuration.")
             },
             confirmButton = {
                 TextButton(
@@ -1079,7 +1079,7 @@ fun ConfigsScreen(
             containerColor = RivoColors.Card,
             title = { Text("Delete collection \"${col.name}\"?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("The collection is removed; its configurations are kept and simply become uncategorized.")
+                Text("Removes collection; configs remain.")
             },
             confirmButton = {
                 TextButton(
@@ -1342,7 +1342,7 @@ private fun AutoBestConfigDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "Invalid and unsupported configurations are filtered out first; survivors are ranked by real measured TCP latency (3 probes, median). Nothing is chosen by name or port alone.",
+                    text = "Ranks valid configs by median TCP latency.",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.SecondaryText,
                 )
@@ -1406,7 +1406,7 @@ private fun AutoBestConfigDialog(
                         }
                         if (rep.winner == null) {
                             Text(
-                                text = "No configuration passed. Every candidate was invalid, unsupported, expired, or unreachable — fix or import a working configuration, then run again.",
+                                text = "No reachable valid configuration found.",
                                 color = RivoColors.Error,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,

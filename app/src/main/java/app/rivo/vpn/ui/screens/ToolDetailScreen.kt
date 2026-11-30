@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -186,29 +185,6 @@ private fun ToolErrorLine(message: String) {
 }
 
 @Composable
-private fun ToolInfoNote(text: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Info,
-            contentDescription = null,
-            tint = RivoColors.SecondaryText,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(16.dp),
-        )
-        Text(
-            text = text,
-            color = RivoColors.SecondaryText,
-            fontSize = 12.sp,
-        )
-    }
-}
-
-@Composable
 private fun IpLookupTool() {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
@@ -216,7 +192,7 @@ private fun IpLookupTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "See the IP address the world sees for this connection — with the tunnel up, this is your exit node.",
+        text = "Public IP visible on this connection.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -268,8 +244,6 @@ private fun IpLookupTool() {
             ToolErrorLine(it)
         }
     }
-
-    ToolInfoNote("Queries api.ipify.org and ipwho.is over HTTPS. Nothing is sent except what a normal web request discloses.")
 }
 
 @Composable
@@ -281,7 +255,7 @@ private fun PingTool() {
     var result by remember { mutableStateOf<PingResult?>(null) }
 
     Text(
-        text = "Measures TCP connect latency from this device. ICMP echo needs privileges Android apps don't have, so RIVO probes TCP instead.",
+        text = "Measures TCP connect latency.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -358,7 +332,7 @@ private fun SpeedTestTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "Streams 10 MB down / 5 MB up through speed.cloudflare.com and computes real throughput for this connection (through the tunnel, when connected).",
+        text = "Measures throughput via Cloudflare.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -424,8 +398,6 @@ private fun SpeedTestTool() {
             ToolErrorLine(err)
         }
     }
-
-    ToolInfoNote("Uses Cloudflare's public speed-test endpoints (speed.cloudflare.com/__down and /__up). No account or key required.")
 }
 
 private fun formatSpeedResult(r: SpeedTestResult): String {
@@ -449,7 +421,7 @@ private fun HostCheckerTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "Resolves a hostname to its addresses and reports reverse DNS.",
+        text = "Resolves hostname and reverse DNS.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -510,7 +482,7 @@ private fun DnsLookupTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "Raw DNS query to a resolver of your choice, parsed on-device.",
+        text = "Queries a DNS resolver directly.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -611,7 +583,7 @@ private fun PortCheckerTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "Tests whether TCP ports accept connections on a host.",
+        text = "Tests TCP port reachability.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -685,7 +657,7 @@ private fun TlsCheckerTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "Performs a full TLS handshake and inspects the presented certificate chain.",
+        text = "Inspects TLS certificate chain.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -783,7 +755,7 @@ private fun TracerouteTool() {
     var error by remember { mutableStateOf<String?>(null) }
 
     Text(
-        text = "Traces the route to a host using the system ping with increasing TTLs. Hops that stay silent are shown as timeouts.",
+        text = "Traces network hops to a host.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -859,8 +831,6 @@ private fun TracerouteTool() {
             ToolErrorLine(it)
         }
     }
-
-    ToolInfoNote("Requires the toybox ping binary (present on stock Android). Some carriers rate-limit or filter ICMP; missing hops are reported honestly.")
 }
 
 @Composable
@@ -873,7 +843,7 @@ private fun NetworkInfoTool() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Live snapshot of the active network, as reported by Android.",
+            text = "Active network link details.",
             style = MaterialTheme.typography.bodySmall,
             color = RivoColors.SecondaryText,
             modifier = Modifier.weight(1f),
@@ -901,8 +871,6 @@ private fun NetworkInfoTool() {
             if (snapshot.ipv4Addresses.isEmpty()) "None found" else snapshot.ipv4Addresses.joinToString(", "),
         )
     }
-
-    ToolInfoNote("Android restricts direct DNS server enumeration on some transports without elevated privileges; active LinkProperties DNS servers depend on OS version and network type.")
 }
 
 @Composable
@@ -922,7 +890,7 @@ private fun DiagnosticsTool(graph: AppGraph) {
     var checks by remember { mutableStateOf<List<DiagnosticCheckItem>>(emptyList()) }
 
     Text(
-        text = "Real end-to-end checks: connectivity, DNS, VPN permission, the selected configuration's engine, and endpoint latency.",
+        text = "Checks network, DNS, VPN & engine.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -979,7 +947,7 @@ private fun ConfigTesterTool(graph: AppGraph) {
     var report by remember { mutableStateOf<ConfigTestReport?>(null) }
 
     Text(
-        text = "Runs eleven real stages against a saved configuration. A stage passes only if it actually executed; while a VPN session is active the network stages are blocked so the tester never interrupts a connection.",
+        text = "Runs 11 checks on a saved config.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )
@@ -987,7 +955,7 @@ private fun ConfigTesterTool(graph: AppGraph) {
     if (configs.isEmpty()) {
         GlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "No saved configurations yet — import or create one in the Configs tab first.",
+                text = "No saved configurations yet.",
                 fontSize = 13.sp,
                 color = RivoColors.SecondaryText,
             )
@@ -1124,7 +1092,7 @@ private fun JsonValidatorTool() {
     var result by remember { mutableStateOf<JsonValidationResult?>(null) }
 
     Text(
-        text = "Validate raw JSON documents. Errors report line, column and the offending character offset when available.",
+        text = "Validates JSON syntax and position.",
         style = MaterialTheme.typography.bodySmall,
         color = RivoColors.SecondaryText,
     )

@@ -88,7 +88,7 @@ fun CollectionDetailScreen(
             EmptyState(
                 icon = Icons.Filled.FolderSpecial,
                 title = "Empty collection",
-                subtitle = "Assign configurations to this collection from the Configs tab (multi-select → move).",
+                subtitle = "Move configs here from the Configs tab.",
             )
         } else {
             LazyColumn(

@@ -528,7 +528,7 @@ fun DnsttSshEditorScreen(
                 color = RivoColors.SoftPurple,
             ) {
                 Text(
-                    text = "How it works: the bundled, source-built dnstt client carries SSH inside DNS queries to your recursive resolver. Your traffic never leaves the tunnel except as DNS. If the tunnel cannot be established, connecting fails with an explicit error — nothing is simulated.",
+                    text = "Carries SSH inside DNS queries to your resolver.",
                     color = RivoColors.PrimaryPurpleDark,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(14.dp),

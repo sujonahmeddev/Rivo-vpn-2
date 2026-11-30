@@ -197,7 +197,7 @@ fun LogsScreen(
             EmptyState(
                 icon = Icons.Filled.Minimize,
                 title = "No logs yet",
-                subtitle = "Connect a tunnel and engine activity will appear here. Credentials and tokens are always redacted.",
+                subtitle = "Tunnel activity appears here.",
             )
         } else if (filteredLogs.isEmpty()) {
             EmptyState(
@@ -258,7 +258,7 @@ fun LogsScreen(
             containerColor = RivoColors.Card,
             title = { Text("Clear all logs?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Stored logs will be deleted from this device. Live engine logs are kept in memory only.")
+                Text("Delete stored logs from this device?")
             },
             confirmButton = {
                 TextButton(

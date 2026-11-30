@@ -61,8 +61,8 @@ val RIVO_TOOLS = listOf(
     ToolDescriptor("traceroute", "Traceroute", "Hop-by-hop route", Icons.AutoMirrored.Filled.CallSplit),
     ToolDescriptor("netinfo", "Network Information", "Transport, link, addresses", Icons.Filled.Wifi),
     ToolDescriptor("diagnostics", "Connection Diagnostics", "End-to-end health checks", Icons.Filled.Build),
-    ToolDescriptor("tester", "Config Tester", "11-stage diagnostic of a saved config", Icons.Filled.Build),
-    ToolDescriptor("json", "JSON Validator", "Syntax & error position report", Icons.Filled.Code),
+    ToolDescriptor("tester", "Config Tester", "11-stage config check", Icons.Filled.Build),
+    ToolDescriptor("json", "JSON Validator", "Syntax & error check", Icons.Filled.Code),
 )
 
 @Composable
@@ -83,7 +83,7 @@ fun ToolsScreen(
             color = RivoColors.PrimaryText,
         )
         Text(
-            text = "Real network operations — nothing here is simulated",
+            text = "Live network diagnostics",
             style = MaterialTheme.typography.bodySmall,
             color = RivoColors.SecondaryText,
         )

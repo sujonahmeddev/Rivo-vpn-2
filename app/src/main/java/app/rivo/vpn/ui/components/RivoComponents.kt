@@ -613,24 +613,19 @@ fun DnsHelpDialog(onDismiss: () -> Unit) {
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "The recursive DNS resolver this device will query — not your tunnel.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Recursive DNS resolver (default 8.8.8.8).",
+                    style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.PrimaryText,
                 )
                 Text(
-                    text = "Default: 8.8.8.8 (Google Public DNS). Any resolver that answers from your network works; a fast nearby resolver reduces latency. Append :port to change the port (default 53 for UDP).",
+                    text = "Use DoT or DoH if UDP/53 is blocked.",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.SecondaryText,
                 )
                 Text(
-                    text = "If your carrier blocks or poisons UDP/53, switch DNS transport to DoT (853) or DoH under Advanced Settings.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = RivoColors.SecondaryText,
-                )
-                Text(
-                    text = "Nameserver is your tunnel's NS domain (e.g. t.example.com) — the domain you delegated to the dnstt server. Public Key is the server's 32-byte public key as 64 hex digits.",
+                    text = "Enter your dnstt NS domain and 64-hex public key.",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.SecondaryText,
                 )

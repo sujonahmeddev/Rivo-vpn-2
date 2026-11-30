@@ -16,11 +16,11 @@
     <string name="plus_option_export_badge">Encrypted</string>
 
     <string name="export_select_title">Export Configurations</string>
-    <string name="export_select_subtitle">Select one or more configurations to export</string>
+    <string name="export_select_subtitle">Select configurations to export</string>
     <string name="export_select_all">Select All</string>
     <string name="export_clear_all">Clear All</string>
     <string name="export_select_empty_title">No saved configurations</string>
-    <string name="export_select_empty_subtitle">Create a custom configuration or import a .rivo file before exporting.</string>
+    <string name="export_select_empty_subtitle">Create or import a config first.</string>
     <string name="export_select_empty_action">Create Custom</string>
     <string name="export_select_action">Export</string>
     <string name="export_select_action_count">Export (%1$d)</string>

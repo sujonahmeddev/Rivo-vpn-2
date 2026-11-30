@@ -101,7 +101,7 @@ fun SplitTunnelingScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Choose which apps travel through the VPN tunnel and which connect directly. This is the same routing the Per-App screen edits — one shared system, applied when the tunnel is (re)established.",
+                text = "App routing applies on next connect.",
                 style = MaterialTheme.typography.bodySmall,
                 color = RivoColors.SecondaryText,
             )
@@ -118,14 +118,14 @@ fun SplitTunnelingScreen(
 
                 RoutingModeRadioRow(
                     title = "All apps use the VPN",
-                    subtitle = "Split tunneling off — everything is tunnelled",
+                    subtitle = "Everything is tunnelled",
                     selected = !settings.perAppEnabled,
                     onClick = { scope.launch { graph.settingsDataStore.setPerAppEnabled(false) } },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
                 RoutingModeRadioRow(
                     title = "Only selected apps use the VPN",
-                    subtitle = "Everything else connects directly",
+                    subtitle = "All other apps connect directly",
                     selected = settings.perAppEnabled && settings.isIncludeMode,
                     onClick = {
                         scope.launch {
@@ -137,7 +137,7 @@ fun SplitTunnelingScreen(
                 HorizontalDivider(color = RivoColors.Hairline)
                 RoutingModeRadioRow(
                     title = "Selected apps bypass the VPN",
-                    subtitle = "Selected apps connect directly; the rest are tunnelled",
+                    subtitle = "All other apps use the VPN",
                     selected = settings.perAppEnabled && !settings.isIncludeMode,
                     onClick = {
                         scope.launch {
@@ -168,12 +168,6 @@ fun SplitTunnelingScreen(
                     fontSize = 12.sp,
                     color = RivoColors.PrimaryPurpleDark,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Changes apply the next time the tunnel is established — reconnect to apply them now.",
-                    fontSize = 11.sp,
-                    color = RivoColors.SecondaryText,
-                )
             }
 
             // Choose apps card
@@ -200,7 +194,7 @@ fun SplitTunnelingScreen(
                             color = RivoColors.PrimaryText,
                         )
                         Text(
-                            text = "${settings.perAppPackages.size} app(s) selected — search, tick, Select all / Clear",
+                            text = "${settings.perAppPackages.size} app(s) selected",
                             fontSize = 12.sp,
                             color = RivoColors.SecondaryText,
                         )

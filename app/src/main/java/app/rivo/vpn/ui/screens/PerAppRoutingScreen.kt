@@ -156,7 +156,7 @@ fun PerAppRoutingScreen(
                             color = RivoColors.PrimaryPurpleDark,
                         )
                         Text(
-                            text = "Applied the next time the tunnel is established",
+                            text = "Applies on next connect",
                             fontSize = 12.sp,
                             color = RivoColors.PrimaryPurpleDark.copy(alpha = 0.8f),
                         )
@@ -196,9 +196,9 @@ fun PerAppRoutingScreen(
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = if (settings.isIncludeMode) {
-                    "Only the apps ticked below will use the VPN tunnel. All other apps connect directly."
+                    "Only ticked apps use the VPN."
                 } else {
-                    "Ticked apps connect directly; all other traffic uses the VPN tunnel. Rivo VPN itself always connects directly."
+                    "Ticked apps bypass the VPN."
                 },
                 fontSize = 12.sp,
                 color = RivoColors.SecondaryText,

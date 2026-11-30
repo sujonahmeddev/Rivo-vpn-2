@@ -230,7 +230,7 @@ fun AddVpnScreen(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Choose a protocol to add a new VPN configuration",
+                text = "Choose a protocol to continue",
                 style = MaterialTheme.typography.bodyMedium,
                 color = RivoColors.SecondaryText,
             )
@@ -321,7 +321,7 @@ fun AddVpnScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "More protocols will be available in future updates.",
+                        text = "More protocols coming soon.",
                         color = RivoColors.PrimaryPurpleDark,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,

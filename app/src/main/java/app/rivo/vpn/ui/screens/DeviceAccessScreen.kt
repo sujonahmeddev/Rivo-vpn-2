@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -28,7 +27,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -95,7 +93,7 @@ fun DeviceAccessScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text(
-                    text = "Authorize which devices can open a recipient-restricted .rivo file.",
+                    text = "Authorize devices for restricted .rivo files.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = RivoColors.SecondaryText,
                 )
@@ -202,38 +200,12 @@ fun DeviceAccessScreen(
                         fontSize = 15.sp,
                         color = RivoColors.PrimaryText,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        NumberedStepRow(
-                            number = 1,
-                            text = "The sender picks this device as a recipient when exporting a .rivo file.",
-                        )
-                        NumberedStepRow(
-                            number = 2,
-                            text = "RIVO wraps the file's encryption key to your token only — no server involved.",
-                        )
-                        NumberedStepRow(
-                            number = 3,
-                            text = "Only a device whose token matches can decrypt the payload; expiry is checked before decryption.",
-                        )
-                    }
-                }
-
-                // Honest limits card
-                GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Honest limits",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = RivoColors.PrimaryText,
+                        text = "Only matching tokens can decrypt this file.",
+                        fontSize = 13.sp,
+                        color = RivoColors.SecondaryText,
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AmberLimitRow("Offline-only: no server exists to revoke a token — ask the sender for a fresh file if a device is lost.")
-                        AmberLimitRow("Reinstalling the app, wiping app data, or changing the device ID resets the token — keep it safe.")
-                        AmberLimitRow("This is a client-side scheme, not a substitute for server-side access control, and it cannot hide metadata.")
-                        AmberLimitRow("One device's token compromise does not endanger other devices.")
-                    }
                 }
 
                 // Privacy card
@@ -244,25 +216,22 @@ fun DeviceAccessScreen(
                         fontSize = 15.sp,
                         color = RivoColors.PrimaryText,
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.VerifiedUser,
                             contentDescription = null,
                             tint = RivoColors.Success,
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .size(20.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "No identity, account, contact list or advertising ID is used. The token never leaves the device unless you copy or share it yourself.",
+                            text = "Token stays on-device unless you share it.",
                             fontSize = 13.sp,
                             color = RivoColors.PrimaryText,
-                            lineHeight = 18.sp,
                         )
                     }
                 }
@@ -270,64 +239,5 @@ fun DeviceAccessScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun NumberedStepRow(
-    number: Int,
-    text: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(RivoColors.PrimaryPurple),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = number.toString(),
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            color = RivoColors.PrimaryText,
-            lineHeight = 18.sp,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun AmberLimitRow(text: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Warning,
-            contentDescription = null,
-            tint = RivoColors.Warning,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            color = RivoColors.PrimaryText,
-            lineHeight = 18.sp,
-            modifier = Modifier.weight(1f),
-        )
     }
 }

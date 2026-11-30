@@ -26,16 +26,13 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CellTower
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.EnhancedEncryption
-import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -44,7 +41,6 @@ import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Wifi
@@ -77,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,8 +88,6 @@ fun SettingsScreen(
     graph: AppGraph,
     onOpenPerApp: () -> Unit,
     onOpenSplitTunneling: () -> Unit,
-    onOpenExportAll: () -> Unit,
-    onOpenRestorePicker: () -> Unit,
     onOpenDeviceAccess: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit,
@@ -121,7 +116,6 @@ fun SettingsScreen(
     var showMtuDialog by remember { mutableStateOf(false) }
     var showTimeoutDialog by remember { mutableStateOf(false) }
     var showSsidsDialog by remember { mutableStateOf(false) }
-    var showExpiryDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearLogsDialog by remember { mutableStateOf(false) }
 
@@ -147,14 +141,14 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.Language,
                 title = "Language",
-                subtitle = "English (only language shipped in this build)",
+                subtitle = "English",
                 onClick = { showLanguageDialog = true },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsSwitchRow(
                 icon = Icons.Filled.Animation,
                 title = "Animations",
-                subtitle = "Ring sweep, pulse and graph motion",
+                subtitle = null,
                 checked = settings.animationsEnabled,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setAnimationsEnabled(it) } },
             )
@@ -162,7 +156,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.Vibration,
                 title = "Haptic feedback",
-                subtitle = "Subtle vibration on connect/disconnect actions",
+                subtitle = null,
                 checked = settings.hapticFeedback,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setHapticFeedback(it) } },
             )
@@ -177,7 +171,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.PowerSettingsNew,
                 title = "Auto connect",
-                subtitle = "Reconnect to the last configuration on app launch and after boot",
+                subtitle = "Connect on launch & boot",
                 checked = settings.autoConnect,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setAutoConnect(it) } },
             )
@@ -185,7 +179,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.Autorenew,
                 title = "Auto reconnect",
-                subtitle = "Rebuild the tunnel automatically when the default network changes (up to 3 attempts)",
+                subtitle = "Retry on network change",
                 checked = settings.autoReconnect,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setAutoReconnect(it) } },
             )
@@ -193,29 +187,29 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.Dns,
                 title = "DNS",
-                subtitle = "Resolver used by the tunnel: ${settings.dns}",
+                subtitle = settings.dns,
                 onClick = { showDnsDialog = true },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
                 icon = Icons.Filled.SettingsEthernet,
                 title = "MTU",
-                subtitle = "Tunnel MTU: ${settings.mtu} bytes",
+                subtitle = "${settings.mtu} bytes",
                 onClick = { showMtuDialog = true },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
                 icon = Icons.Filled.Timer,
                 title = "Connect timeout",
-                subtitle = "Engine handshake timeout: ${settings.connectTimeoutSeconds}s",
+                subtitle = "${settings.connectTimeoutSeconds}s",
                 onClick = { showTimeoutDialog = true },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             val perAppSubtitle = if (!settings.perAppEnabled) {
-                "All traffic uses the tunnel — tap to choose apps to exclude or include"
+                "All apps"
             } else {
                 val modeLabel = if (settings.isIncludeMode) "Only" else "Exclude"
-                "$modeLabel selected · ${settings.perAppPackages.size} app(s) — applies on next connect"
+                "$modeLabel · ${settings.perAppPackages.size} apps"
             }
             SettingsNavRow(
                 icon = Icons.Filled.Apps,
@@ -225,21 +219,21 @@ fun SettingsScreen(
             )
             HorizontalDivider(color = RivoColors.Hairline)
             val splitModeLabel = when {
-                !settings.perAppEnabled -> "All apps use the VPN"
-                settings.isIncludeMode -> "Only selected apps use the VPN"
-                else -> "Selected apps bypass the VPN"
+                !settings.perAppEnabled -> "All apps use VPN"
+                settings.isIncludeMode -> "Only selected apps"
+                else -> "Selected apps bypass"
             }
             SettingsNavRow(
                 icon = Icons.Filled.Router,
                 title = "Smart Split Tunneling",
-                subtitle = "$splitModeLabel — same routing, visual overview",
+                subtitle = splitModeLabel,
                 onClick = onOpenSplitTunneling,
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsSwitchRow(
                 icon = Icons.Filled.Shield,
                 title = "Kill switch",
-                subtitle = "If the tunnel dies unexpectedly, hold a blocking interface so traffic cannot leave unprotected. App-level protection — for OS lockdown also enable \"Block connections without VPN\" in Android's VPN settings for Rivo VPN.",
+                subtitle = "Blocks traffic if the tunnel drops.",
                 checked = settings.killSwitchEnabled,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setKillSwitchEnabled(it) } },
             )
@@ -254,7 +248,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.Wifi,
                 title = "On Wi-Fi",
-                subtitle = "Connect the saved configuration when a Wi-Fi network becomes the default (needs \"Auto connect\" on)",
+                subtitle = null,
                 checked = settings.autoConnectWifi,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setAutoConnectWifi(it) } },
             )
@@ -262,13 +256,13 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.CellTower,
                 title = "On mobile data",
-                subtitle = "Connect the saved configuration when a mobile data network becomes the default (needs \"Auto connect\" on)",
+                subtitle = null,
                 checked = settings.autoConnectMobile,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setAutoConnectMobile(it) } },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             val ssidSubtitle = if (settings.autoConnectSsids.isEmpty()) {
-                "None — tap to add network names (SSIDs) that always trigger a connection"
+                "None"
             } else {
                 settings.autoConnectSsids.sorted().joinToString(", ")
             }
@@ -277,70 +271,6 @@ fun SettingsScreen(
                 title = "Selected Wi-Fi networks",
                 subtitle = ssidSubtitle,
                 onClick = { showSsidsDialog = true },
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Rules run while the app process is alive and after boot. Android can always stop background apps — no VPN app can guarantee a reaction while force-stopped.",
-            fontSize = 11.sp,
-            color = RivoColors.SecondaryText,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // CONFIG MANAGEMENT
-        RivoSectionLabel("Config management")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
-            SettingsInfoRow(
-                icon = Icons.Filled.ContentCopy,
-                title = "Import duplicates",
-                subtitle = "Identical configurations (same protocol, host, port, user and SNI/path) are skipped automatically on import.",
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            SettingsSwitchRow(
-                icon = Icons.Filled.Lock,
-                title = "Password-protect exports",
-                subtitle = "New .rivo exports require a password by default",
-                checked = settings.exportPasswordProtection,
-                onCheckedChange = { scope.launch { graph.settingsDataStore.setExportPasswordProtection(it) } },
-                testTag = "settings_export_password_switch",
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            val expirySub = if (settings.exportExpiryDays <= 0) {
-                "No default expiry"
-            } else {
-                "Exports expire after ${settings.exportExpiryDays} days"
-            }
-            SettingsNavRow(
-                icon = Icons.Filled.Timer,
-                title = "Default export expiry",
-                subtitle = expirySub,
-                onClick = { showExpiryDialog = true },
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // BACKUP & RESTORE
-        RivoSectionLabel("Backup & restore")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
-            SettingsNavRow(
-                icon = Icons.Filled.Upload,
-                title = "Export configuration backup (.rivo)",
-                subtitle = "Encrypt all configurations into a portable, optionally password-protected archive",
-                onClick = onOpenExportAll,
-                testTag = "settings_export_all",
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            SettingsNavRow(
-                icon = Icons.Filled.FileDownload,
-                title = "Restore from backup (.rivo)",
-                subtitle = "Import a password-encrypted .rivo archive",
-                onClick = onOpenRestorePicker,
-                testTag = "settings_restore_backup",
             )
         }
 
@@ -353,7 +283,7 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.Fingerprint,
                 title = "Access token",
-                subtitle = "View, copy and understand this device's token — required for recipient-restricted .rivo files",
+                subtitle = "View or copy device token",
                 onClick = onOpenDeviceAccess,
                 testTag = "settings_access_token",
             )
@@ -368,13 +298,13 @@ fun SettingsScreen(
             SettingsInfoRow(
                 icon = Icons.Filled.EnhancedEncryption,
                 title = "Encrypted storage",
-                subtitle = "Passwords and private keys are stored on-device encrypted with AES-256-GCM (seed derived from this device). Nothing is uploaded.",
+                subtitle = "On-device AES-256-GCM",
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsInfoRow(
                 icon = Icons.Filled.VerifiedUser,
                 title = "Transport verification",
-                subtitle = "SSH host keys can be pinned by SHA-256 fingerprint (recommended); TLS transports verify certificates by default — insecure mode is explicit opt-in per configuration.",
+                subtitle = "Host key & TLS verification",
             )
         }
 
@@ -387,7 +317,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.Notifications,
                 title = "Connection notifications",
-                subtitle = "Show the persistent notification while the tunnel is up",
+                subtitle = null,
                 checked = settings.notifyConnection,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setNotifyConnection(it) } },
             )
@@ -395,7 +325,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.Notifications,
                 title = "Traffic notifications",
-                subtitle = "Include live byte counts in the notification",
+                subtitle = null,
                 checked = settings.notifyTraffic,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setNotifyTraffic(it) } },
             )
@@ -403,7 +333,7 @@ fun SettingsScreen(
             SettingsSwitchRow(
                 icon = Icons.Filled.Notifications,
                 title = "Error notifications",
-                subtitle = "Alert when the tunnel drops or authentication fails",
+                subtitle = null,
                 checked = settings.notifyError,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setNotifyError(it) } },
             )
@@ -418,27 +348,27 @@ fun SettingsScreen(
             SettingsInfoRow(
                 icon = Icons.Filled.PrivacyTip,
                 title = "Local data only",
-                subtitle = "Configurations, history and logs never leave this device. No analytics, no accounts, no tracking.",
+                subtitle = "No analytics or tracking",
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
                 icon = Icons.Filled.DeleteSweep,
                 title = "Clear connection history",
-                subtitle = "Delete all recorded session entries",
+                subtitle = null,
                 onClick = { showClearHistoryDialog = true },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
                 icon = Icons.Filled.DeleteSweep,
                 title = "Clear logs",
-                subtitle = "Delete stored connection and engine logs",
+                subtitle = null,
                 onClick = { showClearLogsDialog = true },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
                 icon = Icons.Filled.History,
                 title = "Open log viewer",
-                subtitle = "Inspect or export the current logs",
+                subtitle = null,
                 onClick = onOpenLogs,
             )
         }
@@ -452,14 +382,14 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.BugReport,
                 title = "Debug logs",
-                subtitle = "Ring-buffer of connection and engine logs — copy for support",
+                subtitle = "Connection & engine logs",
                 onClick = onOpenLogs,
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "Export diagnostic report",
-                subtitle = "Logs capture every engine and connection event; for live end-to-end probes use Tools → Connection Diagnostics",
+                subtitle = "Open logs for diagnostics",
                 onClick = onOpenLogs,
             )
         }
@@ -473,7 +403,7 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "About Rivo VPN",
-                subtitle = "Version $installedVersionName — Apache-2.0",
+                subtitle = "v$installedVersionName · Apache-2.0",
                 onClick = onOpenAbout,
                 testTag = "settings_about",
             )
@@ -481,7 +411,7 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
         Text(
-            text = "Rivo VPN • sujonahmeddev/Rivo-VPN\nNo analytics. No accounts. No cloud.",
+            text = "No analytics. No accounts. No cloud.",
             style = MaterialTheme.typography.bodySmall,
             color = RivoColors.SecondaryText,
             textAlign = TextAlign.Center,
@@ -497,7 +427,7 @@ fun SettingsScreen(
             containerColor = RivoColors.Card,
             title = { Text("Language", fontWeight = FontWeight.Bold) },
             text = {
-                Text("This build ships English only. Additional languages can be added by translating res/values/strings.xml — see README.md.")
+                Text("English only in this build.")
             },
             confirmButton = {
                 TextButton(onClick = { showLanguageDialog = false }) {
@@ -511,10 +441,10 @@ fun SettingsScreen(
     if (showDnsDialog) {
         var customDns by remember(settings.dns) { mutableStateOf(settings.dns) }
         val presets = listOf(
-            "1.1.1.1" to "Cloudflare — fast, privacy-respecting",
-            "1.0.0.1" to "Cloudflare (secondary)",
+            "1.1.1.1" to "Cloudflare",
+            "1.0.0.1" to "Cloudflare secondary",
             "8.8.8.8" to "Google Public DNS",
-            "9.9.9.9" to "Quad9 — blocks malicious domains",
+            "9.9.9.9" to "Quad9",
         )
         AlertDialog(
             onDismissRequest = { showDnsDialog = false },
@@ -741,7 +671,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Comma-separated network names (SSIDs). Joining one of these networks triggers an auto-connect even when the generic Wi-Fi rule is off. Matching needs the SSID Android reports (Android 12+); on older versions only the generic rules apply.",
+                        text = "Comma-separated SSIDs for auto-connect.",
                         style = MaterialTheme.typography.bodySmall,
                         color = RivoColors.SecondaryText,
                     )
@@ -776,54 +706,6 @@ fun SettingsScreen(
         )
     }
 
-    // Default export expiry dialog
-    if (showExpiryDialog) {
-        val options = listOf(
-            0 to "No expiry",
-            7 to "7 days",
-            30 to "30 days",
-            90 to "90 days",
-            365 to "1 year",
-        )
-        AlertDialog(
-            onDismissRequest = { showExpiryDialog = false },
-            containerColor = RivoColors.Card,
-            title = { Text("Default export expiry", fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    options.forEach { (days, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    scope.launch { graph.settingsDataStore.setExportExpiryDays(days) }
-                                    showExpiryDialog = false
-                                }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = settings.exportExpiryDays == days,
-                                onClick = {
-                                    scope.launch { graph.settingsDataStore.setExportExpiryDays(days) }
-                                    showExpiryDialog = false
-                                },
-                                colors = RadioButtonDefaults.colors(selectedColor = RivoColors.PrimaryPurple),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(label, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showExpiryDialog = false }) {
-                    Text("Done", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
-                }
-            },
-        )
-    }
-
     // Clear history dialog
     if (showClearHistoryDialog) {
         AlertDialog(
@@ -831,7 +713,7 @@ fun SettingsScreen(
             containerColor = RivoColors.Card,
             title = { Text("Clear connection history?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Every recorded session (configuration, duration, bytes transferred) will be deleted from this device.")
+                Text("Delete all recorded sessions from this device?")
             },
             confirmButton = {
                 TextButton(
@@ -858,7 +740,7 @@ fun SettingsScreen(
             containerColor = RivoColors.Card,
             title = { Text("Clear logs?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Stored connection and engine logs will be deleted from this device.")
+                Text("Delete stored logs from this device?")
             },
             confirmButton = {
                 TextButton(
@@ -897,7 +779,7 @@ private fun SettingsCard(content: @Composable () -> Unit) {
 private fun SettingsSwitchRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String? = null,
@@ -917,7 +799,15 @@ private fun SettingsSwitchRow(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = RivoColors.PrimaryText)
-            Text(text = subtitle, fontSize = 12.sp, color = RivoColors.SecondaryText, lineHeight = 16.sp)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = RivoColors.SecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(8.dp))
         Switch(
@@ -936,7 +826,7 @@ private fun SettingsSwitchRow(
 private fun SettingsNavRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     onClick: () -> Unit,
     testTag: String? = null,
 ) {
@@ -957,7 +847,15 @@ private fun SettingsNavRow(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = RivoColors.PrimaryText)
-            Text(text = subtitle, fontSize = 12.sp, color = RivoColors.SecondaryText, lineHeight = 16.sp)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = RivoColors.SecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(8.dp))
         Icon(
@@ -972,26 +870,32 @@ private fun SettingsNavRow(
 private fun SettingsInfoRow(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = RivoColors.PrimaryPurple,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(21.dp),
+            modifier = Modifier.size(21.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = RivoColors.PrimaryText)
-            Text(text = subtitle, fontSize = 12.sp, color = RivoColors.SecondaryText, lineHeight = 16.sp)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = RivoColors.SecondaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

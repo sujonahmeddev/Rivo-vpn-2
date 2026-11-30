@@ -92,7 +92,7 @@ fun HistoryScreen(
             EmptyState(
                 icon = Icons.Filled.History,
                 title = "No sessions yet",
-                subtitle = "Every finished tunnel session — duration, bytes transferred, result — is recorded here locally.",
+                subtitle = "Finished sessions appear here.",
             )
         } else {
             Row(

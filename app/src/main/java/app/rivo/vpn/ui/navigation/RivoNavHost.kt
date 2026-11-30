@@ -159,8 +159,6 @@ fun RivoAppShell(graph: AppGraph) {
                     graph = graph,
                     onOpenPerApp = { navController.navigate(Routes.PER_APP) },
                     onOpenSplitTunneling = { navController.navigate(Routes.SPLIT_TUNNELING) },
-                    onOpenExportAll = { navController.navigate(Routes.export("all")) },
-                    onOpenRestorePicker = openImportPicker,
                     onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
                     onOpenLogs = { navController.navigate(Routes.LOGS) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
