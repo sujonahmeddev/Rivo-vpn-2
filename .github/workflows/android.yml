@@ -40,11 +40,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      # Robolectric's Android 36 sandbox and AGP 9 both require JDK 21+.
+      # Bytecode targets stay at 11 (sourceCompatibility in app/build.gradle.kts),
+      # so this only affects the build/test JVM, not the shipped app.
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Install Android SDK Platform 34 & Build Tools 34.0.0
         run: |
