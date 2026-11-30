@@ -58,4 +58,11 @@ if [ "$RC" -ne 0 ]; then
   echo "::endgroup::"
 fi
 
+# Echo a short, greppable summary so size/verification numbers are readable
+# from the Checks API (annotations) instead of only inside the raw step log.
+for SUMMARY in app/build/outputs/apk/debug/*.apk; do
+  [ -f "$SUMMARY" ] || continue
+  echo "::notice::APK $(basename "$SUMMARY") $(stat -c%s "$SUMMARY") bytes ($(du -h "$SUMMARY" | cut -f1))"
+done
+
 exit "$RC"

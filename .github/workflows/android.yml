@@ -314,7 +314,7 @@ jobs:
           done
 
       - name: Assemble per-ABI split APKs (size control)
-        run: gradle :app:assembleDebug -PsplitApks=true --stacktrace
+        run: bash .github/scripts/gradle-annotate.sh :app:assembleDebug -PsplitApks=true
 
       - name: Report APK sizes
         run: |
@@ -323,8 +323,12 @@ jobs:
           rows = []
           for path in glob.glob("app/build/outputs/apk/**/*.apk", recursive=True):
               rows.append((os.path.getsize(path), path))
+          if not rows:
+              print("::error::No APK was produced")
+              raise SystemExit(1)
           for size, path in sorted(rows):
               print(f"{size/1024/1024:8.2f} MiB  {path}")
+              print(f"::notice::APK {path} {size} bytes")
           PY
 
       - name: Upload test, lint & debug APK artifacts
