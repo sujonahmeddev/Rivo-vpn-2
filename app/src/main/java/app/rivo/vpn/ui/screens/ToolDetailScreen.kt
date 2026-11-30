@@ -1029,8 +1029,9 @@ private fun ConfigTesterTool(graph: AppGraph) {
                 report = ConfigTester.run(
                     config = target,
                     connectionState = connState,
-                    engineFactory = { graph.createVpnEngine(target) },
                     engineAvailable = { protocol -> graph.hasEngineFor(protocol) },
+                    engineLabel = null,
+                    engineFactory = { graph.createVpnEngine(target) },
                 )
                 running = false
             }

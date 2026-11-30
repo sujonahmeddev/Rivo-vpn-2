@@ -40,17 +40,30 @@ data class ConfigTestReport(
 object ConfigTester {
     /**
      * @param engineFactory builds the engine for this config's protocol
-     *        (defaults to the DNSTT + SSH engine for backward compatibility).
+     *        (DNSTT + SSH engine by default, for backward compatibility).
+     */
+    suspend fun run(
+        config: VpnConfig,
+        connectionState: ConnectionState,
+        engineFactory: () -> VpnEngine,
+    ): ConfigTestReport = run(config, connectionState, engineFactory, null)
+
+    /**
+     * Overload used by the Tools screen. The availability probe and label come
+     * before the trailing engine factory so existing call sites and tests
+     * (`ConfigTester.run(cfg, state) { engine }`) keep working unchanged.
      * @param engineAvailable reports whether the build can run this protocol
      *        (e.g. the sing-box core binary is packaged for this ABI).
      */
     suspend fun run(
         config: VpnConfig,
         connectionState: ConnectionState,
+        engineAvailable: ((VpnProtocol) -> Boolean)?,
+        engineLabel: String?,
         engineFactory: () -> VpnEngine,
-        engineAvailable: (VpnProtocol) -> Boolean = { it == VpnProtocol.DNSTT },
-        engineLabel: String? = null,
     ): ConfigTestReport = withContext(Dispatchers.IO) {
+        val available: (VpnProtocol) -> Boolean =
+            engineAvailable ?: { it == VpnProtocol.DNSTT || it == VpnProtocol.SSH }
         val stages = mutableListOf<ConfigTestStage>()
         var earlierFailed = false
 
@@ -256,7 +269,7 @@ object ConfigTester {
             val engine: VpnEngine? = if (earlierFailed) {
                 stages += notTestedBecauseEarlierFailed(7, "Engine initialisation")
                 null
-            } else if (!engineAvailable(config.protocol)) {
+            } else if (!available(config.protocol)) {
                 stages += ConfigTestStage(
                     7, "Engine initialisation", StageStatus.FAIL,
                     "No engine for ${config.protocol.displayName} is bundled in this build",
