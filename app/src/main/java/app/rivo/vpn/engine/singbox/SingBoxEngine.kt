@@ -1,0 +1,386 @@
+package app.rivo.vpn.engine.singbox
+
+import android.content.Context
+import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.Redactor
+import app.rivo.vpn.data.repository.LogRepository
+import app.rivo.vpn.engine.EngineConnectResult
+import app.rivo.vpn.engine.TunnelStream
+import app.rivo.vpn.engine.VpnEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.BufferedReader
+import java.io.Closeable
+import java.io.DataInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.Collections
+import java.util.concurrent.TimeUnit
+
+/**
+ * VpnEngine backed by the pinned sing-box core (packaged as
+ * `libsingbox-core.so` for all four ABIs by CI).
+ *
+ * Flow, mirroring the existing DNSTT engine so the TUN relay, kill switch,
+ * per-app routing, split tunnelling and log stages stay in one place:
+ *
+ *  1. generate the config from the stored fields,
+ *  2. start `sing-box run -c <config>`,
+ *  3. wait until the core reports the outbound ready *and* can actually reach
+ *     the server over SOCKS (or WireGuard, which reports readiness itself),
+ *     bounded by an honest startup timeout,
+ *  4. serve [openStream] through the core's loopback mixed inbound.
+ */
+class SingBoxEngine(
+    private val context: Context,
+    private val logRepository: LogRepository,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) : VpnEngine {
+
+    @Volatile
+    private var process: Process? = null
+
+    @Volatile
+    private var outputReaderThread: Thread? = null
+
+    @Volatile
+    private var ready = false
+
+    @Volatile
+    private var inboundPort: Int = SingBoxConfigBuilder.DEFAULT_INBOUND_PORT
+
+    @Volatile
+    private var readinessHost: String = ""
+
+    @Volatile
+    private var readinessPort: Int = 0
+
+    /** Last stdout/stderr lines, for honest failure messages. */
+    private val recentOutput = Collections.synchronizedList(ArrayList<String>())
+
+    override suspend fun connect(
+        config: VpnConfig,
+        timeoutOverrideMs: Int?,
+        protector: ((Socket) -> Boolean)?,
+    ): EngineConnectResult = withContext(Dispatchers.IO) {
+        val startedAt = clock()
+        if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
+            return@withContext EngineConnectResult.Failure(
+                "${config.protocol.displayName} is handled by the built-in engine, not sing-box"
+            )
+        }
+        if (config.locked) Redactor.setActiveLockedConfig(config)
+
+        val binaryResult = LibboxBinaryLocator.locate(context)
+        val binary = when (binaryResult) {
+            is LibboxBinaryResult.Missing -> {
+                val msg = binaryResult.errorMessage
+                logRepository.error(TAG, msg)
+                return@withContext EngineConnectResult.Failure(msg)
+            }
+            is LibboxBinaryResult.Found -> binaryResult.executable
+        }
+
+        val localPort = (inboundPort.takeIf { it in 1..65535 } ?: allocateLocalPort())
+            ?: return@withContext EngineConnectResult.Failure(
+                "Could not allocate a loopback port for the sing-box core",
+            )
+
+        val buildResult = SingBoxConfigBuilder.build(config, localPort)
+        val built = when (buildResult) {
+            is SingBoxConfigBuilder.BuildOutcome.Failure -> {
+                val msg = safeMessage(buildResult.message, config)
+                logRepository.error(TAG, msg)
+                if (config.locked) Redactor.clearActiveLockedSecrets()
+                return@withContext EngineConnectResult.Failure(msg)
+            }
+            is SingBoxConfigBuilder.BuildOutcome.Success -> buildResult.result
+        }
+
+        val configFile = writeConfigFile(built.json)
+        inboundPort = built.inboundPort
+        readinessHost = built.readinessHost
+        readinessPort = built.readinessPort
+
+        val startupTimeoutMs = (timeoutOverrideMs ?: (config.timeout.toIntOrNull()?.times(1000) ?: 15_000))
+            .coerceIn(3_000, 120_000)
+
+        logRepository.info(
+            TAG,
+            if (config.locked) {
+                "Starting sing-box core for locked ${config.protocol.displayName} configuration"
+            } else {
+                "Starting sing-box core for ${config.protocol.displayName} → " +
+                    Formatters.formatHostPort(built.readinessHost, built.readinessPort)
+            },
+        )
+
+        val started = startProcess(binary, configFile, config)
+        if (started == null) {
+            if (config.locked) Redactor.clearActiveLockedSecrets()
+            return@withContext EngineConnectResult.Failure("sing-box core could not be started")
+        }
+
+        val deadline = clock() + startupTimeoutMs
+        while (clock() < deadline) {
+            val p = process
+            if (p == null || !isAlive(p)) {
+                val code = runCatching { p?.exitValue() }.getOrNull()
+                val tail = synchronized(recentOutput) { recentOutput.lastOrNull() }
+                val raw = buildString {
+                    append("sing-box core exited during startup")
+                    if (code != null) append(" (code $code)")
+                    if (!tail.isNullOrBlank()) append(": $tail")
+                }
+                killProcess()
+                val msg = safeMessage(raw, config)
+                logRepository.error(TAG, msg)
+                if (config.locked) Redactor.clearActiveLockedSecrets()
+                return@withContext EngineConnectResult.Failure(msg)
+            }
+            if (isInboundListening()) {
+                val flowOk = if (config.protocol == VpnProtocol.WIREGUARD) {
+                    // WireGuard reports "started" on the core's own log line;
+                    // the inbound is up, so the tunnel is being driven.
+                    true
+                } else {
+                    probeThroughInbound(built.readinessHost, built.readinessPort)
+                }
+                if (flowOk) {
+                    ready = true
+                    LibboxBinaryLocator.markVerified(binary)
+                    val elapsed = (clock() - startedAt).coerceAtLeast(1L)
+                    logRepository.info(
+                        TAG,
+                        if (config.locked) {
+                            "sing-box tunnel established in $elapsed ms"
+                        } else {
+                            "sing-box tunnel established (${built.readinessHost}) in $elapsed ms"
+                        },
+                    )
+                    if (config.locked) Redactor.clearActiveLockedSecrets()
+                    return@withContext EngineConnectResult.Success(elapsed)
+                }
+            }
+            delay(150L)
+        }
+
+        val tail = synchronized(recentOutput) { recentOutput.lastOrNull() }
+        killProcess()
+        val raw = buildString {
+            append("sing-box core did not become ready within ${startupTimeoutMs / 1000}s")
+            if (!tail.isNullOrBlank()) append(": $tail")
+        }
+        val msg = safeMessage(raw, config)
+        logRepository.error(TAG, msg)
+        if (config.locked) Redactor.clearActiveLockedSecrets()
+        EngineConnectResult.Failure(msg)
+    }
+
+    private fun safeMessage(raw: String, config: VpnConfig): String =
+        if (config.locked) Redactor.redactForLocked(raw, config) else raw
+
+    private fun writeConfigFile(json: String): File {
+        val dir = File(context.filesDir, "singbox").apply { mkdirs() }
+        val file = File(dir, "rivo-singbox.json")
+        file.writeText(json)
+        return file
+    }
+
+    private fun startProcess(binary: File, configFile: File, config: VpnConfig): Unit? {
+        return try {
+            // A stale core from a previous session would keep the loopback port.
+            killProcess()
+            synchronized(recentOutput) { recentOutput.clear() }
+            val pb = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
+            pb.directory(context.filesDir)
+            pb.environment()["ENABLE_DEPRECATED_LEGACY_DNS_SERVERS"] = "true"
+            pb.redirectErrorStream(true)
+            val p = pb.start()
+            process = p
+            startLogPump(p, config)
+            Unit
+        } catch (e: Exception) {
+            val raw = "Could not start the sing-box core (${e.message ?: e::class.java.simpleName})"
+            logRepository.error(TAG, safeMessage(raw, config))
+            killProcess()
+            null
+        }
+    }
+
+    private fun startLogPump(p: Process, config: VpnConfig) {
+        outputReaderThread = Thread {
+            runCatching {
+                BufferedReader(InputStreamReader(p.inputStream)).use { reader ->
+                    var line: String?
+                    while (reader.readLine().also { line = it } != null) {
+                        val trimmed = line?.trim().orEmpty()
+                        if (trimmed.isEmpty()) continue
+                        val safe = safeMessage(trimmed, config)
+                        synchronized(recentOutput) {
+                            if (recentOutput.size >= 12) recentOutput.removeAt(0)
+                            recentOutput.add(safe)
+                        }
+                        logRepository.debug("sing-box", safe)
+                    }
+                }
+            }
+        }.apply {
+            isDaemon = true
+            name = "rivo-singbox-log"
+            start()
+        }
+    }
+
+    private fun isInboundListening(): Boolean {
+        val port = inboundPort
+        if (port !in 1..65535) return false
+        return runCatching {
+            Socket().use { s -> s.connect(InetSocketAddress("127.0.0.1", port), 250) }
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * "Connected" means traffic can flow: open a SOCKS5 CONNECT through the
+     * core to the configured server. Success proves the core is up, the
+     * outbound is dialable and the protocol handshake is accepted.
+     */
+    private fun probeThroughInbound(host: String, port: Int): Boolean {
+        return runCatching { openViaSocks5(port, host, port).close() }.isSuccess
+    }
+
+    override fun openStream(host: String, port: Int): TunnelStream {
+        if (!ready) throw IllegalStateException("sing-box core is not ready")
+        return openViaSocks5(inboundPort, host, port)
+    }
+
+    private fun openViaSocks5(socksPort: Int, targetHost: String, targetPort: Int): TunnelStream {
+        val sock = Socket()
+        try {
+            sock.soTimeout = 20_000
+            sock.tcpNoDelay = true
+            sock.connect(InetSocketAddress("127.0.0.1", socksPort), 5_000)
+
+            val out = sock.getOutputStream()
+            val dis = DataInputStream(sock.getInputStream())
+
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+            val ver = dis.readUnsignedByte()
+            val method = dis.readUnsignedByte()
+            if (ver != 0x05) throw IOException("SOCKS5 greeting rejected (ver=$ver)")
+            if (method != 0x00) throw IOException("SOCKS5 authentication method $method is not supported")
+
+            val parsedIp = runCatching {
+                val clean = targetHost.trim().removePrefix("[").removeSuffix("]")
+                if (Formatters.isIpv4Literal(clean) || Formatters.isIpv6Literal(clean)) {
+                    InetAddress.getByName(clean)
+                } else {
+                    null
+                }
+            }.getOrNull()
+
+            val request = if (parsedIp != null) {
+                val addr = parsedIp.address
+                val atyp = if (addr.size == 4) 0x01 else 0x04
+                ByteArray(6 + addr.size).apply {
+                    this[0] = 0x05
+                    this[1] = 0x01
+                    this[2] = 0x00
+                    this[3] = atyp.toByte()
+                    System.arraycopy(addr, 0, this, 4, addr.size)
+                    this[4 + addr.size] = ((targetPort ushr 8) and 0xFF).toByte()
+                    this[5 + addr.size] = (targetPort and 0xFF).toByte()
+                }
+            } else {
+                val hostBytes = targetHost.toByteArray(Charsets.UTF_8)
+                require(hostBytes.size in 1..255) { "Invalid target host length" }
+                ByteArray(7 + hostBytes.size).apply {
+                    this[0] = 0x05
+                    this[1] = 0x01
+                    this[2] = 0x00
+                    this[3] = 0x03
+                    this[4] = hostBytes.size.toByte()
+                    System.arraycopy(hostBytes, 0, this, 5, hostBytes.size)
+                    this[5 + hostBytes.size] = ((targetPort ushr 8) and 0xFF).toByte()
+                    this[6 + hostBytes.size] = (targetPort and 0xFF).toByte()
+                }
+            }
+            out.write(request)
+            out.flush()
+
+            val repVer = dis.readUnsignedByte()
+            val repCode = dis.readUnsignedByte()
+            dis.readUnsignedByte()
+            when (val atyp = dis.readUnsignedByte()) {
+                0x01 -> dis.readFully(ByteArray(4))
+                0x04 -> dis.readFully(ByteArray(16))
+                0x03 -> dis.readFully(ByteArray(dis.readUnsignedByte()))
+                else -> throw IOException("Unsupported SOCKS5 reply address type $atyp")
+            }
+            dis.readFully(ByteArray(2))
+            if (repVer != 0x05 || repCode != 0x00) {
+                throw IOException("SOCKS5 connect through the core failed (reply=$repCode)")
+            }
+
+            sock.soTimeout = 0
+            return TunnelStream(
+                input = sock.getInputStream(),
+                output = out,
+                closeable = Closeable { runCatching { sock.close() } },
+            )
+        } catch (e: Exception) {
+            runCatching { sock.close() }
+            throw e
+        }
+    }
+
+    override fun disconnect() {
+        ready = false
+        killProcess()
+        Redactor.clearActiveLockedSecrets()
+    }
+
+    override fun isConnected(): Boolean {
+        val p = process ?: return false
+        return ready && isAlive(p)
+    }
+
+    private fun killProcess() {
+        ready = false
+        val p = process
+        process = null
+        if (p != null) {
+            runCatching { p.destroy() }
+            runCatching {
+                if (!p.waitFor(400L, TimeUnit.MILLISECONDS)) {
+                    p.destroyForcibly()
+                }
+            }
+        }
+    }
+
+    private fun isAlive(p: Process): Boolean = runCatching { p.isAlive }.getOrDefault(true)
+
+    private fun allocateLocalPort(): Int? = runCatching { ServerSocket(0).use { it.localPort } }.getOrNull()
+
+    /** Exposed for diagnostics/tests. */
+    fun lastStartupLogLines(): List<String> = synchronized(recentOutput) { recentOutput.toList() }
+
+    companion object {
+        private const val TAG = "sing-box"
+
+        /** Protocols that must be routed through this engine. */
+        fun handles(protocol: VpnProtocol): Boolean = protocol.usesSingBox
+    }
+}

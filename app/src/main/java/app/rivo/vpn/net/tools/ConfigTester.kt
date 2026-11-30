@@ -8,6 +8,7 @@ import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
 import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.engine.VpnEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,11 +38,38 @@ data class ConfigTestReport(
 )
 
 object ConfigTester {
+    /**
+     * @param engineFactory builds the engine for this config's protocol
+     *        (DNSTT + SSH engine by default, for backward compatibility).
+     */
     suspend fun run(
         config: VpnConfig,
         connectionState: ConnectionState,
         engineFactory: () -> VpnEngine,
+    ): ConfigTestReport = run(
+        config = config,
+        connectionState = connectionState,
+        engineAvailable = null,
+        engineLabel = null,
+        engineFactory = engineFactory,
+    )
+
+    /**
+     * Overload used by the Tools screen. The availability probe and label come
+     * before the trailing engine factory so existing call sites and tests
+     * (`ConfigTester.run(cfg, state) { engine }`) keep working unchanged.
+     * @param engineAvailable reports whether the build can run this protocol
+     *        (e.g. the sing-box core binary is packaged for this ABI).
+     */
+    suspend fun run(
+        config: VpnConfig,
+        connectionState: ConnectionState,
+        engineAvailable: ((VpnProtocol) -> Boolean)?,
+        engineLabel: String?,
+        engineFactory: () -> VpnEngine,
     ): ConfigTestReport = withContext(Dispatchers.IO) {
+        val available: (VpnProtocol) -> Boolean =
+            engineAvailable ?: { it == VpnProtocol.DNSTT || it == VpnProtocol.SSH }
         val stages = mutableListOf<ConfigTestStage>()
         var earlierFailed = false
 
@@ -71,18 +99,12 @@ object ConfigTester {
         if (earlierFailed) {
             stages += notTestedBecauseEarlierFailed(2, "Required fields")
         } else {
-            val missing = mutableListOf<String>()
-            if (config.name.isBlank()) missing += "Remarks"
-            if (config.host.isBlank()) missing += "DNS address"
-            if (config.nameserver.isBlank()) missing += "Nameserver"
-            if (config.publicKey.isBlank()) missing += "Public key"
-            if (config.username.isBlank()) missing += "Username"
-            if (config.password.isBlank() && config.privateKey.isBlank()) missing += "Password or private key"
+            val missing = requiredFieldsFor(config)
             if (missing.isNotEmpty()) {
                 stages += ConfigTestStage(
                     2, "Required fields", StageStatus.FAIL,
                     "Missing required field(s): ${missing.joinToString(", ")}",
-                    "Fill in all required fields in the DNSTT + SSH editor",
+                    "Fill in all required fields in the ${config.protocol.displayName} editor",
                 )
                 earlierFailed = true
             } else {
@@ -97,16 +119,22 @@ object ConfigTester {
         } else {
             val formatErrors = mutableListOf<String>()
             if (!Formatters.isIpv4Literal(hostOnly) && !Formatters.isIpv6Literal(hostOnly) && !Formatters.isValidHost(hostOnly)) {
-                formatErrors += "DNS address is not a valid IPv4/IPv6 literal or hostname"
+                formatErrors += "Address is not a valid IPv4/IPv6 literal or hostname"
             }
-            if (parsedPort == null || parsedPort !in 1..65535) {
-                formatErrors += "DNS port must be 1-65535"
+            if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
+                if (parsedPort == null || parsedPort !in 1..65535) {
+                    formatErrors += "DNS port must be 1-65535"
+                }
+            } else if (config.port !in 1..65535) {
+                formatErrors += "Port must be 1-65535"
             }
-            if (!Formatters.isValidDomain(config.nameserver)) {
-                formatErrors += "Nameserver must be a valid domain"
-            }
-            if (!Formatters.isValidHex64(config.publicKey)) {
-                formatErrors += "Public key must be 64 hex digits"
+            if (config.protocol == VpnProtocol.DNSTT) {
+                if (!Formatters.isValidDomain(config.nameserver)) {
+                    formatErrors += "Nameserver must be a valid domain"
+                }
+                if (!Formatters.isValidHex64(config.publicKey)) {
+                    formatErrors += "Public key must be 64 hex digits"
+                }
             }
             if (formatErrors.isNotEmpty()) {
                 stages += ConfigTestStage(
@@ -116,7 +144,14 @@ object ConfigTester {
                 )
                 earlierFailed = true
             } else {
-                stages += ConfigTestStage(3, "Format", StageStatus.PASS, "Host, domain, and 64-hex public key formats are valid")
+                stages += ConfigTestStage(
+                    3, "Format", StageStatus.PASS,
+                    if (config.protocol == VpnProtocol.DNSTT) {
+                        "Host, domain, and 64-hex public key formats are valid"
+                    } else {
+                        "Address, port and protocol field formats are valid"
+                    },
+                )
             }
         }
 
@@ -124,7 +159,7 @@ object ConfigTester {
         if (earlierFailed) {
             stages += notTestedBecauseEarlierFailed(4, "Cross-field")
         } else {
-            val errs = EngineValidator.validate(config)
+            val errs = ProtocolValidator.validate(config)
             if (errs.isNotEmpty()) {
                 stages += ConfigTestStage(
                     4, "Cross-field", StageStatus.FAIL,
@@ -133,7 +168,10 @@ object ConfigTester {
                 )
                 earlierFailed = true
             } else {
-                stages += ConfigTestStage(4, "Cross-field", StageStatus.PASS, "All DNSTT + SSH fields are mutually consistent")
+                stages += ConfigTestStage(
+                    4, "Cross-field", StageStatus.PASS,
+                    "All ${config.protocol.displayName} fields are mutually consistent",
+                )
             }
         }
 
@@ -198,7 +236,11 @@ object ConfigTester {
             if (earlierFailed || resolvedAddress == null) {
                 stages += notTestedBecauseEarlierFailed(6, "Server reachability")
             } else {
-                val targetPort = parsedPort ?: config.port
+                val targetPort = if (config.protocol == VpnProtocol.DNSTT) {
+                    parsedPort ?: config.port
+                } else {
+                    config.port
+                }
                 val tcpRtt = runCatching {
                     val start = System.nanoTime()
                     Socket().use { s ->
@@ -233,7 +275,7 @@ object ConfigTester {
             val engine: VpnEngine? = if (earlierFailed) {
                 stages += notTestedBecauseEarlierFailed(7, "Engine initialisation")
                 null
-            } else if (config.protocol != VpnProtocol.DNSTT) {
+            } else if (!available(config.protocol)) {
                 stages += ConfigTestStage(
                     7, "Engine initialisation", StageStatus.FAIL,
                     "No engine for ${config.protocol.displayName} is bundled in this build",
@@ -243,6 +285,11 @@ object ConfigTester {
                 null
             } else {
                 val e = runCatching { engineFactory() }.getOrNull()
+                val label = engineLabel ?: when (config.protocol.coreEngine) {
+                    app.rivo.vpn.core.model.VpnCoreEngine.DNSTT_SSH -> "DNSTT + SSH engine"
+                    app.rivo.vpn.core.model.VpnCoreEngine.SSH_ONLY -> "SSH engine"
+                    app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
+                }
                 if (e == null) {
                     stages += ConfigTestStage(
                         7, "Engine initialisation", StageStatus.FAIL,
@@ -254,7 +301,7 @@ object ConfigTester {
                 } else {
                     stages += ConfigTestStage(
                         7, "Engine initialisation", StageStatus.PASS,
-                        "DNSTT + SSH engine initialized",
+                        "$label initialized",
                     )
                     e
                 }
@@ -278,7 +325,14 @@ object ConfigTester {
                         )
                         stages += ConfigTestStage(
                             9, "Authentication", StageStatus.PASS,
-                            "SSH session authenticated successfully",
+                            when (config.protocol) {
+                                VpnProtocol.DNSTT, VpnProtocol.SSH ->
+                                    "SSH session authenticated successfully"
+                                VpnProtocol.WIREGUARD ->
+                                    "WireGuard handshake completed (peer accepted the key)"
+                                else ->
+                                    "${config.protocol.displayName} session established through the core"
+                            },
                         )
                     }
                     is EngineConnectResult.Failure -> {
@@ -349,6 +403,32 @@ object ConfigTester {
 
         val verdict = computeVerdict(stages)
         ConfigTestReport(verdict = verdict, stages = stages)
+    }
+
+    /** Required fields per protocol, used by the "Required fields" stage. */
+    fun requiredFieldsFor(config: VpnConfig): List<String> {
+        val missing = mutableListOf<String>()
+        if (config.name.isBlank()) missing += "Remarks"
+        if (config.host.isBlank()) missing += if (config.protocol == VpnProtocol.DNSTT) "DNS address" else "Address"
+        when (config.protocol) {
+            VpnProtocol.DNSTT -> {
+                if (config.nameserver.isBlank()) missing += "Nameserver"
+                if (config.publicKey.isBlank()) missing += "Public key"
+                if (config.username.isBlank()) missing += "Username"
+                if (config.password.isBlank() && config.privateKey.isBlank()) {
+                    missing += "Password or private key"
+                }
+            }
+            VpnProtocol.SSH -> {
+                if (config.username.isBlank()) missing += "Username"
+                if (config.password.isBlank() && config.privateKey.isBlank()) {
+                    missing += "Password or private key"
+                }
+            }
+            else -> missing += ProtocolValidator.validateSingBoxProtocol(config)
+                .map { it.substringBefore(" must") }
+        }
+        return missing
     }
 
     fun computeVerdict(stages: List<ConfigTestStage>): String {

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -34,13 +35,13 @@ import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Science
@@ -104,6 +105,7 @@ import app.rivo.vpn.service.RivoVpnService
 import app.rivo.vpn.ui.components.EmptyState
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.NewCollectionDialog
+import app.rivo.vpn.ui.components.PasteShareLinkDialog
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.parseHexColor
 import app.rivo.vpn.ui.theme.RivoColors
@@ -137,9 +139,11 @@ fun ConfigsScreen(
     modifier: Modifier = Modifier,
     onEditConfig: (String) -> Unit = {},
     onOpenQrScanner: () -> Unit = {},
+    onImportLink: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showPasteLinkDialog by remember { mutableStateOf(false) }
 
     val configs by graph.configRepository.configsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val collections by graph.configRepository.collectionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -263,7 +267,7 @@ fun ConfigsScreen(
                         Box {
                             IconButton(onClick = { showMoveMenu = true }) {
                                 Icon(
-                                    imageVector = Icons.Filled.DriveFileMove,
+                                    imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
                                     contentDescription = "Move to collection",
                                     tint = RivoColors.PrimaryPurpleDark,
                                 )
@@ -658,6 +662,25 @@ fun ConfigsScreen(
         // 6.11 Floating action button on CONFIGS tab when not in selection mode
         if (activeTab == ConfigTab.CONFIGS && !selectionMode) {
             FloatingActionButton(
+                onClick = { showPasteLinkDialog = true },
+                shape = CircleShape,
+                containerColor = Color.White,
+                contentColor = RivoColors.PrimaryPurple,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 84.dp, bottom = 24.dp)
+                    .size(46.dp)
+                    .testTag("configs_paste_link_fab"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Link,
+                    contentDescription = "Import share link",
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            FloatingActionButton(
                 onClick = onOpenAddVpn,
                 shape = CircleShape,
                 containerColor = RivoColors.PrimaryPurple,
@@ -676,6 +699,18 @@ fun ConfigsScreen(
                 )
             }
         }
+    }
+
+    if (showPasteLinkDialog) {
+        PasteShareLinkDialog(
+            title = "Import share link",
+            hint = "vless://, vmess://, trojan://, ss://, ssr://, hysteria2://, tuic://, wg://, socks://",
+            onDismiss = { showPasteLinkDialog = false },
+            onConfirm = { link ->
+                showPasteLinkDialog = false
+                onImportLink(link)
+            },
+        )
     }
 
     // 6.7 Config detail bottom sheet
@@ -728,7 +763,7 @@ fun ConfigsScreen(
                             color = RivoColors.SecondaryText,
                         )
                     }
-                    ProtocolBadge(cfg.protocol.displayName)
+                    ProtocolBadge(cfg.badgeLabel)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -748,7 +783,11 @@ fun ConfigsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Built-in DNSTT + SSH engine available",
+                        text = if (cfg.protocol.usesSingBox) {
+                            "Bundled sing-box core available"
+                        } else {
+                            "Built-in ${cfg.protocol.displayName} engine available"
+                        },
                         color = RivoColors.Success,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp,
@@ -1315,7 +1354,7 @@ private fun ConfigItemCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    ProtocolBadge(config.protocol.displayName)
+                    ProtocolBadge(config.badgeLabel)
                     if (expiryText != null) {
                         Text(
                             text = expiryText,

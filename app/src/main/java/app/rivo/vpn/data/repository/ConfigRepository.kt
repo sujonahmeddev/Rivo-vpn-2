@@ -52,7 +52,9 @@ class ConfigRepository(
     }
 
     suspend fun saveConfig(config: VpnConfig) {
-        configDao.upsert(toEntity(config.copy(protocol = VpnProtocol.DNSTT)))
+        // The protocol is part of the config's identity now; it is stored as
+        // typed, never re-labelled. DNSTT configs keep their exact old shape.
+        configDao.upsert(toEntity(config))
     }
 
     suspend fun renameConfig(id: String, newName: String) {
@@ -146,17 +148,28 @@ class ConfigRepository(
 
     private fun toEntity(config: VpnConfig): VpnConfigEntity {
         val extrasJson = json.encodeToString(config.extras)
-        val defaultPort = if (config.dnsTransport.equals("dot", ignoreCase = true)) 853 else 53
-        val effectivePort = app.rivo.vpn.core.model.Formatters
-            .parseHostAndOptionalPort(config.host, defaultPort)
-            .second
-            ?.takeIf { it in 1..65535 }
-            ?: config.port.takeIf { it in 1..65535 }
-            ?: defaultPort
+        // DNSTT keeps the historical host-embedded-port resolution (udp 53 /
+        // dot 853). Every other protocol stores the port the user typed.
+        val effectivePort = if (config.protocol == VpnProtocol.DNSTT) {
+            val defaultPort = if (config.dnsTransport.equals("dot", ignoreCase = true)) 853 else 53
+            app.rivo.vpn.core.model.Formatters
+                .parseHostAndOptionalPort(config.host, defaultPort)
+                .second
+                ?.takeIf { it in 1..65535 }
+                ?: config.port.takeIf { it in 1..65535 }
+                ?: defaultPort
+        } else {
+            config.port.takeIf { it in 1..65535 } ?: if (config.protocol == VpnProtocol.SSH) 22 else 443
+        }
+        val protocolDataCipher = if (config.protocolData.isEmpty()) {
+            null
+        } else {
+            cipher.encrypt(json.encodeToString(config.protocolData))
+        }
         return VpnConfigEntity(
             id = config.id,
             name = config.name,
-            protocol = VpnProtocol.DNSTT.name,
+            protocol = config.protocol.name,
             host = config.host,
             port = effectivePort,
             username = config.username,
@@ -173,11 +186,13 @@ class ConfigRepository(
             locked = config.locked,
             sourceMessage = config.sourceMessage,
             sourceLink = config.sourceLink,
+            subtype = config.subtype.takeIf { it != app.rivo.vpn.core.model.ConfigSubtype.NONE }?.name,
+            protocolDataCipher = protocolDataCipher,
         )
     }
 
     private fun toDomainOrNull(entity: VpnConfigEntity): VpnConfig? {
-        // Legacy rows with any other protocol name are dropped on load, never relabelled.
+        // Unknown protocol names are still dropped on load, never relabelled.
         val protocol = VpnProtocol.fromStored(entity.protocol) ?: return null
         val password = cipher.decrypt(entity.secretCipher)
         val extrasRaw = cipher.decrypt(entity.extrasCipher)
@@ -185,6 +200,13 @@ class ConfigRepository(
             emptyMap()
         } else {
             runCatching { json.decodeFromString<Map<String, String>>(extrasRaw) }.getOrDefault(emptyMap())
+        }
+        val protocolDataRaw = entity.protocolDataCipher?.let { cipher.decrypt(it) }.orEmpty()
+        val protocolData = if (protocolDataRaw.isBlank()) {
+            emptyMap()
+        } else {
+            runCatching { json.decodeFromString<Map<String, String>>(protocolDataRaw) }
+                .getOrDefault(emptyMap())
         }
         return VpnConfig(
             id = entity.id,
@@ -206,6 +228,8 @@ class ConfigRepository(
             locked = entity.locked,
             sourceMessage = entity.sourceMessage,
             sourceLink = entity.sourceLink,
+            subtype = app.rivo.vpn.core.model.ConfigSubtype.fromStored(entity.subtype),
+            protocolData = protocolData,
         )
     }
 
@@ -218,13 +242,19 @@ class ConfigRepository(
             var skipped = 0
             val seen = existing.toMutableList()
             for (candidate in incoming) {
-                if (candidate.protocol != VpnProtocol.DNSTT) continue
                 val isDup = seen.any { VpnConfig.isDuplicate(it, candidate) }
                 if (isDup) {
                     skipped++
                 } else {
-                    val effectivePort = candidate.port.takeIf { it in 1..65535 } ?: 53
-                    val normalized = candidate.copy(protocol = VpnProtocol.DNSTT, port = effectivePort)
+                    // The protocol (and Shadowsocks/Proxy sub-type) is part of
+                    // the identity, so a mixed .rivo keeps every protocol.
+                    val fallbackPort = when (candidate.protocol) {
+                        VpnProtocol.DNSTT -> 53
+                        VpnProtocol.SSH -> 22
+                        else -> 443
+                    }
+                    val effectivePort = candidate.port.takeIf { it in 1..65535 } ?: fallbackPort
+                    val normalized = candidate.copy(port = effectivePort)
                     accepted += normalized
                     seen += normalized
                 }

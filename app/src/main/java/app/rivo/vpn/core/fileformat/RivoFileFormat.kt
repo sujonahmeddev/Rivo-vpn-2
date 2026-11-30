@@ -4,6 +4,7 @@ import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.engine.ProtocolValidator
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -198,7 +199,8 @@ object RivoFileFormat {
                 schema = PAYLOAD_SCHEMA,
                 configs = configs.map {
                     it.copy(
-                        protocol = VpnProtocol.DNSTT,
+                        // Protocol is carried as-is (older readers ignore the
+                        // extra keys and keep working for DNSTT payloads).
                         locked = it.locked || options.locked,
                         sourceMessage = null,
                         sourceLink = null,
@@ -374,13 +376,13 @@ object RivoFileFormat {
             return RivoReadResult.EmptyConfigs
         }
 
-        if (payload.configs.any { it.protocol != VpnProtocol.DNSTT }) {
-            return RivoReadResult.InvalidFile("Contains unsupported protocol configuration")
-        }
-
         val validConfigs = payload.configs
         for (cfg in validConfigs) {
-            val validationErrors = EngineValidator.validate(cfg)
+            val validationErrors = if (cfg.protocol == VpnProtocol.DNSTT) {
+                EngineValidator.validate(cfg)
+            } else {
+                ProtocolValidator.validate(cfg)
+            }
             if (validationErrors.isNotEmpty()) {
                 val label = cfg.name.ifBlank { "Unnamed" }
                 return RivoReadResult.InvalidFile("Invalid configuration \"$label\": ${validationErrors.first()}")

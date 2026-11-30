@@ -257,6 +257,26 @@ fun AboutScreen(
                     fontSize = 12.sp,
                     color = RivoColors.SecondaryText,
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "SSH · VLESS · VMess · Trojan",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = RivoColors.PrimaryPurpleDark,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Shadowsocks (SS/SSR/2022) · Hysteria2 · TUIC · WireGuard · SOCKS · HTTP · RAW JSON",
+                    fontSize = 12.sp,
+                    color = RivoColors.SecondaryText,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "New protocols run on the bundled sing-box core (one extra core, pinned & checksum-verified). " +
+                        "ShadowsocksR has no sing-box outbound and is reported as unsupported instead of failing silently.",
+                    fontSize = 11.sp,
+                    color = RivoColors.SecondaryText,
+                )
             }
 
             // Privacy & terms card
@@ -306,6 +326,7 @@ fun AboutScreen(
                 listOf(
                     "Kotlin & Jetpack Compose — Apache-2.0",
                     "dnstt — CC0-1.0 / public domain",
+                    "sing-box ${app.rivo.vpn.BuildConfig.SING_BOX_VERSION} — GPL-3.0",
                     "JSch 0.1.55 — BSD-style",
                     "kotlinx.coroutines — Apache-2.0",
                     "kotlinx.serialization — Apache-2.0",

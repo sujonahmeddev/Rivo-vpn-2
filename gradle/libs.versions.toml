@@ -11,7 +11,11 @@ lifecycleRuntimeCompose = "2.8.7"
 activityCompose = "1.9.3"
 kotlin = "2.4.21"
 composeBom = "2024.09.00"
-googleDevtoolsKsp = "2.3.5"
+# KSP must track the Kotlin compiler version (KSP2 line). Pinning KSP 2.3.5
+# against Kotlin 2.4.21 produced a mismatched KSP2/analysis-api pair that
+# crashed with "ApplicationManager.getApplication() is null" during
+# :app:lintDebug's annotation-processing model build.
+googleDevtoolsKsp = "2.3.14"
 navigationCompose = "2.8.9"
 roomRuntime = "2.7.0"
 roomKtx = "2.7.0"

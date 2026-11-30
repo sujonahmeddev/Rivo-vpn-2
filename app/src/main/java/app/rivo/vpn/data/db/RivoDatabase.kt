@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConnectionHistoryEntity::class,
         ConnectionLogEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class RivoDatabase : RoomDatabase() {
@@ -32,13 +32,26 @@ abstract class RivoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v4 → v5 adds the protocol type / sub-type / typed protocol payload
+         * columns. Purely additive: every existing DNSTT + SSH row keeps its
+         * values and reads back with `protocol = DNSTT` and an empty
+         * protocolData, so nothing users already stored is reset.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE configurations ADD COLUMN subtype TEXT")
+                db.execSQL("ALTER TABLE configurations ADD COLUMN protocolDataCipher TEXT")
+            }
+        }
+
         fun build(context: Context): RivoDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RivoDatabase::class.java,
                 "rivo_vpn.db",
             )
-                .addMigrations(MIGRATION_3_4)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

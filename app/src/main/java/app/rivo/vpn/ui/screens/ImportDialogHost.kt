@@ -36,6 +36,9 @@ import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.fileformat.RivoReadResult
 import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.ShareLinkCodec
+import app.rivo.vpn.core.model.ShareLinkResult
+import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
@@ -69,8 +72,10 @@ fun ImportDialogHost(graph: AppGraph) {
     val scope = rememberCoroutineScope()
     val pendingUris by graph.pendingImportUris.collectAsStateWithLifecycle()
     val pendingBytes by graph.pendingImportBytes.collectAsStateWithLifecycle()
+    val pendingLinks by graph.pendingImportLinks.collectAsStateWithLifecycle()
     val headUri: Uri? = pendingUris.firstOrNull()
     val headBytes: ByteArray? = if (headUri == null) pendingBytes.firstOrNull() else null
+    val headLink: String? = if (headUri == null && headBytes == null) pendingLinks.firstOrNull() else null
 
     var activeFromBytes by remember { mutableStateOf(false) }
     var dialogState by remember { mutableStateOf<ImportDialogState>(ImportDialogState.Idle) }
@@ -157,8 +162,57 @@ fun ImportDialogHost(graph: AppGraph) {
         }
     }
 
-    LaunchedEffect(headUri, headBytes) {
+    suspend fun importLink(link: String) {
+        val protocol = ShareLinkCodec.detectProtocol(link)
+        if (protocol == null) {
+            dialogState = ImportDialogState.Failure(
+                dialogTitle = "Import failed",
+                primaryMessage = "This is not a supported share link.",
+                secondaryMessage = "Paste a vless://, vmess://, trojan://, ss://, ssr://, hysteria2://, " +
+                    "tuic://, wg://, socks:// or http:// link.",
+            )
+            return
+        }
+        when (val parsed = ShareLinkCodec.parse(link, protocol)) {
+            is ShareLinkResult.Failure -> {
+                dialogState = ImportDialogState.Failure(
+                    dialogTitle = "Import failed",
+                    primaryMessage = parsed.reason,
+                )
+            }
+            is ShareLinkResult.Success -> {
+                val candidate = parsed.config.copy(
+                    sourceLink = link,
+                    createdAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                )
+                val outcome = withContext(Dispatchers.IO) {
+                    graph.configRepository.importConfigs(listOf(candidate))
+                }
+                graph.logRepository.info(
+                    "Import",
+                    "Imported ${outcome.imported.size} ${protocol.displayName} link(s) " +
+                        "(${outcome.skippedDuplicates} duplicate(s) skipped)",
+                )
+                dialogState = ImportDialogState.Success(
+                    title = "${protocol.displayName} link",
+                    imported = outcome.imported,
+                    skippedDuplicates = outcome.skippedDuplicates,
+                    expiresAt = null,
+                    viaRecipient = false,
+                    viaPassword = false,
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(headUri, headBytes, headLink) {
         when {
+            headLink != null -> {
+                activeFromBytes = false
+                dialogState = ImportDialogState.Reading
+                importLink(headLink)
+            }
             headUri != null -> {
                 activeFromBytes = false
                 dialogState = ImportDialogState.Reading
@@ -192,7 +246,9 @@ fun ImportDialogHost(graph: AppGraph) {
         val wasBytes = activeFromBytes
         activeFromBytes = false
         dialogState = ImportDialogState.Idle
-        if (wasBytes) {
+        if (headLink != null) {
+            graph.consumeHeadImportLink()
+        } else if (wasBytes) {
             graph.consumeHeadImportBytes()
         } else {
             graph.consumeHeadImportUri()

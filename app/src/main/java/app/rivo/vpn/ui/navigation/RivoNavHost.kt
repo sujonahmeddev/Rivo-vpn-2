@@ -43,14 +43,38 @@ import app.rivo.vpn.ui.screens.ImportDialogHost
 import app.rivo.vpn.ui.screens.LogsScreen
 import app.rivo.vpn.ui.screens.PerAppRoutingScreen
 import app.rivo.vpn.ui.screens.PlusMenuScreen
+import app.rivo.vpn.ui.screens.ProtocolEditorScreen
 import app.rivo.vpn.ui.screens.QrScanScreen
 import app.rivo.vpn.ui.screens.QrShareScreen
 import app.rivo.vpn.ui.screens.SettingsScreen
 import app.rivo.vpn.ui.screens.SplitTunnelingScreen
 import app.rivo.vpn.ui.screens.ToolDetailScreen
 import app.rivo.vpn.ui.screens.ToolsScreen
+import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.launch
+
+/**
+ * Opens the right editor for a saved config: the existing DNSTT + SSH editor
+ * for DNSTT rows, the protocol editor for everything else.
+ */
+private fun openEditorForId(
+    navController: androidx.navigation.NavHostController,
+    graph: AppGraph,
+    scope: kotlinx.coroutines.CoroutineScope,
+    id: String,
+) {
+    scope.launch {
+        val config = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            graph.configRepository.getConfigById(id)
+        }
+        if (config == null) {
+            navController.navigate(Routes.dnsttSshEdit(id))
+        } else {
+            navController.navigate(Routes.editorFor(config))
+        }
+    }
+}
 
 @Composable
 fun RivoAppShell(graph: AppGraph) {
@@ -146,8 +170,14 @@ fun RivoAppShell(graph: AppGraph) {
                     onOpenAddVpn = { navController.navigate(Routes.ADD_VPN) },
                     onOpenImportPicker = openImportPicker,
                     onOpenExport = { target -> navController.navigate(Routes.export(target)) },
-                    onEditConfig = { id -> navController.navigate(Routes.dnsttSshEdit(id)) },
+                    onEditConfig = { id -> openEditorForId(navController, graph, scope, id) },
                     onOpenQrScanner = { navigateSingleTop(Routes.QR_SCAN) },
+                    onImportLink = { link ->
+                        graph.enqueueImportLink(link)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Reading share link…")
+                        }
+                    },
                     modifier = Modifier.padding(innerPadding),
                 )
             }
@@ -184,7 +214,56 @@ fun RivoAppShell(graph: AppGraph) {
             composable(Routes.ADD_VPN) {
                 AddVpnScreen(
                     onBack = { navController.popBackStack() },
-                    onNextDnsttSsh = { navigateSingleTop(Routes.DNSTT_SSH) },
+                    onNext = { protocol ->
+                        when (protocol) {
+                            VpnProtocol.DNSTT -> navigateSingleTop(Routes.DNSTT_SSH)
+                            else -> navigateSingleTop(Routes.protocolEditor(protocol))
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.PROTOCOL_EDITOR_PATTERN,
+                arguments = listOf(navArgument("protocol") { type = NavType.StringType }),
+            ) { entry ->
+                val raw = entry.arguments?.getString("protocol").orEmpty()
+                val protocol = VpnProtocol.fromStored(Uri.decode(raw)) ?: VpnProtocol.VLESS
+                ProtocolEditorScreen(
+                    graph = graph,
+                    protocol = protocol,
+                    onBack = { navController.popBackStack() },
+                    onSaved = {
+                        val popped = navController.popBackStack(Routes.CONFIGS, inclusive = false)
+                        if (!popped) navController.popBackStack(Routes.HOME, inclusive = false)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("${protocol.displayName} configuration saved")
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.PROTOCOL_EDIT_PATTERN,
+                arguments = listOf(
+                    navArgument("protocol") { type = NavType.StringType },
+                    navArgument("configId") { type = NavType.StringType },
+                ),
+            ) { entry ->
+                val rawProtocol = entry.arguments?.getString("protocol").orEmpty()
+                val protocol = VpnProtocol.fromStored(Uri.decode(rawProtocol)) ?: VpnProtocol.VLESS
+                val configId = Uri.decode(entry.arguments?.getString("configId").orEmpty())
+                ProtocolEditorScreen(
+                    graph = graph,
+                    protocol = protocol,
+                    configId = configId,
+                    onBack = { navController.popBackStack() },
+                    onSaved = {
+                        navController.popBackStack()
+                        scope.launch {
+                            snackbarHostState.showSnackbar("${protocol.displayName} configuration saved")
+                        }
+                    },
                 )
             }
 
