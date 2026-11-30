@@ -44,7 +44,6 @@ import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 
 private sealed class ImportDialogState {
     data object Idle : ImportDialogState()
@@ -67,9 +66,6 @@ private sealed class ImportDialogState {
     ) : ImportDialogState()
 }
 
-/** Static progress for the bounded "Reading file…" step. */
-private const val IMPORT_PROGRESS = 0.65f
-
 @Composable
 fun ImportDialogHost(graph: AppGraph) {
     val context = LocalContext.current
@@ -85,10 +81,6 @@ fun ImportDialogHost(graph: AppGraph) {
     var dialogState by remember { mutableStateOf<ImportDialogState>(ImportDialogState.Idle) }
 
     suspend fun processFileBytes(bytes: ByteArray, password: String?) {
-        yield()
-        // PBKDF2 (120k iterations) + AES-GCM for the whole container: keep it off
-        // whatever dispatcher the caller is on. On the UI dispatcher this would
-        // freeze the dialog mid-decrypt on slow devices.
         val result = withContext(Dispatchers.IO) {
             RivoFileFormat.read(
                 bytes = bytes,
@@ -273,12 +265,7 @@ fun ImportDialogHost(graph: AppGraph) {
                 title = { Text("Reading file…", fontWeight = FontWeight.Bold) },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Determinate on purpose: the import itself is a short,
-                        // bounded operation, and an indeterminate spinner is a
-                        // never-settling animation (it keeps Compose "busy" and
-                        // drains battery on old, slow devices while it spins).
                         CircularProgressIndicator(
-                            progress = { IMPORT_PROGRESS },
                             modifier = Modifier.size(22.dp),
                             strokeWidth = 2.5.dp,
                             color = RivoColors.PrimaryPurple,
