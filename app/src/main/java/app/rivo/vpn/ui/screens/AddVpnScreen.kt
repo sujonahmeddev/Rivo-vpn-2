@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,7 +87,6 @@ fun AddVpnScreen(
 ) {
     var showHelpDialog by remember { mutableStateOf(false) }
     var selectedProtocol by rememberSaveable { mutableStateOf(VpnProtocol.DNSTT) }
-    val listScrollState = rememberScrollState()
 
     Box(
         modifier = modifier
@@ -334,28 +332,10 @@ fun AddVpnScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            RivoGradientPillButton(
-                text = "Next",
-                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                onClick = { onNext(selectedProtocol) },
-                testTag = "add_vpn_next_button",
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            // The card list scrolls on its own: switching protocols must not push
-            // the Next button (and the earlier options) off a small screen. A
-            // plain scrolling Column (not a LazyColumn) keeps every card
-            // composed, so a config type is never unreachable to accessibility
-            // and predictably reachable to tests.
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(listScrollState),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                protocols.forEach { spec ->
+            // Cards stay inline on the existing single-page scroll: no nested
+            // scrollable containers, and the DNSTT + SSH card keeps its place at
+            // the top. The Next button sits after them, as before.
+            protocols.forEach { spec ->
 
                 val selected = selectedProtocol == spec.protocol
                 Surface(
@@ -426,9 +406,16 @@ fun AddVpnScreen(
                         }
                     }
                 }
-                }
             }
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            RivoGradientPillButton(
+                text = "Next",
+                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                onClick = { onNext(selectedProtocol) },
+                testTag = "add_vpn_next_button",
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 

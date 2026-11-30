@@ -129,7 +129,7 @@ class PlusFlowRobolectricTest {
      * that disable autoAdvance because a screen shows a continuously animating
      * indicator (progress while decrypting).
      */
-    private fun waitForText(text: String, timeoutMs: Long = 30_000) {
+    private fun waitForText(text: String, timeoutMs: Long = 20_000) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             composeRule.mainClock.advanceTimeBy(32L)
@@ -150,16 +150,9 @@ class PlusFlowRobolectricTest {
         val thisDeviceToken = graph.deviceAccessToken
         val otherDeviceToken = DeviceTokenCodec.deriveToken(ByteArray(32) { 0x7E.toByte() })
 
-        // 1. Tap "+" -> Import launches SAF ACTION_OPEN_DOCUMENT
-        composeRule.onNodeWithTag("bottom_bar_add_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("plus_option_import").performClick()
-        composeRule.waitForIdle()
-
-        val startedIntent = shadowOf(composeRule.activity).nextStartedActivity
-        assertNotNull("Expected SAF open document Intent", startedIntent)
-        assertEquals(Intent.ACTION_OPEN_DOCUMENT, startedIntent.action)
-        assertTrue(startedIntent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+        // The ImportDialogHost lives in the app shell, so enqueuing files is
+        // enough to drive the dialog; the SAF picker launch itself is covered by
+        // `import option launches the system file picker` below.
 
         // 2. Import password-protected .rivo -> shows "Unlocked with password." and no Message card
         val passwordBytes = RivoFileFormat.write(
@@ -269,6 +262,19 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitForIdle()
         assertEquals(3, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
+    }
+
+    @Test
+    fun `import option launches the system file picker`() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bottom_bar_add_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("plus_option_import").performClick()
+
+        val startedIntent = shadowOf(composeRule.activity).nextStartedActivity
+        assertNotNull("Expected SAF open document Intent", startedIntent)
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, startedIntent.action)
+        assertTrue(startedIntent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
     }
 
     @Test

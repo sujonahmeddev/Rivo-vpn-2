@@ -107,13 +107,17 @@ fun RivoAppShell(graph: AppGraph) {
     val openImportPicker: () -> Unit = {
         if (!launchingImportPicker && pendingImports.isEmpty() && pendingByteImports.isEmpty()) {
             launchingImportPicker = true
-            runCatching {
-                importPickerLauncher.launch(arrayOf("*/*"))
-            }.onFailure { err ->
-                launchingImportPicker = false
-                scope.launch {
+            // launch() is called straight from a menu click, outside composition:
+            // confine it to the main thread so it can never interleave with a
+            // frame's measure/layout pass, and always release the guard so the
+            // picker can be opened again after a cancel.
+            scope.launch {
+                runCatching {
+                    importPickerLauncher.launch(arrayOf("*/*"))
+                }.onFailure { err ->
                     snackbarHostState.showSnackbar("Unable to open file picker: ${err.message ?: "unavailable"}")
                 }
+                launchingImportPicker = false
             }
         }
     }
