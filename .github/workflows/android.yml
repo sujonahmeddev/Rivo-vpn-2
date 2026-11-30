@@ -231,6 +231,21 @@ jobs:
           ls -l "$DIR"
           echo "ROBOLECTRIC_DEPS_DIR=$DIR" >> "$GITHUB_ENV"
 
+      - name: Ensure a debug keystore exists
+        # debugConfig falls back to ~/.android/debug.keystore when the AI Studio
+        # keystore is absent (it is gitignored). Create the standard one so the
+        # debug APK is always signable on a clean runner.
+        run: |
+          set -euo pipefail
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$KS" ] && [ ! -f debug.keystore ]; then
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+          fi
+          ls -l "$KS" || true
+
       - name: Run unit tests
         # Never cached: a Kotlin/KSP change must re-run the compile, and this is
         # the step that surfaces the FIRST real Kotlin/Android error.
