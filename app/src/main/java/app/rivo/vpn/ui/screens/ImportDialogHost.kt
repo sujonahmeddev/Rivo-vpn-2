@@ -44,6 +44,7 @@ import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 
 private sealed class ImportDialogState {
     data object Idle : ImportDialogState()
@@ -84,6 +85,10 @@ fun ImportDialogHost(graph: AppGraph) {
     var dialogState by remember { mutableStateOf<ImportDialogState>(ImportDialogState.Idle) }
 
     suspend fun processFileBytes(bytes: ByteArray, password: String?) {
+        yield()
+        // PBKDF2 (120k iterations) + AES-GCM for the whole container: keep it off
+        // whatever dispatcher the caller is on. On the UI dispatcher this would
+        // freeze the dialog mid-decrypt on slow devices.
         val result = withContext(Dispatchers.IO) {
             RivoFileFormat.read(
                 bytes = bytes,
