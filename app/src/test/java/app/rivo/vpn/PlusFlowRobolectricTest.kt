@@ -124,8 +124,28 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithTag("bottom_bar_add_button").assertIsDisplayed()
     }
 
+    /**
+     * Polls for [text] while stepping the Compose clock manually. Used by tests
+     * that disable autoAdvance because a screen shows a continuously animating
+     * indicator (progress while decrypting).
+     */
+    private fun waitForText(text: String, timeoutMs: Long = 30_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            composeRule.mainClock.advanceTimeBy(32L)
+            if (composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()) return
+            Thread.sleep(40L)
+        }
+        // Fail with the usual "node not found" diagnostics.
+        composeRule.onNodeWithText(text).assertIsDisplayed()
+    }
+
     @Test
     fun `clicking Import handles password, open, recipient authorized, access denied, expired before password, duplicate, and invalid copy`() {
+        // The import dialog shows progress while it decrypts (PBKDF2). Compose's
+        // automatic clock would keep waiting for that animation to settle, so
+        // this test drives the clock itself and polls the UI instead.
+        composeRule.mainClock.autoAdvance = false
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
         val thisDeviceToken = graph.deviceAccessToken
@@ -153,15 +173,11 @@ class PlusFlowRobolectricTest {
         val validUri = Uri.fromFile(File(app.cacheDir, "valid-pw.rivo").apply { writeBytes(passwordBytes) })
         graph.enqueueImportUris(listOf(validUri))
 
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Password-protected file").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Password-protected file")
         composeRule.onNodeWithText("Password").performTextInput("import-password")
         composeRule.onNodeWithText("Unlock").performClick()
 
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Import complete")
         composeRule.onNodeWithText("Unlocked with password.").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("Authorized via this device's access token.").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Message from RIVO").fetchSemanticsNodes().isEmpty())
@@ -174,15 +190,11 @@ class PlusFlowRobolectricTest {
 
         // 3. Re-importing same file detects duplicate
         graph.enqueueImportUris(listOf(validUri))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Password-protected file").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Password-protected file")
         composeRule.onNodeWithText("Password").performTextInput("import-password")
         composeRule.onNodeWithText("Unlock").performClick()
 
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Import complete")
         composeRule.onNodeWithText("1 duplicate(s) skipped").assertIsDisplayed()
         composeRule.onNodeWithText("Done").performClick()
         composeRule.waitForIdle()
@@ -194,9 +206,7 @@ class PlusFlowRobolectricTest {
             options = RivoExportOptions(title = "Open Pack", password = null, recipients = emptyList()),
         )
         graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "open.rivo").apply { writeBytes(openBytes) })))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Import complete")
         assertTrue(composeRule.onAllNodesWithText("Unlocked with password.").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Authorized via this device's access token.").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Done").performClick()
@@ -209,9 +219,7 @@ class PlusFlowRobolectricTest {
             options = RivoExportOptions(title = "For This Device", password = null, recipients = listOf(thisDeviceToken)),
         )
         graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "rec-ok.rivo").apply { writeBytes(recipientOkBytes) })))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Import complete")
         composeRule.onNodeWithText("Authorized via this device's access token.").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("Unlocked with password.").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Done").performClick()
@@ -224,9 +232,7 @@ class PlusFlowRobolectricTest {
             options = RivoExportOptions(title = "Other Device", password = null, recipients = listOf(otherDeviceToken)),
         )
         graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "rec-denied.rivo").apply { writeBytes(recipientDeniedBytes) })))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Access Denied").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("Access Denied")
         composeRule.onNodeWithText("Access Denied — This RIVO file is not authorized for this device.").assertIsDisplayed()
         composeRule.onNodeWithText(
             "The exporter restricted this file to specific device access tokens. Ask them to re-export including this device's token (Settings → Device Access)."
@@ -245,9 +251,7 @@ class PlusFlowRobolectricTest {
             ),
         )
         graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "expired-pw.rivo").apply { writeBytes(expiredPwBytes) })))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("This .rivo file has expired and can no longer be imported.").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("This .rivo file has expired and can no longer be imported.")
         assertTrue(composeRule.onAllNodesWithText("Password-protected file").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitForIdle()
@@ -255,19 +259,16 @@ class PlusFlowRobolectricTest {
         // 8. Empty file shows exact message
         val emptyFile = File(app.cacheDir, "empty.rivo").apply { writeBytes(ByteArray(0)) }
         graph.enqueueImportUris(listOf(Uri.fromFile(emptyFile)))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("The selected file is empty").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("The selected file is empty")
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitForIdle()
 
         // 9. Corrupt / invalid file shows exact copy with no internal technical reason
         val corruptFile = File(app.cacheDir, "corrupt.rivo").apply { writeBytes("NOT-A-RIVO-FILE".toByteArray()) }
         graph.enqueueImportUris(listOf(Uri.fromFile(corruptFile)))
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("This is not a valid RIVO file (bad magic, structure or payload).").fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForText("This is not a valid RIVO file (bad magic, structure or payload).")
         composeRule.onNodeWithText("OK").performClick()
+        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals(3, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
     }

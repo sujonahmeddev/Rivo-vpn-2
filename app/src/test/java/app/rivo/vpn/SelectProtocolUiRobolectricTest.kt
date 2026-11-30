@@ -70,8 +70,10 @@ class SelectProtocolUiRobolectricTest {
         // in the back stack and also contains the text "VLESS", and this test
         // must not depend on which copy is on top.
         composeRule.onNodeWithTag("editor_paste_link").assertIsDisplayed()
-        composeRule.onNodeWithTag("editor_save_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("field_${VpnConfig.KEY_UUID}").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_save_button").performScrollTo().assertIsDisplayed()
+        // The protocol-specific fields live below the fold on a phone, so they
+        // are scrolled into view before being asserted as displayed.
+        composeRule.onNodeWithTag("field_${VpnConfig.KEY_UUID}").performScrollTo().assertIsDisplayed()
     }
 
     @Test
