@@ -130,7 +130,7 @@ fun ProtocolEditorScreen(
     var validationErrors by remember { mutableStateOf<List<String>>(emptyList()) }
     var linkDialogVisible by remember { mutableStateOf(false) }
     var linkError by remember { mutableStateOf<String?>(null) }
-    var showSecretKeys by remember { mutableStateMapOf<String, Boolean>() }
+    val showSecretKeys = remember { mutableStateMapOf<String, Boolean>() }
 
     fun resetFrom(config: VpnConfig?) {
         values.clear()

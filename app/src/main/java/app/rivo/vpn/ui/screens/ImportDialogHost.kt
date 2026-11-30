@@ -64,9 +64,6 @@ private sealed class ImportDialogState {
         val secondaryMessage: String? = null,
         val primaryColor: Color = RivoColors.PrimaryText,
     ) : ImportDialogState()
-
-    /** Share link pasted into the Import flow, waiting for confirmation. */
-    data class LinkPrompt(val error: String? = null) : ImportDialogState()
 }
 
 @Composable
