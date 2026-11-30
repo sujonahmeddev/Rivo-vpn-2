@@ -89,7 +89,14 @@ android {
     }
   }
 
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      // Robolectric boots a full graphics stack per sandbox; a Compose UI
+      // suite with eleven-card screens needs more than the default heap.
+      all { it.maxHeapSize = "2g" }
+    }
+  }
 
   dependenciesInfo {
     includeInApk = false
