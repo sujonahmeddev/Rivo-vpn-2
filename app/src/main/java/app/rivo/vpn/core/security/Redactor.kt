@@ -92,7 +92,21 @@ object Redactor {
         addIfMeaningful(config.password)
         addIfMeaningful(config.privateKey)
         addIfMeaningful(config.hostKeyFingerprint)
+        // Protocol-specific identifiers (UUIDs, keys, paths) must be scrubbed
+        // too: a locked VLESS/TUIC/WireGuard config is just as sensitive there
+        // as a DNSTT config is with its nameserver and public key.
+        addIfMeaningful(config.uuid)
+        addIfMeaningful(config.realityPublicKey)
+        addIfMeaningful(config.realityShortId)
+        addIfMeaningful(config.sni)
+        addIfMeaningful(config.peerPublicKey)
+        addIfMeaningful(config.localAddress)
+        addIfMeaningful(config.rawJson)
+        addIfMeaningful(config.obfsPassword)
+        // Everything else protocol-specific (pre-shared keys, SSR params, …)
+        // lives in protocolData, which is covered by the loop below.
         config.extras.values.forEach { addIfMeaningful(it) }
+        config.protocolData.values.forEach { addIfMeaningful(it) }
         extraLiterals.forEach { addIfMeaningful(it) }
         return raw.sortedByDescending { it.length }
     }
