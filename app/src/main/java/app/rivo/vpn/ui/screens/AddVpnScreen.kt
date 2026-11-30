@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -90,6 +88,7 @@ fun AddVpnScreen(
 ) {
     var showHelpDialog by remember { mutableStateOf(false) }
     var selectedProtocol by rememberSaveable { mutableStateOf(VpnProtocol.DNSTT) }
+    val listScrollState = rememberScrollState()
 
     Box(
         modifier = modifier
@@ -345,14 +344,18 @@ fun AddVpnScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             // The card list scrolls on its own: switching protocols must not push
-            // the Next button (and the earlier options) off a small screen.
-            LazyColumn(
+            // the Next button (and the earlier options) off a small screen. A
+            // plain scrolling Column (not a LazyColumn) keeps every card
+            // composed, so a config type is never unreachable to accessibility
+            // and predictably reachable to tests.
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 420.dp),
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(listScrollState),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(protocols, key = { it.protocol.name }) { spec ->
+                protocols.forEach { spec ->
 
                 val selected = selectedProtocol == spec.protocol
                 Surface(

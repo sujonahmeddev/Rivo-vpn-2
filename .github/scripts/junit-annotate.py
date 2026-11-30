@@ -45,7 +45,7 @@ def main() -> int:
                 name = "%s.%s" % (case.get("classname", "?"), case.get("name", "?"))
                 print("::error::%s :: %s | %s" % (name[:200], detail, where))
                 printed += 1
-                if printed >= 40:
+                if printed >= 200:
                     return 0
     if printed == 0:
         print("::warning::No JUnit failures found in %s" % report_dir)
