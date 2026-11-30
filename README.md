@@ -68,7 +68,7 @@ digests; paste them into the `SING_BOX_SHA256_*` env keys.
 
 ## Tests
 
-Unit tests (`app/src/test`) cover, among others:
+Unit tests (`app/src/test`) cover, among others (97 tests, 19 classes):
 
 * `ShareLinkCodecTest` — one valid and one invalid share link per protocol, plus format round-trips.
 * `SingBoxConfigBuilderTest` — the generated sing-box document is parsed back with a JSON parser and
@@ -79,5 +79,15 @@ Unit tests (`app/src/test`) cover, among others:
   a database round-trip for every protocol, plus `.rivo` lock/message propagation for new protocols.
 * `SelectProtocolUiRobolectricTest` — the eleven Select Protocol cards and the DNSTT editor
   remaining the original screen.
+* `ImportFlowHeadlessTest` — the whole import flow as `ImportDialogHost` drives it (password, open,
+  recipient, access denied, expired, empty, corrupt, duplicate, share-link paste, locked+message).
+
+One test is intentionally skipped: Compose `AlertDialog` never reaches an idle state under
+Robolectric's test clock, so dialog *rendering* cannot be asserted in unit tests (the import
+dialog's behaviour is covered headlessly, above). Driven UI checks for dialogs stay in the owner's
+device checklist.
+
+Robolectric runs on a 411×891 dp phone viewport (`app/src/test/resources/robolectric.properties`)
+and CI pre-downloads its `android-all` runtime, so the suite is deterministic on a clean runner.
 
 Real server/device connection tests cannot run in CI and are the owner's responsibility.
