@@ -106,7 +106,11 @@ jobs:
           set -e
           echo "$BUILD_OUT"
           if [ "$RC" -ne 0 ]; then
-            if echo "$BUILD_OUT" | grep -q "requires external (cgo) linking"; then
+            # Any linking complaint means the DNS library needs the NDK clang
+            # (message wording differs between Go releases), so fall back to the
+            # cgo build for the NDK instead of failing the 32-bit ABI.
+            if echo "$BUILD_OUT" | grep -qiE "cgo|external linking|linker|undeclared"; then
+              echo "Retrying armeabi-v7a with the NDK clang toolchain"
               "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${ANDROID_NDK_VERSION}"
               CC="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang"
               CGO_ENABLED=1 CC="$CC" GOOS=android GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client
