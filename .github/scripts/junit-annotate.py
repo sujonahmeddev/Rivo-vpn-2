@@ -13,7 +13,12 @@ import xml.etree.ElementTree as ET
 
 
 def summarise(report_dir: str) -> None:
-    """Print per-class and total pass counts as check notices."""
+    """Print totals first, then per-class counts, as check notices.
+
+    Totals are printed before the per-class lines because the Checks API only
+    keeps a limited number of annotations per run.
+    """
+    rows = []
     total = failed = skipped = 0
     for path in sorted(glob.glob(os.path.join(report_dir, "*.xml"))):
         try:
@@ -21,22 +26,19 @@ def summarise(report_dir: str) -> None:
         except Exception:
             continue
         cases = list(root.iter("testcase"))
-        bad = sum(
-            1 for c in cases if c.findall("failure") or c.findall("error")
-        )
+        bad = sum(1 for c in cases if c.findall("failure") or c.findall("error"))
         skip = sum(1 for c in cases if c.findall("skipped"))
         total += len(cases)
         failed += bad
         skipped += skip
-        name = os.path.basename(path).replace("TEST-", "").replace(".xml", "")
-        print(
-            "::notice::%s: %d tests, %d failed, %d skipped"
-            % (name.split(".")[-1], len(cases), bad, skip)
-        )
+        name = os.path.basename(path).replace("TEST-", "").replace(".xml", "").split(".")[-1]
+        rows.append("::notice::%s: %d tests, %d failed, %d skipped" % (name, len(cases), bad, skip))
     print(
-        "::notice::TEST TOTALS: %d tests, %d failed, %d skipped (unit test task result: %s)"
-        % (total, failed, skipped, "FAILED" if failed else "PASSED")
+        "::notice::TEST TOTALS: %d tests, %d failed, %d skipped across %d classes -> %s"
+        % (total, failed, skipped, len(rows), "PASSED" if failed == 0 else "FAILED")
     )
+    for row in rows:
+        print(row)
 
 
 def main() -> int:
