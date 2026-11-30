@@ -304,13 +304,18 @@ jobs:
           PY
 
       - name: Compute pinned sing-box SHA-256 digests (manual re-pin only)
-        if: github.event_name == 'workflow_dispatch'
+        # workflow_dispatch, or any push that touches this workflow file: the
+        # digests are published as check annotations so they can be pinned
+        # without downloading the log.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified || '', '.github/workflows/android.yml')
         run: |
           set -euo pipefail
           for ARCH in android-arm64 android-arm android-amd64 android-386; do
             URL="${SING_BOX_URL_BASE}/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
             curl -fsSL "$URL" -o "${RUNNER_TEMP}/${ARCH}.tar.gz"
-            printf '%s  %s\n' "$(sha256sum "${RUNNER_TEMP}/${ARCH}.tar.gz" | cut -d' ' -f1)" "$ARCH"
+            DIGEST="$(sha256sum "${RUNNER_TEMP}/${ARCH}.tar.gz" | cut -d' ' -f1)"
+            printf '%s  %s\n' "$DIGEST" "$ARCH"
+            echo "::notice::sing-box ${SING_BOX_VERSION} ${ARCH} sha256 ${DIGEST} size $(stat -c%s "${RUNNER_TEMP}/${ARCH}.tar.gz") bytes"
           done
 
       - name: Assemble per-ABI split APKs (size control)
