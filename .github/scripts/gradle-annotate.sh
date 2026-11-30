@@ -26,6 +26,12 @@ annotate() {
   done
 }
 
+# Always publish the test totals: a fail count of 0 in the annotations is proof
+# the suite actually ran, not that it was skipped.
+if [ -d "$REPORTS" ]; then
+  python3 .github/scripts/junit-annotate.py "$REPORTS" --summary || true
+fi
+
 if [ "$RC" -ne 0 ]; then
   # Order matters: the Checks API keeps the first annotations, so the real test
   # failure messages are emitted before the generic compiler/Gradle noise.

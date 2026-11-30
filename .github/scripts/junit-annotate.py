@@ -12,11 +12,41 @@ import sys
 import xml.etree.ElementTree as ET
 
 
+def summarise(report_dir: str) -> None:
+    """Print per-class and total pass counts as check notices."""
+    total = failed = skipped = 0
+    for path in sorted(glob.glob(os.path.join(report_dir, "*.xml"))):
+        try:
+            root = ET.parse(path).getroot()
+        except Exception:
+            continue
+        cases = list(root.iter("testcase"))
+        bad = sum(
+            1 for c in cases if c.findall("failure") or c.findall("error")
+        )
+        skip = sum(1 for c in cases if c.findall("skipped"))
+        total += len(cases)
+        failed += bad
+        skipped += skip
+        name = os.path.basename(path).replace("TEST-", "").replace(".xml", "")
+        print(
+            "::notice::%s: %d tests, %d failed, %d skipped"
+            % (name.split(".")[-1], len(cases), bad, skip)
+        )
+    print(
+        "::notice::TEST TOTALS: %d tests, %d failed, %d skipped (unit test task result: %s)"
+        % (total, failed, skipped, "FAILED" if failed else "PASSED")
+    )
+
+
 def main() -> int:
     if len(sys.argv) < 2:
-        print("usage: junit-annotate.py <report-dir>", file=sys.stderr)
+        print("usage: junit-annotate.py <report-dir> [--summary]", file=sys.stderr)
         return 2
     report_dir = sys.argv[1]
+    if "--summary" in sys.argv:
+        summarise(report_dir)
+        return 0
     printed = 0
     for path in sorted(glob.glob(os.path.join(report_dir, "*.xml"))):
         try:
