@@ -46,7 +46,13 @@ object ConfigTester {
         config: VpnConfig,
         connectionState: ConnectionState,
         engineFactory: () -> VpnEngine,
-    ): ConfigTestReport = run(config, connectionState, engineFactory, null)
+    ): ConfigTestReport = run(
+        config = config,
+        connectionState = connectionState,
+        engineAvailable = null,
+        engineLabel = null,
+        engineFactory = engineFactory,
+    )
 
     /**
      * Overload used by the Tools screen. The availability probe and label come
