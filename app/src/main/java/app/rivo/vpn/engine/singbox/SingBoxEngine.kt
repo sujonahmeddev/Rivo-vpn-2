@@ -389,7 +389,19 @@ class SingBoxEngine(
         }
     }
 
-    private fun isAlive(p: Process): Boolean = runCatching { p.isAlive }.getOrDefault(true)
+    private fun isAlive(p: Process): Boolean = runCatching {
+        // Process.isAlive is API 26+; exitValue() throws while still running.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            p.isAlive
+        } else {
+            try {
+                p.exitValue()
+                false
+            } catch (_: IllegalThreadStateException) {
+                true
+            }
+        }
+    }.getOrDefault(true)
 
     private fun allocateLocalPort(): Int? = runCatching { ServerSocket(0).use { it.localPort } }.getOrNull()
 
