@@ -264,7 +264,7 @@ jobs:
           retention-days: 14
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: bash .github/scripts/gradle-annotate.sh :app:assembleDebug
 
       - name: Verify both native cores for all 4 ABIs are deflated & extractable in debug APK
         run: |
