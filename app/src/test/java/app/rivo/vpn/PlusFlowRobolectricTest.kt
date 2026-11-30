@@ -149,9 +149,12 @@ class PlusFlowRobolectricTest {
                     fun walk(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int) {
                         if (depth > 12) return
                         val cfg = n.config
-                        val text = cfg.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text)
-                            ?.joinToString(" ") { it.text }
-                        val tag = cfg.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+                        val text = cfg
+                            .getOrElseNullable(androidx.compose.ui.semantics.SemanticsProperties.Text) { null }
+                            ?.joinToString(" ") { an -> an.text }
+                        val tag = cfg.getOrElseNullable(
+                            androidx.compose.ui.semantics.SemanticsProperties.TestTag,
+                        ) { null }
                         append("  ".repeat(depth)).append(n.id)
                         if (!tag.isNullOrBlank()) append(" #").append(tag)
                         if (!text.isNullOrBlank()) append(" \"").append(text.take(60)).append("\"")
