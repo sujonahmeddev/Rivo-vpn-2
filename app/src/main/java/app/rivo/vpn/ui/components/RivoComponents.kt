@@ -205,6 +205,8 @@ fun EmptyState(
     onAction: (() -> Unit)? = null,
     secondaryLinkLabel: String? = null,
     onSecondaryLink: (() -> Unit)? = null,
+    tertiaryLinkLabel: String? = null,
+    onTertiaryLink: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -262,6 +264,15 @@ fun EmptyState(
             TextButton(onClick = onSecondaryLink) {
                 Text(
                     text = secondaryLinkLabel,
+                    color = RivoColors.PrimaryPurple,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        if (tertiaryLinkLabel != null && onTertiaryLink != null) {
+            TextButton(onClick = onTertiaryLink) {
+                Text(
+                    text = tertiaryLinkLabel,
                     color = RivoColors.PrimaryPurple,
                     fontWeight = FontWeight.Bold,
                 )

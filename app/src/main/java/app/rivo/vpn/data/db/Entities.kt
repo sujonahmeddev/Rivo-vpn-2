@@ -21,6 +21,9 @@ data class VpnConfigEntity(
     val collectionId: String?,
     val lastConnectedAt: Long?,
     val connectCount: Int,
+    val locked: Boolean = false,
+    val sourceMessage: String? = null,
+    val sourceLink: String? = null,
 )
 
 @Entity(tableName = "collections")

@@ -41,6 +41,8 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_CONNECT_WIFI = booleanPreferencesKey("auto_connect_wifi")
         val AUTO_CONNECT_MOBILE = booleanPreferencesKey("auto_connect_mobile")
         val AUTO_CONNECT_SSIDS = stringSetPreferencesKey("auto_connect_ssids")
+        val EXPORT_MESSAGE = stringPreferencesKey("export_message")
+        val EXPORT_LINK = stringPreferencesKey("export_link")
     }
 
     val settingsFlow: Flow<AppSettings> = context.rivoSettingsDataStore.data.map { prefs ->
@@ -66,6 +68,8 @@ class SettingsDataStore(private val context: Context) {
             autoConnectWifi = prefs[Keys.AUTO_CONNECT_WIFI] ?: false,
             autoConnectMobile = prefs[Keys.AUTO_CONNECT_MOBILE] ?: false,
             autoConnectSsids = prefs[Keys.AUTO_CONNECT_SSIDS] ?: emptySet(),
+            exportMessage = prefs[Keys.EXPORT_MESSAGE] ?: "",
+            exportLink = prefs[Keys.EXPORT_LINK] ?: "",
         )
     }
 
@@ -117,6 +121,14 @@ class SettingsDataStore(private val context: Context) {
     suspend fun setAutoConnectMobile(enabled: Boolean) = edit { it[Keys.AUTO_CONNECT_MOBILE] = enabled }
     suspend fun setAutoConnectSsids(ssids: Set<String>) = edit {
         it[Keys.AUTO_CONNECT_SSIDS] = ssids.map { s -> s.trim() }.filter { s -> s.isNotEmpty() }.toSet()
+    }
+
+    suspend fun setExportMessage(message: String) = edit {
+        it[Keys.EXPORT_MESSAGE] = message
+    }
+
+    suspend fun setExportLink(link: String) = edit {
+        it[Keys.EXPORT_LINK] = link
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

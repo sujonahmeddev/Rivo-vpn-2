@@ -668,7 +668,7 @@ object NetworkTools {
         checks += DiagnosticCheckItem(
             name = "Selected configuration",
             passed = true,
-            detail = "${selectedConfig.name} (${selectedConfig.endpointSummary})",
+            detail = "${selectedConfig.name} (${selectedConfig.safeSummary})",
         )
 
         // 5. Tunnel engine
@@ -691,7 +691,7 @@ object NetworkTools {
         val (hostOnly, portPart) = Formatters.parseHostAndOptionalPort(selectedConfig.host, selectedConfig.port)
         val pingRes = pingTcp(hostOnly, portPart ?: selectedConfig.port, count = 3, timeoutMs = 2000)
         checks += DiagnosticCheckItem(
-            name = "Endpoint latency ($hostOnly)",
+            name = if (selectedConfig.locked) "Endpoint latency" else "Endpoint latency ($hostOnly)",
             passed = pingRes.avgMs != null,
             detail = if (pingRes.avgMs != null) {
                 "Average TCP connect ${pingRes.avgMs} ms (${pingRes.received}/${pingRes.transmitted})"

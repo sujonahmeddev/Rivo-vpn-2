@@ -21,6 +21,9 @@ data class VpnConfig(
     val extras: Map<String, String> = emptyMap(),
     val lastConnectedAt: Long? = null,
     val connectCount: Int = 0,
+    val locked: Boolean = false,
+    val sourceMessage: String? = null,
+    val sourceLink: String? = null,
 ) {
     fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean {
         return expiresAt != null && nowMs > expiresAt
@@ -36,6 +39,9 @@ data class VpnConfig(
                 append(username)
             }
         }
+
+    val safeSummary: String
+        get() = if (locked) "Locked configuration" else endpointSummary
 
     val nameserver: String
         get() = extras[EXTRA_NAMESERVER].orEmpty()

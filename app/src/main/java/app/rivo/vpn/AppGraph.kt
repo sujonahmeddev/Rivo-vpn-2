@@ -74,8 +74,20 @@ class AppGraph(val appContext: Context) {
         )
     }
 
+    data class PendingQrShareData(
+        val title: String,
+        val bytes: ByteArray,
+    )
+
     private val _pendingImportUris = MutableStateFlow<List<Uri>>(emptyList())
     val pendingImportUris: StateFlow<List<Uri>> = _pendingImportUris.asStateFlow()
+
+    private val _pendingImportBytes = MutableStateFlow<List<ByteArray>>(emptyList())
+    val pendingImportBytes: StateFlow<List<ByteArray>> = _pendingImportBytes.asStateFlow()
+
+    @Volatile
+    var pendingQrShare: PendingQrShareData? = null
+        private set
 
     fun enqueueImportUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -86,6 +98,21 @@ class AppGraph(val appContext: Context) {
         _pendingImportUris.update { current ->
             if (current.isEmpty()) current else current.drop(1)
         }
+    }
+
+    fun enqueueImportBytes(bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        _pendingImportBytes.update { it + bytes }
+    }
+
+    fun consumeHeadImportBytes() {
+        _pendingImportBytes.update { current ->
+            if (current.isEmpty()) current else current.drop(1)
+        }
+    }
+
+    fun setPendingQrShare(title: String, bytes: ByteArray) {
+        pendingQrShare = PendingQrShareData(title = title, bytes = bytes)
     }
 
     fun createVpnEngine(): VpnEngine {

@@ -32,6 +32,8 @@ data class RivoMetadata(
 data class RivoPayload(
     val schema: String = RivoFileFormat.PAYLOAD_SCHEMA,
     val configs: List<VpnConfig>,
+    val message: String? = null,
+    val link: String? = null,
 )
 
 data class RivoExportOptions(
@@ -41,6 +43,9 @@ data class RivoExportOptions(
     val expiresAt: Long? = null,
     val collectionName: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    val locked: Boolean = false,
+    val message: String? = null,
+    val link: String? = null,
 )
 
 sealed class RivoReadResult {
@@ -50,6 +55,8 @@ sealed class RivoReadResult {
         val expiresAt: Long?,
         val viaRecipient: Boolean = false,
         val viaPassword: Boolean = false,
+        val message: String? = null,
+        val link: String? = null,
     ) : RivoReadResult()
 
     data object EmptyFile : RivoReadResult()
@@ -184,10 +191,21 @@ object RivoFileFormat {
         }
         val headerBytes = headerOut.toByteArray()
 
+        val cleanMessage = options.message?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanLink = options.link?.trim()?.takeIf { it.isNotEmpty() }
         val payloadBytes = json.encodeToString(
             RivoPayload(
                 schema = PAYLOAD_SCHEMA,
-                configs = configs.map { it.copy(protocol = VpnProtocol.DNSTT) },
+                configs = configs.map {
+                    it.copy(
+                        protocol = VpnProtocol.DNSTT,
+                        locked = it.locked || options.locked,
+                        sourceMessage = null,
+                        sourceLink = null,
+                    )
+                },
+                message = cleanMessage,
+                link = cleanLink,
             )
         ).toByteArray(Charsets.UTF_8)
         val payloadNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
@@ -369,12 +387,23 @@ object RivoFileFormat {
             }
         }
 
+        val fileMessage = payload.message?.trim()?.takeIf { it.isNotEmpty() }
+        val fileLink = payload.link?.trim()?.takeIf { it.isNotEmpty() }
+        val attachedConfigs = validConfigs.map {
+            it.copy(
+                sourceMessage = fileMessage,
+                sourceLink = fileLink,
+            )
+        }
+
         return RivoReadResult.Success(
             title = metadata.title,
-            configs = validConfigs,
+            configs = attachedConfigs,
             expiresAt = metadata.expiresAt,
             viaRecipient = viaRecipient,
             viaPassword = viaPassword,
+            message = fileMessage,
+            link = fileLink,
         )
     }
 

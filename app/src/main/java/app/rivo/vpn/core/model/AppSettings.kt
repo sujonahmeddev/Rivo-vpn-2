@@ -22,6 +22,8 @@ data class AppSettings(
     val autoConnectWifi: Boolean = false,
     val autoConnectMobile: Boolean = false,
     val autoConnectSsids: Set<String> = emptySet(),
+    val exportMessage: String = "",
+    val exportLink: String = "",
 ) {
     val isIncludeMode: Boolean
         get() = perAppMode.equals(MODE_INCLUDE, ignoreCase = true)

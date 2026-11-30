@@ -68,8 +68,11 @@ fun ImportDialogHost(graph: AppGraph) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pendingUris by graph.pendingImportUris.collectAsStateWithLifecycle()
+    val pendingBytes by graph.pendingImportBytes.collectAsStateWithLifecycle()
     val headUri: Uri? = pendingUris.firstOrNull()
+    val headBytes: ByteArray? = if (headUri == null) pendingBytes.firstOrNull() else null
 
+    var activeFromBytes by remember { mutableStateOf(false) }
     var dialogState by remember { mutableStateOf<ImportDialogState>(ImportDialogState.Idle) }
 
     suspend fun processFileBytes(bytes: ByteArray, password: String?) {
@@ -154,30 +157,46 @@ fun ImportDialogHost(graph: AppGraph) {
         }
     }
 
-    LaunchedEffect(headUri) {
-        if (headUri == null) {
-            dialogState = ImportDialogState.Idle
-            return@LaunchedEffect
-        }
-        dialogState = ImportDialogState.Reading
-        val readBytes = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openInputStream(headUri)?.use { it.readBytes() }
-            }.getOrNull()
-        }
-        if (readBytes == null) {
-            dialogState = ImportDialogState.Failure(
-                dialogTitle = "Import failed",
-                primaryMessage = "Could not read the selected file.",
-            )
-        } else {
-            processFileBytes(readBytes, password = null)
+    LaunchedEffect(headUri, headBytes) {
+        when {
+            headUri != null -> {
+                activeFromBytes = false
+                dialogState = ImportDialogState.Reading
+                val readBytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(headUri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                if (readBytes == null) {
+                    dialogState = ImportDialogState.Failure(
+                        dialogTitle = "Import failed",
+                        primaryMessage = "Could not read the selected file.",
+                    )
+                } else {
+                    processFileBytes(readBytes, password = null)
+                }
+            }
+            headBytes != null -> {
+                activeFromBytes = true
+                dialogState = ImportDialogState.Reading
+                processFileBytes(headBytes, password = null)
+            }
+            else -> {
+                activeFromBytes = false
+                dialogState = ImportDialogState.Idle
+            }
         }
     }
 
     fun finishCurrent() {
+        val wasBytes = activeFromBytes
+        activeFromBytes = false
         dialogState = ImportDialogState.Idle
-        graph.consumeHeadImportUri()
+        if (wasBytes) {
+            graph.consumeHeadImportBytes()
+        } else {
+            graph.consumeHeadImportUri()
+        }
     }
 
     when (val state = dialogState) {

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
@@ -134,6 +135,8 @@ fun ConfigsScreen(
     onOpenImportPicker: () -> Unit,
     onOpenExport: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onEditConfig: (String) -> Unit = {},
+    onOpenQrScanner: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -176,11 +179,16 @@ fun ConfigsScreen(
             .filter { cfg ->
                 if (favoritesOnly && !cfg.favorite) return@filter false
                 if (q.isEmpty()) return@filter true
-                cfg.name.lowercase().contains(q) ||
-                    cfg.host.lowercase().contains(q) ||
-                    cfg.username.lowercase().contains(q) ||
-                    cfg.protocol.displayName.lowercase().contains(q) ||
-                    cfg.comment.lowercase().contains(q)
+                if (cfg.locked) {
+                    cfg.name.lowercase().contains(q) ||
+                        cfg.protocol.displayName.lowercase().contains(q)
+                } else {
+                    cfg.name.lowercase().contains(q) ||
+                        cfg.host.lowercase().contains(q) ||
+                        cfg.username.lowercase().contains(q) ||
+                        cfg.protocol.displayName.lowercase().contains(q) ||
+                        cfg.comment.lowercase().contains(q)
+                }
             }
             .let { list ->
                 when (sortOrder) {
@@ -495,6 +503,8 @@ fun ConfigsScreen(
                         onAction = onOpenImportPicker,
                         secondaryLinkLabel = "Create custom configuration",
                         onSecondaryLink = onOpenAddVpn,
+                        tertiaryLinkLabel = "Scan QR code",
+                        onTertiaryLink = onOpenQrScanner,
                     )
                 } else if (filteredConfigs.isEmpty()) {
                     EmptyState(
@@ -532,6 +542,7 @@ fun ConfigsScreen(
                                     }
                                 },
                                 onDetails = { detailConfig = cfg },
+                                onEdit = { onEditConfig(cfg.id) },
                                 onRename = { renameTarget = cfg },
                                 onDuplicate = {
                                     scope.launch { graph.configRepository.duplicateConfig(cfg) }
@@ -690,14 +701,29 @@ fun ConfigsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = cfg.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = RivoColors.PrimaryText,
+                            )
+                            if (cfg.locked) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Locked",
+                                    tint = RivoColors.SecondaryText,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .testTag("sheet_lock_badge_${cfg.id}"),
+                                )
+                            }
+                        }
                         Text(
-                            text = cfg.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = RivoColors.PrimaryText,
-                        )
-                        Text(
-                            text = cfg.endpointSummary,
+                            text = cfg.safeSummary,
                             style = MaterialTheme.typography.bodySmall,
                             color = RivoColors.SecondaryText,
                         )
@@ -730,18 +756,47 @@ fun ConfigsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
-                SheetDetailRow("Username", cfg.username.ifBlank { "—" })
-                SheetDetailRow("Password", if (cfg.password.isNotEmpty()) "••••••••" else "—")
-                SheetDetailRow("Created", Formatters.formatDateTime(cfg.createdAt))
-                cfg.expiresAt?.let { exp ->
-                    SheetDetailRow("Expires", Formatters.formatDateTime(exp))
-                }
-                if (cfg.comment.isNotBlank()) {
-                    SheetDetailRow("Comment", cfg.comment)
-                }
-                cfg.extras.forEach { (key, value) ->
-                    val displayVal = if (Redactor.isSensitiveExtraKey(key)) "••••••••" else value
-                    SheetDetailRow(key, displayVal.ifBlank { "—" })
+                if (cfg.locked) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("locked_sheet_notice"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = RivoColors.SoftPurple,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Locked configuration",
+                                tint = RivoColors.PrimaryPurpleDark,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Locked configuration — details cannot be viewed or edited.",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RivoColors.PrimaryPurpleDark,
+                            )
+                        }
+                    }
+                } else {
+                    SheetDetailRow("Username", cfg.username.ifBlank { "—" })
+                    SheetDetailRow("Password", if (cfg.password.isNotEmpty()) "••••••••" else "—")
+                    SheetDetailRow("Created", Formatters.formatDateTime(cfg.createdAt))
+                    cfg.expiresAt?.let { exp ->
+                        SheetDetailRow("Expires", Formatters.formatDateTime(exp))
+                    }
+                    if (cfg.comment.isNotBlank()) {
+                        SheetDetailRow("Comment", cfg.comment)
+                    }
+                    cfg.extras.forEach { (key, value) ->
+                        val displayVal = if (Redactor.isSensitiveExtraKey(key)) "••••••••" else value
+                        SheetDetailRow(key, displayVal.ifBlank { "—" })
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -807,12 +862,17 @@ fun ConfigsScreen(
                                 testState = when (res) {
                                     is EngineConnectResult.Success -> TestConnState.Reachable(res.handshakeMs)
                                     is EngineConnectResult.Failure -> {
-                                        val msg = if (res.message.contains("timeout", ignoreCase = true) ||
-                                            res.message.contains("timed out", ignoreCase = true)
+                                        val safeMsg = if (cfg.locked) {
+                                            Redactor.redactForLocked(res.message, cfg)
+                                        } else {
+                                            res.message
+                                        }
+                                        val msg = if (safeMsg.contains("timeout", ignoreCase = true) ||
+                                            safeMsg.contains("timed out", ignoreCase = true)
                                         ) {
                                             "No response (timeout)"
                                         } else {
-                                            res.message
+                                            safeMsg
                                         }
                                         TestConnState.Failed(msg)
                                     }
@@ -833,6 +893,25 @@ fun ConfigsScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Test connection", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
                     }
+                    if (!cfg.locked) {
+                        OutlinedButton(
+                            onClick = {
+                                detailConfig = null
+                                onEditConfig(cfg.id)
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, RivoColors.Border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("sheet_edit_button"),
+                        ) {
+                            Text("Edit", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (!cfg.locked) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = {
                             scope.launch {
@@ -842,7 +921,9 @@ fun ConfigsScreen(
                         },
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, RivoColors.Border),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sheet_duplicate_button"),
                     ) {
                         Text("Duplicate", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
                     }
@@ -1133,6 +1214,7 @@ private fun ConfigItemCard(
     onTap: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDetails: () -> Unit,
+    onEdit: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
@@ -1194,6 +1276,16 @@ private fun ConfigItemCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (config.locked) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Locked",
+                            tint = RivoColors.SecondaryText,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .testTag("config_lock_badge_${config.id}"),
+                        )
+                    }
                     if (isActive) {
                         Box(
                             modifier = Modifier
@@ -1212,7 +1304,7 @@ private fun ConfigItemCard(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = config.endpointSummary,
+                    text = config.safeSummary,
                     fontSize = 12.sp,
                     color = RivoColors.SecondaryText,
                     maxLines = 1,
@@ -1253,7 +1345,9 @@ private fun ConfigItemCard(
                 Box {
                     IconButton(
                         onClick = { showMenu = true },
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .testTag("config_menu_${config.id}"),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.MoreVert,
@@ -1267,8 +1361,11 @@ private fun ConfigItemCard(
                         onDismissRequest = { showMenu = false },
                     ) {
                         DropdownMenuItem(text = { Text("Details") }, onClick = { showMenu = false; onDetails() })
-                        DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; onRename() })
-                        DropdownMenuItem(text = { Text("Duplicate") }, onClick = { showMenu = false; onDuplicate() })
+                        if (!config.locked) {
+                            DropdownMenuItem(text = { Text("Edit") }, onClick = { showMenu = false; onEdit() })
+                            DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; onRename() })
+                            DropdownMenuItem(text = { Text("Duplicate") }, onClick = { showMenu = false; onDuplicate() })
+                        }
                         DropdownMenuItem(text = { Text("Export") }, onClick = { showMenu = false; onExport() })
                         DropdownMenuItem(
                             text = { Text("Delete", color = RivoColors.Error) },

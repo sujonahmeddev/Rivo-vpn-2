@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -979,14 +980,27 @@ private fun ConfigTesterTool(graph: AppGraph) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = cfg.name,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = RivoColors.PrimaryText,
+                        )
+                        if (cfg.locked) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Locked",
+                                tint = RivoColors.SecondaryText,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
                     Text(
-                        text = cfg.name,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = RivoColors.PrimaryText,
-                    )
-                    Text(
-                        text = "${cfg.protocol.displayName} · ${cfg.endpointSummary}",
+                        text = "${cfg.protocol.displayName} · ${cfg.safeSummary}",
                         fontSize = 11.sp,
                         color = RivoColors.SecondaryText,
                     )

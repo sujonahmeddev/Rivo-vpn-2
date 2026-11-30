@@ -51,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -59,6 +60,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +83,7 @@ import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.AppSettings
 import app.rivo.vpn.ui.components.RivoSectionLabel
 import app.rivo.vpn.ui.theme.RivoColors
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -96,6 +99,20 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val loadedSettings by remember(graph) {
+        graph.settingsDataStore.settingsFlow.map<AppSettings, AppSettings?> { it }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    var exportFieldsInitialized by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf("") }
+    var exportLink by remember { mutableStateOf("") }
+    LaunchedEffect(loadedSettings) {
+        val snap = loadedSettings
+        if (snap != null && !exportFieldsInitialized) {
+            exportMessage = snap.exportMessage
+            exportLink = snap.exportLink
+            exportFieldsInitialized = true
+        }
+    }
 
     val installedVersionName = remember(context) {
         runCatching {
@@ -287,6 +304,56 @@ fun SettingsScreen(
                 onClick = onOpenDeviceAccess,
                 testTag = "settings_access_token",
             )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // EXPORT MESSAGE
+        RivoSectionLabel("Export message")
+        Spacer(modifier = Modifier.height(6.dp))
+        SettingsCard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = exportMessage,
+                    onValueChange = { value ->
+                        exportMessage = value
+                        scope.launch { graph.settingsDataStore.setExportMessage(value) }
+                    },
+                    label = { Text("Message") },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RivoColors.PrimaryPurple,
+                        unfocusedBorderColor = RivoColors.Border,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_export_message_input"),
+                )
+                OutlinedTextField(
+                    value = exportLink,
+                    onValueChange = { value ->
+                        exportLink = value
+                        scope.launch { graph.settingsDataStore.setExportLink(value) }
+                    },
+                    label = { Text("Channel link") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = RivoColors.PrimaryPurple,
+                        unfocusedBorderColor = RivoColors.Border,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_export_link_input"),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))

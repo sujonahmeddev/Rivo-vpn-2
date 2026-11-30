@@ -23,6 +23,7 @@ import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.HistoryResult
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
 import app.rivo.vpn.engine.VpnEngine
 import app.rivo.vpn.net.relay.TunPacketRelay
@@ -110,7 +111,9 @@ class RivoVpnService : VpnService() {
 
             currentConfig = config
             wasConnectedThisSession = false
-            graph.connectionStateHolder.setConnecting(config.id, config.name, config.host, config.protocol)
+            val safeHost = if (config.locked) "Locked configuration" else config.host
+            Redactor.setActiveLockedConfig(config)
+            graph.connectionStateHolder.setConnecting(config.id, config.name, safeHost, config.protocol)
             startForegroundWithNotification("Establishing tunnel…", settings)
             registerNetworkObserver()
 
@@ -134,6 +137,8 @@ class RivoVpnService : VpnService() {
         isReconnect: Boolean,
     ): Boolean {
         cleanupTunnelResources()
+        Redactor.setActiveLockedConfig(config)
+        val safeHost = if (config.locked) "Locked configuration" else config.host
 
         val engine = graph.createVpnEngine()
         activeEngine = engine
@@ -151,7 +156,7 @@ class RivoVpnService : VpnService() {
                     val err = "Could not establish Android TUN interface — verify VPN permission"
                     if (!isReconnect) {
                         graph.logRepository.error(TAG, err)
-                        graph.connectionStateHolder.setFailed(err, config.id, config.name, config.host)
+                        graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost)
                         recordFailureHistory(config, err)
                     }
                     return false
@@ -182,7 +187,7 @@ class RivoVpnService : VpnService() {
                 graph.connectionStateHolder.setConnected(
                     configId = config.id,
                     configName = config.name,
-                    host = config.host,
+                    host = safeHost,
                     protocol = config.protocol,
                     startedAt = startedAt,
                     initialPingMs = connectResult.handshakeMs,
@@ -198,9 +203,14 @@ class RivoVpnService : VpnService() {
             is EngineConnectResult.Failure -> {
                 cleanupTunnelResources()
                 if (!isReconnect) {
-                    graph.logRepository.error(TAG, "Connect failed: ${connectResult.message}")
-                    graph.connectionStateHolder.setFailed(connectResult.message, config.id, config.name, config.host)
-                    recordFailureHistory(config, connectResult.message)
+                    val safeMsg = if (config.locked) {
+                        Redactor.redactForLocked(connectResult.message, config)
+                    } else {
+                        connectResult.message
+                    }
+                    graph.logRepository.error(TAG, "Connect failed: $safeMsg")
+                    graph.connectionStateHolder.setFailed(safeMsg, config.id, config.name, safeHost)
+                    recordFailureHistory(config, safeMsg)
                 }
                 false
             }
@@ -288,10 +298,12 @@ class RivoVpnService : VpnService() {
         try {
             val settings = graph.settingsDataStore.getSnapshot()
             val config = currentConfig ?: return
+            val safeHost = if (config.locked) "Locked configuration" else config.host
+            val safeReason = if (config.locked) Redactor.redactForLocked(reason, config) else reason
             statsJob?.cancel()
 
             if (settings.autoReconnect) {
-                graph.connectionStateHolder.setReconnecting(config.id, config.name, config.host, config.protocol)
+                graph.connectionStateHolder.setReconnecting(config.id, config.name, safeHost, config.protocol)
                 if (settings.notifyConnection) {
                     updateNotification("Reconnecting…", settings)
                 }
@@ -307,11 +319,11 @@ class RivoVpnService : VpnService() {
             }
 
             if (settings.killSwitchEnabled) {
-                activateKillSwitch(config, settings, reason)
+                activateKillSwitch(config, settings, safeReason)
             } else {
                 cleanupTunnelResources()
-                val err = "Tunnel dropped: $reason"
-                graph.connectionStateHolder.setFailed(err, config.id, config.name, config.host)
+                val err = "Tunnel dropped: $safeReason"
+                graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost)
                 recordFailureHistory(config, err)
                 if (settings.notifyError) {
                     postErrorNotification(err)
@@ -326,6 +338,8 @@ class RivoVpnService : VpnService() {
 
     private fun activateKillSwitch(config: VpnConfig, settings: AppSettings, reason: String) {
         cleanupTunnelResources()
+        val safeHost = if (config.locked) "Locked configuration" else config.host
+        val safeReason = if (config.locked) Redactor.redactForLocked(reason, config) else reason
         val blockingTun = establishTun(settings, blockingOnly = true)
         tunInterface = blockingTun
         val routingLabel = when {
@@ -333,13 +347,13 @@ class RivoVpnService : VpnService() {
             settings.isIncludeMode -> "Selected apps (${settings.perAppPackages.size}) blocked"
             else -> "All except ${settings.perAppPackages.size} excluded app(s) blocked"
         }
-        val msg = "Kill switch active ($routingLabel) after unexpected drop: $reason"
+        val msg = "Kill switch active ($routingLabel) after unexpected drop: $safeReason"
         graph.logRepository.warn(TAG, msg)
         graph.connectionStateHolder.setBlocked(
             message = msg,
             configId = config.id,
             configName = config.name,
-            host = config.host,
+            host = safeHost,
         )
         startForegroundWithNotification("Kill switch — traffic blocked ($routingLabel)", settings)
         if (settings.notifyError) {
@@ -371,7 +385,7 @@ class RivoVpnService : VpnService() {
                     configId = cfg.id,
                     configName = cfg.name,
                     protocolLabel = VpnProtocol.DNSTT.displayName,
-                    host = cfg.host,
+                    host = if (cfg.locked) "[locked]" else cfg.host,
                     startedAt = startedAt,
                     durationSeconds = durationSec,
                     bytesUp = prevState.bytesUp,
@@ -388,18 +402,19 @@ class RivoVpnService : VpnService() {
 
     private suspend fun recordFailureHistory(config: VpnConfig, reason: String) {
         val now = System.currentTimeMillis()
+        val safeReason = if (config.locked) Redactor.redactForLocked(reason, config) else reason
         graph.historyRepository.recordSession(
             configId = config.id,
             configName = config.name,
             protocolLabel = config.protocol.displayName,
-            host = config.host,
+            host = if (config.locked) "[locked]" else config.host,
             startedAt = if (sessionStartedAtMs > 0L) sessionStartedAtMs else now,
             durationSeconds = 0L,
             bytesUp = 0L,
             bytesDown = 0L,
             result = HistoryResult.FAILED,
         )
-        graph.logRepository.error(TAG, "Session failed (${config.name}): $reason")
+        graph.logRepository.error(TAG, "Session failed (${config.name}): $safeReason")
     }
 
     private fun establishTun(settings: AppSettings, blockingOnly: Boolean): ParcelFileDescriptor? {
@@ -440,6 +455,7 @@ class RivoVpnService : VpnService() {
         activeEngine = null
         runCatching { tunInterface?.close() }
         tunInterface = null
+        Redactor.clearActiveLockedSecrets()
     }
 
     private fun registerNetworkObserver() {
@@ -453,10 +469,11 @@ class RivoVpnService : VpnService() {
                 val status = graph.connectionStateHolder.state.value.status
                 if (status == ConnectionStatus.BLOCKED && !userInitiatedStop.get()) {
                     val cfg = currentConfig ?: return
+                    val safeHost = if (cfg.locked) "Locked configuration" else cfg.host
                     serviceScope.launch {
                         val settings = graph.settingsDataStore.getSnapshot()
                         graph.logRepository.info(TAG, "Network restored while kill switch active — attempting recovery")
-                        graph.connectionStateHolder.setReconnecting(cfg.id, cfg.name, cfg.host, cfg.protocol)
+                        graph.connectionStateHolder.setReconnecting(cfg.id, cfg.name, safeHost, cfg.protocol)
                         if (!establishAndStartTunnel(cfg, settings, isReconnect = true)) {
                             activateKillSwitch(cfg, settings, "Recovery reconnect failed")
                         }

@@ -36,7 +36,7 @@ class BestConfigFinder {
         forceRefresh: Boolean = false,
         nowMs: Long = System.currentTimeMillis(),
     ): BestConfigReport = withContext(Dispatchers.IO) {
-        val fingerprint = configs.joinToString("|") { "${it.id}:${it.updatedAt}:${it.expiresAt}" }
+        val fingerprint = configs.joinToString("|") { "${it.id}:${it.updatedAt}:${it.expiresAt}:${it.locked}" }
         val existing = cachedReport
         if (!forceRefresh &&
             existing != null &&
@@ -80,7 +80,11 @@ class BestConfigFinder {
                     config = cfg,
                     passed = false,
                     medianLatencyMs = null,
-                    reason = "Unreachable ($hostPart:$probePort TCP connect failed)",
+                    reason = if (cfg.locked) {
+                        "Unreachable (TCP connect failed)"
+                    } else {
+                        "Unreachable ($hostPart:$probePort TCP connect failed)"
+                    },
                 )
             } else {
                 rtts.sort()

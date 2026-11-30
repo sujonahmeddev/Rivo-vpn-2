@@ -5,12 +5,14 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +44,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -64,6 +68,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rivo.vpn.AppGraph
@@ -90,6 +95,7 @@ fun ExportScreen(
     onBack: () -> Unit,
     onExportSuccessSnackbar: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenQrShare: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
 
@@ -111,6 +117,10 @@ fun ExportScreen(
     var recipients by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var expiryDays by remember { mutableIntStateOf(0) }
+    var lockFileEnabled by remember { mutableStateOf(false) }
+    var exportMessage by remember { mutableStateOf("") }
+    var exportLink by remember { mutableStateOf("") }
+    var prefillLoaded by remember { mutableStateOf(false) }
 
     var launchingSaf by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
@@ -122,6 +132,7 @@ fun ExportScreen(
         resolving = true
         passwordProtectEnabled = false
         expiryDays = 0
+        lockFileEnabled = false
 
         val all = graph.configRepository.getAllConfigsOnce()
         when {
@@ -155,7 +166,29 @@ fun ExportScreen(
                 resolvedLabel = "Selection"
             }
         }
+        if (!prefillLoaded) {
+            val snap = graph.settingsDataStore.getSnapshot()
+            exportMessage = snap.exportMessage
+            exportLink = snap.exportLink
+            prefillLoaded = true
+        }
         resolving = false
+    }
+
+    fun buildExportOptions(now: Long): RivoExportOptions {
+        val expiresAt = if (expiryDays > 0) now + expiryDays.toLong() * 86_400_000L else null
+        val titleToWrite = fileTitle.trim().ifBlank { "Rivo export" }
+        return RivoExportOptions(
+            title = titleToWrite,
+            password = if (passwordProtectEnabled) password else null,
+            recipients = recipients,
+            expiresAt = expiresAt,
+            collectionName = resolvedCollectionName,
+            createdAt = now,
+            locked = lockFileEnabled,
+            message = exportMessage.trim().takeIf { it.isNotEmpty() },
+            link = exportLink.trim().takeIf { it.isNotEmpty() },
+        )
     }
 
     val cancelledStatus = stringResource(R.string.export_cancelled_status)
@@ -175,39 +208,33 @@ fun ExportScreen(
         exportErrorMessage = null
         exportSuccessMessage = null
         exportCancelledMessage = null
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             try {
                 val now = System.currentTimeMillis()
-                val expiresAt = if (expiryDays > 0) now + expiryDays.toLong() * 86_400_000L else null
-                val titleToWrite = fileTitle.trim().ifBlank { "Rivo export" }
+                val options = buildExportOptions(now)
+                val titleToWrite = options.title
                 val expectedFileName = deriveExportFileName(titleToWrite)
                 val bytes = withContext(Dispatchers.IO) {
                     RivoFileFormat.write(
                         configs = resolvedConfigs,
-                        options = RivoExportOptions(
-                            title = titleToWrite,
-                            password = if (passwordProtectEnabled) password else null,
-                            recipients = recipients,
-                            expiresAt = expiresAt,
-                            collectionName = resolvedCollectionName,
-                            createdAt = now,
-                        ),
+                        options = options,
                     )
                 }
-                withContext(Dispatchers.IO) {
+                val fileName = withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(bytes)
                         out.flush()
                     } ?: error("Could not open destination file for writing")
+                    val resolvedName = queryFileName(context, uri) ?: expectedFileName
+                    val kb = String.format(Locale.US, "%.1f", bytes.size / 1024.0)
+                    graph.logRepository.info(
+                        "Export",
+                        "Exported ${resolvedConfigs.size} config(s) to $resolvedName ($kb KB)",
+                    )
+                    resolvedName to kb
                 }
-                val fileName = queryFileName(context, uri) ?: expectedFileName
-                val kb = String.format(Locale.US, "%.1f", bytes.size / 1024.0)
-                graph.logRepository.info(
-                    "Export",
-                    "Exported ${resolvedConfigs.size} config(s) to $fileName ($kb KB)",
-                )
-                exportSuccessMessage = "Saved $fileName ($kb KB)"
-                onExportSuccessSnackbar(fileName)
+                exportSuccessMessage = "Saved ${fileName.first} (${fileName.second} KB)"
+                onExportSuccessSnackbar(fileName.first)
             } catch (e: Exception) {
                 exportErrorMessage = "Export failed: ${e.message ?: "unknown error"}"
             } finally {
@@ -544,44 +571,189 @@ fun ExportScreen(
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            if (writing || launchingSaf) return@Button
-                            if (passwordProtectEnabled && password.length < 6) {
-                                passwordError = "Password must be at least 6 characters"
-                                return@Button
-                            }
-                            val suggested = deriveExportFileName(fileTitle)
-                            launchingSaf = true
-                            exportCancelledMessage = null
-                            exportErrorMessage = null
-                            runCatching {
-                                createDocumentLauncher.launch(suggested)
-                            }.onFailure { err ->
-                                launchingSaf = false
-                                exportErrorMessage = "Could not open file picker: ${err.message ?: "unavailable"}"
-                            }
-                        },
-                        enabled = !writing && !launchingSaf,
-                        colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("export_submit_button"),
-                    ) {
-                        if (writing) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(18.dp),
+                    // Optional message + link
+                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Message (optional)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = RivoColors.PrimaryText,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = exportMessage,
+                            onValueChange = { exportMessage = it },
+                            label = { Text("Message (optional)") },
+                            maxLines = 3,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = RivoColors.PrimaryPurple,
+                                unfocusedBorderColor = RivoColors.Border,
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("export_message_input"),
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = exportLink,
+                            onValueChange = { exportLink = it },
+                            label = { Text("Link (optional)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = RivoColors.PrimaryPurple,
+                                unfocusedBorderColor = RivoColors.Border,
+                                focusedContainerColor = Color.White,
+                                unfocusedContainerColor = Color.White,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("export_link_input"),
+                        )
+                    }
+
+                    // Lock file switch
+                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = RivoColors.PrimaryPurple,
+                                modifier = Modifier.size(20.dp),
                             )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Lock file",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = RivoColors.PrimaryText,
+                                )
+                                Text(
+                                    text = "Usable, but not viewable or editable.",
+                                    fontSize = 12.sp,
+                                    color = RivoColors.SecondaryText,
+                                )
+                            }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Encrypting…", color = Color.White, fontWeight = FontWeight.Bold)
-                        } else {
-                            Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color.White)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Export .rivo", color = Color.White, fontWeight = FontWeight.Bold)
+                            Switch(
+                                checked = lockFileEnabled,
+                                onCheckedChange = { lockFileEnabled = it },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = RivoColors.PrimaryPurple,
+                                ),
+                                modifier = Modifier.testTag("export_lock_switch"),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                if (writing || launchingSaf) return@Button
+                                if (passwordProtectEnabled && password.length < 6) {
+                                    passwordError = "Password must be at least 6 characters"
+                                    return@Button
+                                }
+                                val suggested = deriveExportFileName(fileTitle)
+                                launchingSaf = true
+                                exportCancelledMessage = null
+                                exportErrorMessage = null
+                                runCatching {
+                                    createDocumentLauncher.launch(suggested)
+                                }.onFailure { err ->
+                                    launchingSaf = false
+                                    exportErrorMessage = "Could not open file picker: ${err.message ?: "unavailable"}"
+                                }
+                            },
+                            enabled = !writing && !launchingSaf,
+                            colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                            shape = RoundedCornerShape(16.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .testTag("export_submit_button"),
+                        ) {
+                            if (writing) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Encrypting…", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                            } else {
+                                Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color.White)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    "Export .rivo",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (writing || launchingSaf) return@OutlinedButton
+                                if (passwordProtectEnabled && password.length < 6) {
+                                    passwordError = "Password must be at least 6 characters"
+                                    return@OutlinedButton
+                                }
+                                writing = true
+                                exportErrorMessage = null
+                                exportCancelledMessage = null
+                                exportSuccessMessage = null
+                                scope.launch(Dispatchers.Main) {
+                                    try {
+                                        val now = System.currentTimeMillis()
+                                        val options = buildExportOptions(now)
+                                        val bytes = withContext(Dispatchers.IO) {
+                                            RivoFileFormat.write(
+                                                configs = resolvedConfigs,
+                                                options = options,
+                                            )
+                                        }
+                                        graph.setPendingQrShare(options.title, bytes)
+                                        onOpenQrShare()
+                                    } catch (e: Exception) {
+                                        exportErrorMessage = "QR generation failed: ${e.message ?: "unknown error"}"
+                                    } finally {
+                                        writing = false
+                                    }
+                                }
+                            },
+                            enabled = !writing && !launchingSaf,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, RivoColors.PrimaryPurple),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .testTag("export_share_qr_button"),
+                        ) {
+                            Icon(Icons.Filled.QrCode2, contentDescription = null, tint = RivoColors.PrimaryPurple)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                "Share as QR",
+                                color = RivoColors.PrimaryPurple,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 

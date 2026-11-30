@@ -43,6 +43,8 @@ import app.rivo.vpn.ui.screens.ImportDialogHost
 import app.rivo.vpn.ui.screens.LogsScreen
 import app.rivo.vpn.ui.screens.PerAppRoutingScreen
 import app.rivo.vpn.ui.screens.PlusMenuScreen
+import app.rivo.vpn.ui.screens.QrScanScreen
+import app.rivo.vpn.ui.screens.QrShareScreen
 import app.rivo.vpn.ui.screens.SettingsScreen
 import app.rivo.vpn.ui.screens.SplitTunnelingScreen
 import app.rivo.vpn.ui.screens.ToolDetailScreen
@@ -61,6 +63,7 @@ fun RivoAppShell(graph: AppGraph) {
     val showBottomBar = currentRoute in Routes.TAB_ROUTES
 
     val pendingImports by graph.pendingImportUris.collectAsStateWithLifecycle()
+    val pendingByteImports by graph.pendingImportBytes.collectAsStateWithLifecycle()
     var launchingImportPicker by remember { mutableStateOf(false) }
 
     val importPickerLauncher = rememberLauncherForActivityResult(
@@ -78,7 +81,7 @@ fun RivoAppShell(graph: AppGraph) {
     }
 
     val openImportPicker: () -> Unit = {
-        if (!launchingImportPicker && pendingImports.isEmpty()) {
+        if (!launchingImportPicker && pendingImports.isEmpty() && pendingByteImports.isEmpty()) {
             launchingImportPicker = true
             runCatching {
                 importPickerLauncher.launch(arrayOf("*/*"))
@@ -143,6 +146,8 @@ fun RivoAppShell(graph: AppGraph) {
                     onOpenAddVpn = { navController.navigate(Routes.ADD_VPN) },
                     onOpenImportPicker = openImportPicker,
                     onOpenExport = { target -> navController.navigate(Routes.export(target)) },
+                    onEditConfig = { id -> navController.navigate(Routes.dnsttSshEdit(id)) },
+                    onOpenQrScanner = { navigateSingleTop(Routes.QR_SCAN) },
                     modifier = Modifier.padding(innerPadding),
                 )
             }
@@ -171,6 +176,7 @@ fun RivoAppShell(graph: AppGraph) {
                     onBack = { navController.popBackStack() },
                     onCustomClick = { navigateSingleTop(Routes.ADD_VPN) },
                     onImportClick = openImportPicker,
+                    onScanQrClick = { navigateSingleTop(Routes.QR_SCAN) },
                     onExportClick = { navigateSingleTop(Routes.EXPORT_SELECT) },
                 )
             }
@@ -191,6 +197,25 @@ fun RivoAppShell(graph: AppGraph) {
                         if (!poppedConfigs) {
                             navController.popBackStack(Routes.HOME, inclusive = false)
                         }
+                        scope.launch {
+                            snackbarHostState.showSnackbar("DNSTT + SSH configuration saved")
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.DNSTT_SSH_EDIT_PATTERN,
+                arguments = listOf(navArgument("configId") { type = NavType.StringType }),
+            ) { entry ->
+                val raw = entry.arguments?.getString("configId").orEmpty()
+                val configId = Uri.decode(raw)
+                DnsttSshEditorScreen(
+                    graph = graph,
+                    configId = configId,
+                    onBack = { navController.popBackStack() },
+                    onSaved = {
+                        navController.popBackStack()
                         scope.launch {
                             snackbarHostState.showSnackbar("DNSTT + SSH configuration saved")
                         }
@@ -226,6 +251,22 @@ fun RivoAppShell(graph: AppGraph) {
                             snackbarHostState.showSnackbar("Exported to $filename")
                         }
                     },
+                    onOpenQrShare = { navigateSingleTop(Routes.QR_SHARE) },
+                )
+            }
+
+            composable(Routes.QR_SHARE) {
+                QrShareScreen(
+                    graph = graph,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.QR_SCAN) {
+                QrScanScreen(
+                    graph = graph,
+                    onBack = { navController.popBackStack() },
+                    onImportedReady = { navController.popBackStack() },
                 )
             }
 

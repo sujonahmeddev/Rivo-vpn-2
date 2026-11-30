@@ -12,10 +12,13 @@ object Routes {
     const val PLUS_MENU = "plus-menu"
     const val ADD_VPN = "add-vpn"
     const val DNSTT_SSH = "dnstt-ssh"
+    const val DNSTT_SSH_EDIT_PATTERN = "dnstt-ssh/{configId}"
     const val EXPORT_SELECT = "export-select"
     const val EXPORT_PATTERN = "export/{target}"
     const val COLLECTION_PATTERN = "collection/{collectionId}"
     const val TOOL_PATTERN = "tool/{toolId}"
+    const val QR_SHARE = "qr-share"
+    const val QR_SCAN = "qr-scan"
     const val PER_APP = "per-app"
     const val SPLIT_TUNNELING = "split-tunneling"
     const val LOGS = "logs"
@@ -25,6 +28,7 @@ object Routes {
 
     val TAB_ROUTES = setOf(HOME, CONFIGS, TOOLS, SETTINGS)
 
+    fun dnsttSshEdit(configId: String): String = "dnstt-ssh/${Uri.encode(configId)}"
     fun export(target: String): String = "export/${Uri.encode(target)}"
     fun collection(collectionId: String): String = "collection/${Uri.encode(collectionId)}"
     fun tool(toolId: String): String = "tool/${Uri.encode(toolId)}"

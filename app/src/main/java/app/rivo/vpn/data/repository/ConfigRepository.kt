@@ -56,12 +56,15 @@ class ConfigRepository(
     }
 
     suspend fun renameConfig(id: String, newName: String) {
+        val existing = configDao.getById(id) ?: return
+        if (existing.locked) return
         val trimmed = newName.trim()
         if (trimmed.isEmpty()) return
         configDao.rename(id, trimmed, System.currentTimeMillis())
     }
 
     suspend fun duplicateConfig(config: VpnConfig): VpnConfig {
+        if (config.locked) return config
         val now = System.currentTimeMillis()
         val copy = config.copy(
             id = UUID.randomUUID().toString(),
@@ -167,6 +170,9 @@ class ConfigRepository(
             collectionId = config.collectionId,
             lastConnectedAt = config.lastConnectedAt,
             connectCount = config.connectCount,
+            locked = config.locked,
+            sourceMessage = config.sourceMessage,
+            sourceLink = config.sourceLink,
         )
     }
 
@@ -197,6 +203,9 @@ class ConfigRepository(
             extras = extras,
             lastConnectedAt = entity.lastConnectedAt,
             connectCount = entity.connectCount,
+            locked = entity.locked,
+            sourceMessage = entity.sourceMessage,
+            sourceLink = entity.sourceLink,
         )
     }
 

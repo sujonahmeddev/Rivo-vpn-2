@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -121,14 +122,27 @@ fun CollectionDetailScreen(
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = cfg.name,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = RivoColors.PrimaryText,
+                                    )
+                                    if (cfg.locked) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lock,
+                                            contentDescription = "Locked",
+                                            tint = RivoColors.SecondaryText,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = cfg.name,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = RivoColors.PrimaryText,
-                                )
-                                Text(
-                                    text = cfg.endpointSummary,
+                                    text = cfg.safeSummary,
                                     fontSize = 12.sp,
                                     color = RivoColors.SecondaryText,
                                 )

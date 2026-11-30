@@ -1,0 +1,245 @@
+package app.rivo.vpn
+
+import android.content.Intent
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import app.rivo.vpn.core.model.ConnectionStatus
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class Part1To5UiRobolectricTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private fun sampleUnlockedConfig(
+        id: String = "ui-cfg-1",
+        name: String = "Editable Node",
+    ) = VpnConfig(
+        id = id,
+        name = name,
+        protocol = VpnProtocol.DNSTT,
+        host = "1.1.1.1:853",
+        port = 853,
+        username = "alice",
+        password = "secret-password",
+        extras = mapOf(
+            VpnConfig.EXTRA_NAMESERVER to "ns.example.com",
+            VpnConfig.EXTRA_PUBLIC_KEY to "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            VpnConfig.EXTRA_SSH_PORT to "2222",
+            VpnConfig.EXTRA_DNS_TRANSPORT to "dot",
+            VpnConfig.EXTRA_KEEP_ALIVE to "45",
+            VpnConfig.EXTRA_TIMEOUT to "25",
+        ),
+    )
+
+    @Test
+    fun `Part 2 - DNSTT editor has 6 fields, hides advanced settings, and preserves stored extras on edit`() {
+        val app = ApplicationProvider.getApplicationContext<RivoApplication>()
+        val graph = app.appGraph
+        runBlocking {
+            graph.configRepository.saveConfig(sampleUnlockedConfig())
+        }
+
+        // Open Configs tab -> open unlocked config sheet -> Edit
+        composeRule.onNodeWithTag("tab_configs").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("config_card_ui-cfg-1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sheet_edit_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("field_remarks").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Exactly 6 primary fields and NO Advanced Settings section
+        assertTrue(composeRule.onAllNodesWithText("Advanced Settings (Optional)").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("SSH port").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("field_remarks").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("field_dns_address").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("field_nameserver").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("field_public_key").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("field_username").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("field_password").performScrollTo().assertIsDisplayed()
+
+        // Update Remarks & Save
+        composeRule.onNodeWithTag("field_remarks").performScrollTo()
+        composeRule.onNodeWithTag("field_remarks").performTextClearance()
+        composeRule.onNodeWithTag("field_remarks").performTextInput("Updated Node")
+        composeRule.onNodeWithTag("editor_save_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("editor_save_button").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForIdle()
+
+        val updated = runBlocking { graph.configRepository.getConfigById("ui-cfg-1") }!!
+        assertEquals("Updated Node", updated.name)
+        assertEquals("2222", updated.sshPort)
+        assertEquals("dot", updated.dnsTransport)
+        assertEquals("45", updated.keepAlive)
+        assertEquals("25", updated.timeout)
+    }
+
+    @Test
+    fun `Part 3 - Locked config hides fields, host, Edit, Rename, and Duplicate in ConfigsScreen and HomeScreen`() {
+        val app = ApplicationProvider.getApplicationContext<RivoApplication>()
+        val graph = app.appGraph
+        val locked = sampleUnlockedConfig(id = "ui-locked-1", name = "Locked Pack Node").copy(
+            host = "198.51.100.42:53",
+            port = 53,
+            username = "secret-lock-user",
+            locked = true,
+        )
+        runBlocking {
+            graph.configRepository.saveConfig(locked)
+            graph.settingsDataStore.setActiveConfigId(locked.id)
+        }
+
+        // Verify HomeScreen masks locked endpoint
+        composeRule.waitForIdle()
+        graph.connectionStateHolder.setConnected(
+            configId = locked.id,
+            configName = locked.name,
+            host = locked.host,
+            protocol = locked.protocol,
+            startedAt = System.currentTimeMillis(),
+            initialPingMs = 42L,
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Protected connection").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("198.51.100.42", substring = true).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Locked configuration").fetchSemanticsNodes().isNotEmpty())
+        graph.connectionStateHolder.setDisconnected()
+        composeRule.waitForIdle()
+
+        // Open ConfigsScreen -> verify lock badge & masked summary
+        composeRule.onNodeWithTag("tab_configs").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("config_lock_badge_ui-locked-1", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("198.51.100.42", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Card overflow menu hides Edit & Rename
+        composeRule.onNodeWithTag("config_menu_ui-locked-1").performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithText("Edit").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Rename").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Export").assertIsDisplayed()
+
+        // Dismiss menu & open detail sheet
+        composeRule.onNodeWithText("Export").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_bar_back").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("config_card_ui-locked-1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("locked_sheet_notice").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithTag("sheet_edit_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithTag("sheet_duplicate_button").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("secret-lock-user").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `Part 4 and Part 5 - Settings persists export message, Export prefills and opens QrShareScreen, Home shows message bar only when connected`() {
+        val app = ApplicationProvider.getApplicationContext<RivoApplication>()
+        val graph = app.appGraph
+        val cfg = sampleUnlockedConfig(id = "msg-cfg-1", name = "Channel Node").copy(
+            sourceMessage = "Subscribe for updates",
+            sourceLink = "t.me/rivovpn",
+        )
+        runBlocking {
+            graph.configRepository.saveConfig(cfg)
+            graph.settingsDataStore.setActiveConfigId(cfg.id)
+        }
+        composeRule.waitForIdle()
+
+        // Disconnected Home must NOT show export message bar
+        assertTrue(composeRule.onAllNodesWithTag("home_export_message_bar").fetchSemanticsNodes().isEmpty())
+
+        // Connected Home MUST show export message bar and clickable link
+        graph.connectionStateHolder.setConnected(
+            configId = cfg.id,
+            configName = cfg.name,
+            host = cfg.host,
+            protocol = cfg.protocol,
+            startedAt = System.currentTimeMillis(),
+            initialPingMs = 35L,
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_export_message_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("Subscribe for updates").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_export_message_link").performClick()
+        composeRule.waitForIdle()
+
+        val linkIntent = shadowOf(composeRule.activity).nextStartedActivity
+        assertNotNull(linkIntent)
+        assertEquals(Intent.ACTION_VIEW, linkIntent.action)
+        assertEquals("https://t.me/rivovpn", linkIntent.dataString)
+        graph.connectionStateHolder.setDisconnected()
+        composeRule.waitForIdle()
+
+        // PlusMenu displays Scan QR code
+        composeRule.onNodeWithTag("bottom_bar_add_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("plus_option_scan_qr").assertIsDisplayed()
+        composeRule.onNodeWithText("Scan QR code").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_bar_back").performClick()
+        composeRule.waitForIdle()
+
+        // Settings Export message persists to DataStore
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_export_message_input").performScrollTo().performTextInput("Default Channel Note")
+        composeRule.onNodeWithTag("settings_export_link_input").performScrollTo().performTextInput("https://rivo.example")
+        composeRule.waitForIdle()
+
+        val snap = runBlocking { graph.settingsDataStore.getSnapshot() }
+        assertEquals("Default Channel Note", snap.exportMessage)
+        assertEquals("https://rivo.example", snap.exportLink)
+
+        // ExportScreen prefills message & link without mutating Settings, shows Lock switch, and opens QrShareScreen
+        composeRule.onNodeWithTag("bottom_bar_add_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("plus_option_export").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("export_config_card_msg-cfg-1").performClick()
+        composeRule.onNodeWithTag("export_selection_continue_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Default Channel Note").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("https://rivo.example").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("export_message_input").performTextClearance()
+        composeRule.onNodeWithTag("export_message_input").performTextInput("Per-export override")
+        assertEquals("Default Channel Note", runBlocking { graph.settingsDataStore.getSnapshot().exportMessage })
+
+        composeRule.onNodeWithTag("export_lock_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("export_share_qr_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("qr_share_image").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("qr_share_counter").assertIsDisplayed()
+        composeRule.onNodeWithTag("qr_share_image").assertIsDisplayed()
+    }
+}

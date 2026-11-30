@@ -5,6 +5,7 @@ import app.rivo.vpn.core.model.ConnectionStatus
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
 import app.rivo.vpn.engine.EngineValidator
 import app.rivo.vpn.engine.VpnEngine
@@ -178,17 +179,18 @@ object ConfigTester {
                 if (addrs.isNullOrEmpty()) {
                     stages += ConfigTestStage(
                         5, "DNS resolution", StageStatus.FAIL,
-                        "Could not resolve '$hostOnly'",
+                        if (config.locked) "Could not resolve host" else "Could not resolve '$hostOnly'",
                         "Check the hostname, or use the server's IP address",
                     )
                     earlierFailed = true
                     null
                 } else {
+                    val firstIp = addrs.first().hostAddress
                     stages += ConfigTestStage(
                         5, "DNS resolution", StageStatus.PASS,
-                        "Resolved '$hostOnly' to ${addrs.first().hostAddress}",
+                        if (config.locked) "DNS resolution succeeded" else "Resolved '$hostOnly' to $firstIp",
                     )
-                    addrs.first().hostAddress ?: hostOnly
+                    firstIp ?: hostOnly
                 }
             }
 
@@ -207,8 +209,16 @@ object ConfigTester {
                 if (tcpRtt == null) {
                     stages += ConfigTestStage(
                         6, "Server reachability", StageStatus.FAIL,
-                        "TCP connect to $resolvedAddress:$targetPort timed out or was refused",
-                        "Confirm the server is online, port $targetPort is open, and no firewall blocks it",
+                        if (config.locked) {
+                            "TCP connect timed out or was refused"
+                        } else {
+                            "TCP connect to $resolvedAddress:$targetPort timed out or was refused"
+                        },
+                        if (config.locked) {
+                            "Confirm the server is online and no firewall blocks it"
+                        } else {
+                            "Confirm the server is online, port $targetPort is open, and no firewall blocks it"
+                        },
                     )
                     earlierFailed = true
                 } else {
@@ -272,10 +282,19 @@ object ConfigTester {
                         )
                     }
                     is EngineConnectResult.Failure -> {
+                        val safeFailure = if (config.locked) {
+                            Redactor.redactForLocked(
+                                connectResult.message,
+                                config,
+                                listOfNotNull(resolvedAddress),
+                            )
+                        } else {
+                            connectResult.message
+                        }
                         stages += ConfigTestStage(
                             8, "Handshake", StageStatus.FAIL,
-                            connectResult.message,
-                            "Check server address/port, credentials and that the server speaks DNSTT + SSH",
+                            safeFailure,
+                            "Check configuration or server availability",
                         )
                         stages += ConfigTestStage(
                             9, "Authentication", StageStatus.NOT_TESTED,

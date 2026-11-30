@@ -3,6 +3,7 @@ package app.rivo.vpn.engine.dnstt
 import android.content.Context
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.data.repository.LogRepository
 import app.rivo.vpn.engine.EngineConnectResult
 import app.rivo.vpn.engine.EngineValidator
@@ -38,9 +39,16 @@ class DnsSshEngine(
         protector: ((Socket) -> Boolean)?,
     ): EngineConnectResult = withContext(Dispatchers.IO) {
         val startMs = System.currentTimeMillis()
+        if (config.locked) {
+            Redactor.setActiveLockedConfig(config)
+        }
         val errors = EngineValidator.validate(config)
         if (errors.isNotEmpty()) {
-            return@withContext EngineConnectResult.Failure(errors.joinToString("; "))
+            val msg = errors.joinToString("; ").let {
+                if (config.locked) Redactor.redactForLocked(it, config) else it
+            }
+            if (config.locked) Redactor.clearActiveLockedSecrets()
+            return@withContext EngineConnectResult.Failure(msg)
         }
 
         val binaryResult = DnsttBinaryLocator.locate(context)
@@ -84,7 +92,12 @@ class DnsSshEngine(
         cmd += config.nameserver.trim()
         cmd += "127.0.0.1:$localPort"
 
-        logRepository.info(TAG, "Starting dnstt-client ($transport via ${if (transport == "doh") config.dohUrl.trim() else resolverArg}) on 127.0.0.1:$localPort")
+        val startTargetLog = if (config.locked) {
+            "Starting dnstt-client ($transport via [locked]) on 127.0.0.1:$localPort"
+        } else {
+            "Starting dnstt-client ($transport via ${if (transport == "doh") config.dohUrl.trim() else resolverArg}) on 127.0.0.1:$localPort"
+        }
+        logRepository.info(TAG, startTargetLog)
 
         val process = try {
             val pb = ProcessBuilder(cmd)
@@ -92,8 +105,10 @@ class DnsSshEngine(
             pb.redirectErrorStream(true)
             pb.start()
         } catch (e: Exception) {
-            val msg = "Could not start the dnstt client (${e.message ?: e::class.java.simpleName})"
+            val rawMsg = "Could not start the dnstt client (${e.message ?: e::class.java.simpleName})"
+            val msg = if (config.locked) Redactor.redactForLocked(rawMsg, config) else rawMsg
             logRepository.error(TAG, msg)
+            if (config.locked) Redactor.clearActiveLockedSecrets()
             return@withContext EngineConnectResult.Failure(msg)
         }
         dnsttProcess = process
@@ -106,11 +121,12 @@ class DnsSshEngine(
                     while (reader.readLine().also { line = it } != null) {
                         val trimmed = line?.trim().orEmpty()
                         if (trimmed.isNotEmpty()) {
+                            val safeLine = if (config.locked) Redactor.redactForLocked(trimmed, config) else trimmed
                             synchronized(recentOutput) {
                                 if (recentOutput.size >= 8) recentOutput.removeAt(0)
-                                recentOutput.add(trimmed)
+                                recentOutput.add(safeLine)
                             }
-                            logRepository.debug("dnstt", trimmed)
+                            logRepository.debug("dnstt", safeLine)
                         }
                     }
                 }
@@ -143,7 +159,7 @@ class DnsSshEngine(
             }
 
             if (!listenerReady) {
-                val exitDetail = if (!isProcessAlive(process)) {
+                val rawDetail = if (!isProcessAlive(process)) {
                     val code = runCatching { process.exitValue() }.getOrNull()
                     val tail = synchronized(recentOutput) { recentOutput.lastOrNull() }
                     buildString {
@@ -154,8 +170,10 @@ class DnsSshEngine(
                 } else {
                     "The dnstt tunnel did not open its local listener on time (see logs for the client's own error)"
                 }
+                val exitDetail = if (config.locked) Redactor.redactForLocked(rawDetail, config) else rawDetail
                 killProcess()
                 logRepository.error(TAG, exitDetail)
+                if (config.locked) Redactor.clearActiveLockedSecrets()
                 return@withContext EngineConnectResult.Failure(exitDetail)
             }
 
@@ -170,22 +188,26 @@ class DnsSshEngine(
                 protector = protector,
             )
             val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
-            logRepository.info(
-                TAG,
+            val connectedLog = if (config.locked) {
+                "dnstt + SSH tunnel established in $elapsedMs ms"
+            } else {
                 "dnstt + SSH tunnel established (${config.nameserver}) in $elapsedMs ms"
-            )
+            }
+            logRepository.info(TAG, connectedLog)
             EngineConnectResult.Success(elapsedMs)
         } catch (ce: CancellationException) {
             disconnect()
             throw ce
         } catch (e: SshConnectException) {
             disconnect()
-            val msg = e.message ?: "SSH connection failed"
+            val rawMsg = e.message ?: "SSH connection failed"
+            val msg = if (config.locked) Redactor.redactForLocked(rawMsg, config) else rawMsg
             logRepository.error(TAG, msg)
             EngineConnectResult.Failure(msg)
         } catch (e: Exception) {
             disconnect()
-            val msg = e.message ?: "Tunnel establishment failed"
+            val rawMsg = e.message ?: "Tunnel establishment failed"
+            val msg = if (config.locked) Redactor.redactForLocked(rawMsg, config) else rawMsg
             logRepository.error(TAG, msg)
             EngineConnectResult.Failure(msg)
         }
@@ -198,6 +220,7 @@ class DnsSshEngine(
     override fun disconnect() {
         sshEngine.disconnect()
         killProcess()
+        Redactor.clearActiveLockedSecrets()
     }
 
     override fun isConnected(): Boolean {

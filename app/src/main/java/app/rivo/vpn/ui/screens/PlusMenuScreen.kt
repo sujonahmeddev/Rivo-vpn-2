@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
@@ -65,6 +66,7 @@ import app.rivo.vpn.ui.theme.RivoColors
 enum class PlusActionId {
     CUSTOM,
     IMPORT,
+    SCAN_QR,
     EXPORT,
 }
 
@@ -85,6 +87,7 @@ fun PlusMenuScreen(
     onImportClick: () -> Unit,
     onExportClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onScanQrClick: () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
 
@@ -123,6 +126,15 @@ fun PlusMenuScreen(
             testTag = "plus_option_import",
         ),
         PlusMenuOption(
+            id = PlusActionId.SCAN_QR,
+            title = "Scan QR code",
+            description = "Import a configuration from QR code.",
+            badge = "Camera",
+            icon = Icons.Filled.QrCodeScanner,
+            isPrimaryAccent = false,
+            testTag = "plus_option_scan_qr",
+        ),
+        PlusMenuOption(
             id = PlusActionId.EXPORT,
             title = stringResource(R.string.plus_option_export_title),
             description = stringResource(R.string.plus_option_export_desc),
@@ -141,6 +153,7 @@ fun PlusMenuScreen(
         when (action) {
             PlusActionId.CUSTOM -> onCustomClick()
             PlusActionId.IMPORT -> onImportClick()
+            PlusActionId.SCAN_QR -> onScanQrClick()
             PlusActionId.EXPORT -> onExportClick()
         }
     }
@@ -197,10 +210,10 @@ fun PlusMenuScreen(
                     onBack = onBack,
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     options.forEach { option ->
@@ -212,7 +225,7 @@ fun PlusMenuScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -265,13 +278,13 @@ private fun PlusOptionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(horizontal = 16.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(
                         if (option.isPrimaryAccent) {
                             RivoColors.PrimaryGradient
@@ -287,11 +300,11 @@ private fun PlusOptionCard(
                     imageVector = option.icon,
                     contentDescription = null,
                     tint = if (option.isPrimaryAccent) Color.White else RivoColors.PrimaryPurpleDark,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -302,7 +315,7 @@ private fun PlusOptionCard(
                         text = option.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
+                        fontSize = 15.sp,
                         color = RivoColors.PrimaryText,
                     )
                     Box(
@@ -314,16 +327,16 @@ private fun PlusOptionCard(
                         Text(
                             text = option.badge,
                             color = RivoColors.PrimaryPurpleDark,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = option.description,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = RivoColors.SecondaryText,
                 )
             }

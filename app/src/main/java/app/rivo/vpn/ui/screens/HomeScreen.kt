@@ -5,7 +5,9 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.widget.Toast
@@ -35,12 +37,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
@@ -86,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -131,6 +136,10 @@ fun HomeScreen(
         } else {
             null
         } ?: configs.maxByOrNull { it.updatedAt }
+    }
+    val connectedOrSelected = remember(configs, connState.activeConfigId, selectedConfig) {
+        val byActive = connState.activeConfigId?.let { id -> configs.firstOrNull { it.id == id } }
+        byActive ?: selectedConfig
     }
 
     var nowSeconds by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
@@ -218,12 +227,14 @@ fun HomeScreen(
         "--:--"
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-    ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
         Spacer(modifier = Modifier.height(12.dp))
 
         // 5.1 Top bar
@@ -350,7 +361,11 @@ fun HomeScreen(
             )
             ConnectionStatus.CONNECTED -> Triple(
                 "Protected connection",
-                connState.activeHost ?: selectedConfig?.endpointSummary ?: "DNSTT + SSH",
+                if (connectedOrSelected?.locked == true) {
+                    "Locked configuration"
+                } else {
+                    connState.activeHost ?: selectedConfig?.safeSummary ?: "DNSTT + SSH"
+                },
                 RivoColors.Success,
             )
             ConnectionStatus.RECONNECTING -> Triple(
@@ -601,7 +616,11 @@ fun HomeScreen(
             HorizontalDivider(color = RivoColors.Hairline)
             DetailRow(
                 label = "Server",
-                value = connState.activeHost ?: selectedConfig?.endpointSummary ?: "—",
+                value = if (connectedOrSelected?.locked == true) {
+                    "Locked configuration"
+                } else {
+                    connState.activeHost ?: selectedConfig?.safeSummary ?: "—"
+                },
             )
             HorizontalDivider(color = RivoColors.Hairline)
             DetailRow(
@@ -750,6 +769,82 @@ fun HomeScreen(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+        }
+
+        val activeMessage = connectedOrSelected?.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
+        val activeLink = connectedOrSelected?.sourceLink?.trim()?.takeIf { it.isNotEmpty() }
+        if (isConnected && activeMessage != null) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .testTag("home_export_message_bar"),
+                shape = RoundedCornerShape(14.dp),
+                color = RivoColors.SoftPurple,
+                border = BorderStroke(1.dp, RivoColors.PrimaryPurple.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = activeMessage,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = RivoColors.PrimaryText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (activeLink != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val normalized = if (activeLink.startsWith("http://", ignoreCase = true) ||
+                                        activeLink.startsWith("https://", ignoreCase = true)
+                                    ) {
+                                        activeLink
+                                    } else {
+                                        "https://$activeLink"
+                                    }
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                .testTag("home_export_message_link"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = activeLink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = RivoColors.PrimaryPurpleDark,
+                                textDecoration = TextDecoration.Underline,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 140.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open link",
+                                tint = RivoColors.PrimaryPurpleDark,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

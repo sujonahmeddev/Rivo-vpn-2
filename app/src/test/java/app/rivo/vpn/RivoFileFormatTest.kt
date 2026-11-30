@@ -277,6 +277,70 @@ class RivoFileFormatTest {
         assertTrue(result is RivoReadResult.InvalidFile)
     }
 
+    @Test
+    fun `locked export marks imported configs locked and re-exporting keeps lock irreversibly`() {
+        val unlockedInput = sampleConfig(name = "Locked Pack Node")
+        val lockedBytes = RivoFileFormat.write(
+            configs = listOf(unlockedInput),
+            options = RivoExportOptions(
+                title = "Locked Export",
+                locked = true,
+            ),
+        )
+        val firstRead = RivoFileFormat.read(lockedBytes, deviceToken = tokenDeviceA) as RivoReadResult.Success
+        val importedLocked = firstRead.configs.first()
+        assertTrue(importedLocked.locked)
+
+        // Attempting to re-export with options.locked = false must keep the config locked
+        val reexportedBytes = RivoFileFormat.write(
+            configs = listOf(importedLocked),
+            options = RivoExportOptions(
+                title = "Re-export Attempt",
+                locked = false,
+            ),
+        )
+        val secondRead = RivoFileFormat.read(reexportedBytes, deviceToken = tokenDeviceA) as RivoReadResult.Success
+        assertTrue(secondRead.configs.first().locked)
+    }
+
+    @Test
+    fun `export message and link attach to every imported config while legacy files default safely`() {
+        val bytes = RivoFileFormat.write(
+            configs = listOf(
+                sampleConfig(name = "Node A"),
+                sampleConfig(name = "Node B").copy(id = "cfg-2"),
+            ),
+            options = RivoExportOptions(
+                title = "Channel Pack",
+                message = "Welcome to Rivo channel",
+                link = "t.me/rivovpn",
+            ),
+        )
+        val read = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA) as RivoReadResult.Success
+        assertEquals("Welcome to Rivo channel", read.message)
+        assertEquals("t.me/rivovpn", read.link)
+        assertEquals(2, read.configs.size)
+        read.configs.forEach { cfg ->
+            assertFalse(cfg.locked)
+            assertEquals("Welcome to Rivo channel", cfg.sourceMessage)
+            assertEquals("t.me/rivovpn", cfg.sourceLink)
+        }
+
+        // Legacy payload without locked/link fields decodes cleanly with defaults
+        val legacyBytes = buildLegacyPasswordRivoWithMessage(
+            title = "Legacy 2",
+            config = sampleConfig(name = "Old Node"),
+            password = "legacy-password",
+            message = "Legacy note",
+        )
+        val legacyRead = RivoFileFormat.read(legacyBytes, deviceToken = tokenDeviceA, password = "legacy-password") as RivoReadResult.Success
+        assertEquals("Legacy note", legacyRead.message)
+        assertEquals(null, legacyRead.link)
+        assertFalse(legacyRead.configs.first().locked)
+        assertEquals("Legacy note", legacyRead.configs.first().sourceMessage)
+        assertEquals(null, legacyRead.configs.first().sourceLink)
+    }
+
     private fun buildLegacyPasswordRivoWithMessage(
         title: String,
         config: VpnConfig,
