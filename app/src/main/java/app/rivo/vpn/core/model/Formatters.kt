@@ -1,5 +1,7 @@
 package app.rivo.vpn.core.model
 
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -93,6 +95,16 @@ object Formatters {
 
     fun isIpv4Literal(value: String): Boolean = ipv4Regex.matches(value.trim())
 
+    fun isIpv6Literal(value: String): Boolean {
+        val raw = value.trim().removePrefix("[").removeSuffix("]")
+        if (raw.isEmpty() || !raw.contains(':')) return false
+        if (raw.count { it == ':' } < 2) return false
+        if (!raw.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
+            return false
+        }
+        return runCatching { InetAddress.getByName(raw) is Inet6Address }.getOrDefault(false)
+    }
+
     fun isValidDomain(value: String): Boolean {
         val v = value.trim().trimEnd('.')
         if (v.isEmpty() || v.length > 253 || !v.contains('.')) return false
@@ -104,7 +116,7 @@ object Formatters {
     fun isValidHost(value: String): Boolean {
         val v = value.trim()
         if (v.isEmpty() || v.length > 253) return false
-        if (isIpv4Literal(v)) return true
+        if (isIpv4Literal(v) || isIpv6Literal(v)) return true
         val noDot = v.trimEnd('.')
         if (noDot.contains('.')) return isValidDomain(noDot)
         return domainLabelRegex.matches(noDot)
@@ -112,10 +124,33 @@ object Formatters {
 
     fun isValidHex64(value: String): Boolean = hex64Regex.matches(value.trim())
 
+    fun formatHostPort(host: String, port: Int): String {
+        val clean = host.trim().removePrefix("[").removeSuffix("]")
+        return if (isIpv6Literal(clean)) "[$clean]:$port" else "$clean:$port"
+    }
+
     fun parseHostAndOptionalPort(raw: String, defaultPort: Int = 53): Pair<String, Int?> {
         val trimmed = raw.trim()
+        if (trimmed.startsWith("[")) {
+            val closeIdx = trimmed.indexOf(']')
+            if (closeIdx > 1) {
+                val hostPart = trimmed.substring(1, closeIdx).trim()
+                val rest = trimmed.substring(closeIdx + 1).trim()
+                return when {
+                    rest.isEmpty() -> hostPart to defaultPort
+                    rest.startsWith(":") && rest.length > 1 -> {
+                        hostPart to rest.substring(1).trim().toIntOrNull()
+                    }
+                    else -> hostPart to null
+                }
+            }
+        }
+        val colonCount = trimmed.count { it == ':' }
+        if (colonCount > 1) {
+            return trimmed to defaultPort
+        }
         val colonIdx = trimmed.lastIndexOf(':')
-        return if (colonIdx > 0 && colonIdx < trimmed.length - 1 && !trimmed.contains('[')) {
+        return if (colonIdx > 0 && colonIdx < trimmed.length - 1) {
             val hostPart = trimmed.substring(0, colonIdx).trim()
             val portPart = trimmed.substring(colonIdx + 1).trim().toIntOrNull()
             hostPart to portPart

@@ -38,6 +38,7 @@ class TunPacketRelay(
     private val writeLock = Any()
     private val tcpFlows = ConcurrentHashMap<FlowKey, TcpFlow>()
 
+    private val effectiveDnsServer = dnsServer.trim().ifBlank { "1.1.1.1" }
     private val tunInput = FileInputStream(tunFd.fileDescriptor)
     private val tunOutput = FileOutputStream(tunFd.fileDescriptor)
 
@@ -141,7 +142,7 @@ class TunPacketRelay(
     ) {
         var stream: TunnelStream? = null
         try {
-            stream = engine.openStream(dnsServer, 53)
+            stream = engine.openStream(effectiveDnsServer, 53)
             val lenPrefix = byteArrayOf(
                 ((query.size ushr 8) and 0xFF).toByte(),
                 (query.size and 0xFF).toByte(),
@@ -190,6 +191,11 @@ class TunPacketRelay(
         }
 
         if (syn && !ackFlag) {
+            val existing = tcpFlows[key]
+            if (existing != null && existing.matchesInitialSyn(seq)) {
+                existing.onSynRetransmit()
+                return
+            }
             tcpFlows.remove(key)?.close()
             val dstHost = InetAddress.getByAddress(dstIp).hostAddress ?: return
             val flow = TcpFlow(
@@ -231,8 +237,29 @@ class TunPacketRelay(
         private val closed = AtomicBoolean(false)
         @Volatile
         private var stream: TunnelStream? = null
+        @Volatile
+        private var synAckSent = false
+        private val initialSynSeq: Long = initialClientSeq
         private var clientNextSeq: Long = (initialClientSeq + 1L) and 0xFFFFFFFFL
         private var serverSeq: Long = Random.nextLong(1000L, 0x0FFFFFFFL)
+        private val initialServerSeq: Long = serverSeq
+
+        fun matchesInitialSyn(seq: Long): Boolean = !closed.get() && seq == initialSynSeq
+
+        fun onSynRetransmit() {
+            if (closed.get() || !synAckSent) return
+            val synAck = buildTcpPacket(
+                srcIp = remoteIp,
+                srcPort = remotePort,
+                dstIp = clientIp,
+                dstPort = clientPort,
+                seq = initialServerSeq,
+                ack = clientNextSeq,
+                flags = TCP_SYN or TCP_ACK,
+                payload = ByteArray(0),
+            )
+            writeTunPacket(synAck)
+        }
 
         fun open() {
             scope.launch {
@@ -249,12 +276,13 @@ class TunPacketRelay(
                         srcPort = remotePort,
                         dstIp = clientIp,
                         dstPort = clientPort,
-                        seq = serverSeq,
+                        seq = initialServerSeq,
                         ack = clientNextSeq,
                         flags = TCP_SYN or TCP_ACK,
                         payload = ByteArray(0),
                     )
-                    serverSeq = (serverSeq + 1L) and 0xFFFFFFFFL
+                    serverSeq = (initialServerSeq + 1L) and 0xFFFFFFFFL
+                    synAckSent = true
                     writeTunPacket(synAck)
 
                     val maxChunk = (mtu - 60).coerceIn(512, 1400)
@@ -328,8 +356,10 @@ class TunPacketRelay(
         @Synchronized
         fun onClientFin(finSeqEnd: Long) {
             if (closed.get()) return
-            clientNextSeq = (finSeqEnd + 1L) and 0xFFFFFFFFL
-            // ACK the client's FIN without tearing down server->client response reading yet.
+            if (finSeqEnd == clientNextSeq) {
+                clientNextSeq = (finSeqEnd + 1L) and 0xFFFFFFFFL
+                runCatching { stream?.output?.close() }
+            }
             val ackPkt = buildTcpPacket(
                 srcIp = remoteIp,
                 srcPort = remotePort,
@@ -341,7 +371,6 @@ class TunPacketRelay(
                 payload = ByteArray(0),
             )
             writeTunPacket(ackPkt)
-            runCatching { stream?.output?.close() }
         }
 
         private fun sendFinAck() {

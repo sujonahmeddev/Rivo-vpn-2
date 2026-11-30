@@ -6,23 +6,37 @@ import com.jcraft.jsch.ChannelDirectTCPIP
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
-import com.jcraft.jsch.JSchException
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UserInfo
 import java.io.Closeable
+import java.io.DataInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
-import java.security.MessageDigest
+import java.util.Collections
 import java.util.Locale
 import java.util.Properties
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
-class SshTunnelEngine {
+class SshTunnelEngine(
+    private val hostKeyStore: SshHostKeyStore? = null,
+) {
     @Volatile
     private var session: Session? = null
+
+    @Volatile
+    private var socksForwarder: LocalSocksForwarder? = null
+
+    private val fallbackHostKeys = ConcurrentHashMap<String, ByteArray>()
 
     fun connect(
         localHost: String,
@@ -46,9 +60,41 @@ class SshTunnelEngine {
             )
         }
 
+        val serverId = SshHostKeyStore.serverIdentityKey(config)
         val pinned = config.hostKeyFingerprint.trim()
-        if (pinned.isNotEmpty()) {
-            jsch.hostKeyRepository = PinningHostKeyRepository(pinned)
+        var pendingFirstUseKey: ByteArray? = null
+
+        jsch.hostKeyRepository = object : HostKeyRepository {
+            override fun check(host: String, key: ByteArray): Int {
+                if (hostKeyStore != null) {
+                    return when (hostKeyStore.check(serverId, key, pinned)) {
+                        SshHostKeyStore.CheckOutcome.MATCHED -> HostKeyRepository.OK
+                        SshHostKeyStore.CheckOutcome.FIRST_USE -> {
+                            pendingFirstUseKey = key.copyOf()
+                            HostKeyRepository.OK
+                        }
+                        SshHostKeyStore.CheckOutcome.MISMATCH -> HostKeyRepository.CHANGED
+                    }
+                } else {
+                    if (pinned.isNotEmpty() && !SshHostKeyStore.matchesPinnedFingerprint(key, pinned)) {
+                        return HostKeyRepository.CHANGED
+                    }
+                    val existing = fallbackHostKeys[serverId]
+                    return if (existing != null) {
+                        if (existing.contentEquals(key)) HostKeyRepository.OK else HostKeyRepository.CHANGED
+                    } else {
+                        pendingFirstUseKey = key.copyOf()
+                        HostKeyRepository.OK
+                    }
+                }
+            }
+
+            override fun add(hostkey: HostKey?, ui: UserInfo?) {}
+            override fun remove(host: String?, type: String?) {}
+            override fun remove(host: String?, type: String?, key: ByteArray?) {}
+            override fun getKnownHostsRepositoryID(): String = "rivo-tofu"
+            override fun getHostKey(): Array<HostKey> = emptyArray()
+            override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
         }
 
         val sshSession = jsch.getSession(config.username.trim(), localHost, localPort)
@@ -57,7 +103,7 @@ class SshTunnelEngine {
         }
 
         val props = Properties().apply {
-            put("StrictHostKeyChecking", if (pinned.isNotEmpty()) "yes" else "no")
+            put("StrictHostKeyChecking", "yes")
             put(
                 "PreferredAuthentications",
                 if (privateKeyPem.isNotEmpty()) "publickey,password,keyboard-interactive"
@@ -88,38 +134,146 @@ class SshTunnelEngine {
 
         try {
             sshSession.connect(timeoutMs)
+            pendingFirstUseKey?.let { trustedKey ->
+                if (hostKeyStore != null) {
+                    hostKeyStore.recordOnSuccess(serverId, trustedKey)
+                } else {
+                    fallbackHostKeys[serverId] = trustedKey
+                }
+            }
+
+            val forwarder = LocalSocksForwarder(sshSession)
+            forwarder.startAndVerify()
+
             session = sshSession
+            socksForwarder = forwarder
         } catch (e: Exception) {
+            runCatching { socksForwarder?.stop() }
+            socksForwarder = null
             runCatching { sshSession.disconnect() }
+            if (e is SshConnectException) throw e
             throw SshConnectException(mapSshError(e, timeoutMs))
         }
     }
 
+    fun getSocksPort(): Int? = socksForwarder?.takeIf { it.isListening() }?.port
+
     fun openStream(host: String, port: Int): TunnelStream {
-        val active = session ?: throw IllegalStateException("SSH session is not connected")
-        if (!active.isConnected) {
-            throw IllegalStateException("SSH session is disconnected")
+        val activeSession = session ?: throw IllegalStateException("SSH session is not connected")
+        val forwarder = socksForwarder
+        if (!activeSession.isConnected || forwarder == null || !forwarder.isListening()) {
+            throw IllegalStateException("SSH SOCKS forwarder is disconnected")
         }
-        val channel = active.openChannel("direct-tcpip") as ChannelDirectTCPIP
-        channel.setHost(host)
-        channel.setPort(port)
-        val input = channel.inputStream
-        val output = channel.outputStream
-        channel.connect(10_000)
-        return TunnelStream(
-            input = input,
-            output = output,
-            closeable = Closeable { runCatching { channel.disconnect() } },
-        )
+        return openViaSocks5(forwarder.port, host, port)
     }
 
-    fun isConnected(): Boolean = session?.isConnected == true
+    fun isConnected(): Boolean {
+        return session?.isConnected == true && socksForwarder?.isListening() == true
+    }
 
     fun disconnect() {
+        val fwd = socksForwarder
+        socksForwarder = null
+        if (fwd != null) {
+            runCatching { fwd.stop() }
+        }
         val active = session
         session = null
         if (active != null) {
             runCatching { active.disconnect() }
+        }
+    }
+
+    private fun openViaSocks5(socksPort: Int, targetHost: String, targetPort: Int): TunnelStream {
+        val sock = Socket()
+        try {
+            sock.soTimeout = 15_000
+            sock.tcpNoDelay = true
+            sock.connect(InetSocketAddress("127.0.0.1", socksPort), 5_000)
+
+            val out = sock.getOutputStream()
+            val dis = DataInputStream(sock.getInputStream())
+
+            // Greeting: VER=5, NMETHODS=1, NO AUTH=0
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+
+            val ver = dis.readUnsignedByte()
+            val method = dis.readUnsignedByte()
+            if (ver != 0x05 || method != 0x00) {
+                throw IOException("SOCKS5 greeting rejected (ver=$ver, method=$method)")
+            }
+
+            // CONNECT request
+            val parsedIp = runCatching {
+                val clean = targetHost.trim().removePrefix("[").removeSuffix("]")
+                if (app.rivo.vpn.core.model.Formatters.isIpv4Literal(clean) ||
+                    app.rivo.vpn.core.model.Formatters.isIpv6Literal(clean)
+                ) {
+                    InetAddress.getByName(clean)
+                } else {
+                    null
+                }
+            }.getOrNull()
+
+            val req: ByteArray = if (parsedIp != null) {
+                val addrBytes = parsedIp.address
+                val atyp = if (addrBytes.size == 4) 0x01.toByte() else 0x04.toByte()
+                ByteArray(6 + addrBytes.size).apply {
+                    this[0] = 0x05
+                    this[1] = 0x01 // CONNECT
+                    this[2] = 0x00
+                    this[3] = atyp
+                    System.arraycopy(addrBytes, 0, this, 4, addrBytes.size)
+                    this[4 + addrBytes.size] = ((targetPort ushr 8) and 0xFF).toByte()
+                    this[5 + addrBytes.size] = (targetPort and 0xFF).toByte()
+                }
+            } else {
+                val hostBytes = targetHost.toByteArray(Charsets.UTF_8)
+                require(hostBytes.size in 1..255) { "Invalid target host length" }
+                ByteArray(7 + hostBytes.size).apply {
+                    this[0] = 0x05
+                    this[1] = 0x01 // CONNECT
+                    this[2] = 0x00
+                    this[3] = 0x03 // DOMAINNAME
+                    this[4] = hostBytes.size.toByte()
+                    System.arraycopy(hostBytes, 0, this, 5, hostBytes.size)
+                    this[5 + hostBytes.size] = ((targetPort ushr 8) and 0xFF).toByte()
+                    this[6 + hostBytes.size] = (targetPort and 0xFF).toByte()
+                }
+            }
+
+            out.write(req)
+            out.flush()
+
+            val repVer = dis.readUnsignedByte()
+            val repCode = dis.readUnsignedByte()
+            dis.readUnsignedByte() // RSV
+            val repAtyp = dis.readUnsignedByte()
+            when (repAtyp) {
+                0x01 -> dis.readFully(ByteArray(4))
+                0x04 -> dis.readFully(ByteArray(16))
+                0x03 -> {
+                    val len = dis.readUnsignedByte()
+                    dis.readFully(ByteArray(len))
+                }
+                else -> throw IOException("Unsupported SOCKS5 reply address type $repAtyp")
+            }
+            dis.readFully(ByteArray(2)) // BND.PORT
+
+            if (repVer != 0x05 || repCode != 0x00) {
+                throw IOException("SOCKS5 connect failed (reply=$repCode)")
+            }
+
+            sock.soTimeout = 0
+            return TunnelStream(
+                input = sock.getInputStream(),
+                output = out,
+                closeable = Closeable { runCatching { sock.close() } },
+            )
+        } catch (e: Exception) {
+            runCatching { sock.close() }
+            throw e
         }
     }
 
@@ -131,44 +285,211 @@ class SshTunnelEngine {
             combined.contains("auth fail") || combined.contains("auth cancel") ->
                 "SSH authentication failed — check username, password, or private key"
             combined.contains("hostkey") || combined.contains("reject hostkey") || combined.contains("unknownhostkey") ->
-                "SSH host key fingerprint mismatch — connection aborted"
+                "SSH host key mismatch — server key changed or does not match trusted key"
             e is SocketTimeoutException || combined.contains("timeout") || combined.contains("timed out") ->
                 "SSH handshake timed out after ${timeoutMs / 1000}s"
             combined.contains("connection refused") ->
                 "SSH server refused the connection through the dnstt tunnel"
+            combined.contains("end of io stream") || combined.contains("connection reset") || combined.contains("broken pipe") ->
+                "Tunnel connection closed during SSH handshake (DNS timeout or dnstt/pubkey mismatch)"
             else -> "SSH connection failed: ${msg.ifBlank { e::class.java.simpleName }}"
         }
     }
 
-    private class PinningHostKeyRepository(
-        private val expectedFingerprint: String,
-    ) : HostKeyRepository {
-        override fun check(host: String, key: ByteArray): Int {
-            val digest = MessageDigest.getInstance("SHA-256").digest(key)
-            val b64 = android.util.Base64.encodeToString(digest, android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-            val hex = digest.joinToString(":") { "%02x".format(Locale.US, it) }
-            val hexCompact = digest.joinToString("") { "%02x".format(Locale.US, it) }
+    private class LocalSocksForwarder(
+        private val session: Session,
+    ) {
+        private val serverSocket = ServerSocket(0, 64, InetAddress.getByName("127.0.0.1"))
+        val port: Int = serverSocket.localPort
+        private val running = AtomicBoolean(true)
+        private val activeSockets = Collections.synchronizedSet(HashSet<Socket>())
+        private val activeChannels = Collections.synchronizedSet(HashSet<ChannelDirectTCPIP>())
+        private val executor: ExecutorService = Executors.newCachedThreadPool { r ->
+            Thread(r, "rivo-socks5").apply { isDaemon = true }
+        }
+        private var acceptThread: Thread? = null
 
-            val normExpected = expectedFingerprint.trim()
-                .removePrefix("SHA256:")
-                .removePrefix("sha256:")
-                .trim()
-            val normHex = normExpected.replace(":", "").replace(" ", "").lowercase(Locale.US)
+        fun startAndVerify() {
+            acceptThread = Thread({
+                while (running.get() && !serverSocket.isClosed && session.isConnected) {
+                    val client = try {
+                        serverSocket.accept()
+                    } catch (_: Exception) {
+                        break
+                    }
+                    if (!running.get()) {
+                        runCatching { client.close() }
+                        break
+                    }
+                    activeSockets += client
+                    executor.execute { handleSocksClient(client) }
+                }
+            }, "rivo-socks5-accept").apply {
+                isDaemon = true
+                start()
+            }
 
-            val matched = normExpected == b64 ||
-                normExpected.equals("SHA256:$b64", ignoreCase = true) ||
-                normHex == hexCompact ||
-                normExpected.equals(hex, ignoreCase = true)
+            // Probe listener with a minimal SOCKS5 greeting to prove the forwarder is accepting.
+            val probeOk = runCatching {
+                Socket().use { probe ->
+                    probe.soTimeout = 2_000
+                    probe.connect(InetSocketAddress("127.0.0.1", port), 2_000)
+                    val out = probe.getOutputStream()
+                    out.write(byteArrayOf(0x05, 0x01, 0x00))
+                    out.flush()
+                    val inp = probe.getInputStream()
+                    inp.read() == 0x05 && inp.read() == 0x00
+                }
+            }.getOrDefault(false)
 
-            return if (matched) HostKeyRepository.OK else HostKeyRepository.CHANGED
+            if (!probeOk) {
+                stop()
+                throw SshConnectException("SSH dynamic SOCKS forwarder failed to start on 127.0.0.1:$port")
+            }
         }
 
-        override fun add(hostkey: HostKey?, ui: UserInfo?) {}
-        override fun remove(host: String?, type: String?) {}
-        override fun remove(host: String?, type: String?, key: ByteArray?) {}
-        override fun getKnownHostsRepositoryID(): String = "rivo-pin"
-        override fun getHostKey(): Array<HostKey> = emptyArray()
-        override fun getHostKey(host: String?, type: String?): Array<HostKey> = emptyArray()
+        fun isListening(): Boolean = running.get() && !serverSocket.isClosed && session.isConnected
+
+        fun stop() {
+            if (!running.compareAndSet(true, false)) return
+            runCatching { serverSocket.close() }
+            synchronized(activeChannels) {
+                activeChannels.toList().forEach { ch -> runCatching { ch.disconnect() } }
+                activeChannels.clear()
+            }
+            synchronized(activeSockets) {
+                activeSockets.toList().forEach { s -> runCatching { s.close() } }
+                activeSockets.clear()
+            }
+            runCatching { executor.shutdownNow() }
+        }
+
+        private fun handleSocksClient(client: Socket) {
+            var channel: ChannelDirectTCPIP? = null
+            try {
+                client.soTimeout = 15_000
+                client.tcpNoDelay = true
+                val dis = DataInputStream(client.getInputStream())
+                val clientOut = client.getOutputStream()
+
+                val ver = dis.readUnsignedByte()
+                if (ver != 0x05) return
+                val nMethods = dis.readUnsignedByte()
+                val methods = ByteArray(nMethods)
+                dis.readFully(methods)
+                if (!methods.any { it.toInt() == 0x00 }) {
+                    clientOut.write(byteArrayOf(0x05, 0xFF.toByte()))
+                    clientOut.flush()
+                    return
+                }
+                clientOut.write(byteArrayOf(0x05, 0x00))
+                clientOut.flush()
+
+                // Probe-only client closes cleanly right after greeting
+                val reqVer = try {
+                    dis.read()
+                } catch (_: IOException) {
+                    return
+                }
+                if (reqVer < 0 || reqVer != 0x05) return
+
+                val cmd = dis.readUnsignedByte()
+                dis.readUnsignedByte() // RSV
+                val atyp = dis.readUnsignedByte()
+                val targetHost = when (atyp) {
+                    0x01 -> {
+                        val b = ByteArray(4)
+                        dis.readFully(b)
+                        InetAddress.getByAddress(b).hostAddress ?: return
+                    }
+                    0x03 -> {
+                        val len = dis.readUnsignedByte()
+                        val b = ByteArray(len)
+                        dis.readFully(b)
+                        String(b, Charsets.UTF_8)
+                    }
+                    0x04 -> {
+                        val b = ByteArray(16)
+                        dis.readFully(b)
+                        InetAddress.getByAddress(b).hostAddress ?: return
+                    }
+                    else -> {
+                        sendSocksError(clientOut, 0x08) // Address type not supported
+                        return
+                    }
+                }
+                val targetPort = dis.readUnsignedShort()
+
+                if (cmd != 0x01) {
+                    sendSocksError(clientOut, 0x07) // Command not supported (TCP CONNECT only)
+                    return
+                }
+
+                if (!session.isConnected) {
+                    sendSocksError(clientOut, 0x01)
+                    return
+                }
+
+                val ch = session.openChannel("direct-tcpip") as ChannelDirectTCPIP
+                ch.setHost(targetHost)
+                ch.setPort(targetPort)
+                val chIn = ch.inputStream
+                val chOut = ch.outputStream
+                activeChannels += ch
+                channel = ch
+                try {
+                    ch.connect(12_000)
+                } catch (_: Exception) {
+                    sendSocksError(clientOut, 0x05) // Connection refused / unreachable
+                    return
+                }
+
+                // Reply success: VER=5, REP=0, RSV=0, ATYP=1, 0.0.0.0:0
+                clientOut.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+                clientOut.flush()
+                client.soTimeout = 0
+
+                val upstreamDone = executor.submit {
+                    pump(client.getInputStream(), chOut)
+                    runCatching { chOut.close() }
+                }
+                pump(chIn, clientOut)
+                runCatching { clientOut.flush() }
+                runCatching { upstreamDone.cancel(false) }
+            } catch (_: Exception) {
+                // Closed or EOF
+            } finally {
+                channel?.let { ch ->
+                    activeChannels.remove(ch)
+                    runCatching { ch.disconnect() }
+                }
+                activeSockets.remove(client)
+                runCatching { client.close() }
+            }
+        }
+
+        private fun sendSocksError(out: OutputStream, repCode: Int) {
+            runCatching {
+                out.write(byteArrayOf(0x05, repCode.toByte(), 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+                out.flush()
+            }
+        }
+
+        private fun pump(input: InputStream, output: OutputStream) {
+            val buf = ByteArray(8192)
+            try {
+                while (running.get() && session.isConnected) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (n > 0) {
+                        output.write(buf, 0, n)
+                        output.flush()
+                    }
+                }
+            } catch (_: Exception) {
+                // Stream closed
+            }
+        }
     }
 }
 

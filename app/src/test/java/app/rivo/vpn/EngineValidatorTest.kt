@@ -80,4 +80,16 @@ class EngineValidatorTest {
         )
         assertFalse(EngineValidator.validate(badPem).isEmpty())
     }
+
+    @Test
+    fun `IPv6 DNS resolver addresses with and without brackets or port validate cleanly`() {
+        val bareIpv6 = validConfig().copy(host = "2001:4860:4860::8888")
+        assertTrue("Expected bare IPv6 to validate, got ${EngineValidator.validate(bareIpv6)}", EngineValidator.validate(bareIpv6).isEmpty())
+
+        val bracketedIpv6 = validConfig().copy(host = "[2001:4860:4860::8888]:853")
+        assertTrue("Expected bracketed IPv6:port to validate, got ${EngineValidator.validate(bracketedIpv6)}", EngineValidator.validate(bracketedIpv6).isEmpty())
+
+        val badIpv6Port = validConfig().copy(host = "[2001:4860:4860::8888]:99999")
+        assertFalse(EngineValidator.validate(badIpv6Port).isEmpty())
+    }
 }

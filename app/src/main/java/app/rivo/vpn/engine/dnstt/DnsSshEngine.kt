@@ -25,7 +25,7 @@ class DnsSshEngine(
     private val context: Context,
     private val logRepository: LogRepository,
 ) : VpnEngine {
-    private val sshEngine = SshTunnelEngine()
+    private val sshEngine = SshTunnelEngine(SshHostKeyStore(context.filesDir))
 
     @Volatile
     private var dnsttProcess: Process? = null
@@ -70,7 +70,7 @@ class DnsSshEngine(
             config.host,
             defaultPort = defaultDnsPort,
         )
-        val resolverArg = "$hostOnly:${parsedPort ?: defaultDnsPort}"
+        val resolverArg = Formatters.formatHostPort(hostOnly, parsedPort ?: defaultDnsPort)
 
         val cmd = mutableListOf(binary.absolutePath)
         when (transport) {
@@ -199,18 +199,42 @@ class DnsSshEngine(
             disconnect()
             throw ce
         } catch (e: SshConnectException) {
+            val dnsttDiag = diagnoseDnsttFailure(process, recentOutput)
             disconnect()
-            val rawMsg = e.message ?: "SSH connection failed"
+            val rawMsg = dnsttDiag ?: (e.message ?: "SSH connection failed")
             val msg = if (config.locked) Redactor.redactForLocked(rawMsg, config) else rawMsg
             logRepository.error(TAG, msg)
             EngineConnectResult.Failure(msg)
         } catch (e: Exception) {
+            val dnsttDiag = diagnoseDnsttFailure(process, recentOutput)
             disconnect()
-            val rawMsg = e.message ?: "Tunnel establishment failed"
+            val rawMsg = dnsttDiag ?: (e.message ?: "Tunnel establishment failed")
             val msg = if (config.locked) Redactor.redactForLocked(rawMsg, config) else rawMsg
             logRepository.error(TAG, msg)
             EngineConnectResult.Failure(msg)
         }
+    }
+
+    private fun diagnoseDnsttFailure(process: Process, recentOutput: List<String>): String? {
+        val exited = !isProcessAlive(process)
+        val tailLines = synchronized(recentOutput) { recentOutput.toList() }
+        val combined = tailLines.joinToString(" ").lowercase()
+        if (combined.contains("pubkey") || combined.contains("public key") || combined.contains("noise") || combined.contains("handshake")) {
+            return "DNSTT handshake or public key verification failed: ${tailLines.lastOrNull().orEmpty()}".trim()
+        }
+        if (combined.contains("i/o timeout") || combined.contains("timed out") || combined.contains("no such host") || combined.contains("network is unreachable")) {
+            return "DNS resolver timed out or is unreachable: ${tailLines.lastOrNull().orEmpty()}".trim()
+        }
+        if (exited) {
+            val code = runCatching { process.exitValue() }.getOrNull()
+            val tail = tailLines.lastOrNull()
+            return buildString {
+                append("dnstt client exited during handshake")
+                if (code != null) append(" (code $code)")
+                if (!tail.isNullOrBlank()) append(": $tail")
+            }
+        }
+        return null
     }
 
     override fun openStream(host: String, port: Int): TunnelStream {

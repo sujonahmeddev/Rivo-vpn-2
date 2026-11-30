@@ -33,9 +33,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
@@ -57,6 +60,7 @@ class RivoVpnService : VpnService() {
     @Volatile
     private var activeUnderlyingNetwork: Network? = null
     private val reconnectInProgress = AtomicBoolean(false)
+    private val tunnelMutex = Mutex()
 
     override fun onCreate() {
         super.onCreate()
@@ -92,8 +96,9 @@ class RivoVpnService : VpnService() {
 
     private fun handleConnectRequest(requestedConfigId: String?) {
         userInitiatedStop.set(false)
-        connectJob?.cancel()
+        val previousJob = connectJob
         connectJob = serviceScope.launch {
+            previousJob?.cancelAndJoin()
             val settings = graph.settingsDataStore.getSnapshot()
             val config = if (!requestedConfigId.isNullOrBlank()) {
                 graph.configRepository.getConfigById(requestedConfigId)
@@ -136,83 +141,85 @@ class RivoVpnService : VpnService() {
         settings: AppSettings,
         isReconnect: Boolean,
     ): Boolean {
-        cleanupTunnelResources()
-        Redactor.setActiveLockedConfig(config)
-        val safeHost = if (config.locked) "Locked configuration" else config.host
+        return tunnelMutex.withLock {
+            cleanupTunnelResources()
+            Redactor.setActiveLockedConfig(config)
+            val safeHost = if (config.locked) "Locked configuration" else config.host
 
-        val engine = graph.createVpnEngine()
-        activeEngine = engine
-        val connectResult = engine.connect(
-            config = config,
-            timeoutOverrideMs = settings.connectTimeoutSeconds * 1000,
-            protector = { sock -> protect(sock) },
-        )
+            val engine = graph.createVpnEngine()
+            activeEngine = engine
+            val connectResult = engine.connect(
+                config = config,
+                timeoutOverrideMs = settings.connectTimeoutSeconds * 1000,
+                protector = { sock -> protect(sock) },
+            )
 
-        return when (connectResult) {
-            is EngineConnectResult.Success -> {
-                val tun = establishTun(settings, blockingOnly = false)
-                if (tun == null) {
-                    cleanupTunnelResources()
-                    val err = "Could not establish Android TUN interface — verify VPN permission"
-                    if (!isReconnect) {
-                        graph.logRepository.error(TAG, err)
-                        graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost)
-                        recordFailureHistory(config, err)
-                    }
-                    return false
-                }
-                tunInterface = tun
-
-                val startedAt = System.currentTimeMillis()
-                sessionStartedAtMs = startedAt
-                wasConnectedThisSession = true
-                val relay = TunPacketRelay(
-                    tunFd = tun,
-                    engine = engine,
-                    dnsServer = settings.dns,
-                    mtu = settings.mtu,
-                    logRepository = graph.logRepository,
-                    onUnexpectedDrop = { reason ->
-                        if (!userInitiatedStop.get()) {
-                            serviceScope.launch {
-                                handleUnexpectedTunnelDrop(reason)
-                            }
+            when (connectResult) {
+                is EngineConnectResult.Success -> {
+                    val tun = establishTun(settings, blockingOnly = false)
+                    if (tun == null) {
+                        cleanupTunnelResources()
+                        val err = "Could not establish Android TUN interface — verify VPN permission"
+                        if (!isReconnect) {
+                            graph.logRepository.error(TAG, err)
+                            graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost)
+                            recordFailureHistory(config, err)
                         }
-                    },
-                )
-                activeRelay = relay
-                relay.start()
-
-                graph.configRepository.recordConnection(config.id, startedAt)
-                graph.connectionStateHolder.setConnected(
-                    configId = config.id,
-                    configName = config.name,
-                    host = safeHost,
-                    protocol = config.protocol,
-                    startedAt = startedAt,
-                    initialPingMs = connectResult.handshakeMs,
-                )
-                if (settings.notifyConnection) {
-                    updateNotification("Connected · ${config.name}", settings)
-                }
-                startStatsTicker(config, relay, settings)
-                fetchPublicIpOnce()
-                true
-            }
-
-            is EngineConnectResult.Failure -> {
-                cleanupTunnelResources()
-                if (!isReconnect) {
-                    val safeMsg = if (config.locked) {
-                        Redactor.redactForLocked(connectResult.message, config)
-                    } else {
-                        connectResult.message
+                        return@withLock false
                     }
-                    graph.logRepository.error(TAG, "Connect failed: $safeMsg")
-                    graph.connectionStateHolder.setFailed(safeMsg, config.id, config.name, safeHost)
-                    recordFailureHistory(config, safeMsg)
+                    tunInterface = tun
+
+                    val startedAt = System.currentTimeMillis()
+                    sessionStartedAtMs = startedAt
+                    wasConnectedThisSession = true
+                    val relay = TunPacketRelay(
+                        tunFd = tun,
+                        engine = engine,
+                        dnsServer = settings.dns.ifBlank { "1.1.1.1" },
+                        mtu = settings.mtu,
+                        logRepository = graph.logRepository,
+                        onUnexpectedDrop = { reason ->
+                            if (!userInitiatedStop.get()) {
+                                serviceScope.launch {
+                                    handleUnexpectedTunnelDrop(reason)
+                                }
+                            }
+                        },
+                    )
+                    activeRelay = relay
+                    relay.start()
+
+                    graph.configRepository.recordConnection(config.id, startedAt)
+                    graph.connectionStateHolder.setConnected(
+                        configId = config.id,
+                        configName = config.name,
+                        host = safeHost,
+                        protocol = config.protocol,
+                        startedAt = startedAt,
+                        initialPingMs = connectResult.handshakeMs,
+                    )
+                    if (settings.notifyConnection) {
+                        updateNotification("Connected · ${config.name}", settings)
+                    }
+                    startStatsTicker(config, relay, settings)
+                    fetchPublicIpOnce()
+                    true
                 }
-                false
+
+                is EngineConnectResult.Failure -> {
+                    cleanupTunnelResources()
+                    if (!isReconnect) {
+                        val safeMsg = if (config.locked) {
+                            Redactor.redactForLocked(connectResult.message, config)
+                        } else {
+                            connectResult.message
+                        }
+                        graph.logRepository.error(TAG, "Connect failed: $safeMsg")
+                        graph.connectionStateHolder.setFailed(safeMsg, config.id, config.name, safeHost)
+                        recordFailureHistory(config, safeMsg)
+                    }
+                    false
+                }
             }
         }
     }
@@ -233,6 +240,14 @@ class RivoVpnService : VpnService() {
                 graph.connectionStateHolder.state.value.status == ConnectionStatus.CONNECTED
             ) {
                 delay(1000L)
+                if (activeEngine?.isConnected() != true) {
+                    if (!userInitiatedStop.get()) {
+                        serviceScope.launch {
+                            handleUnexpectedTunnelDrop("Tunnel process or SSH session disconnected")
+                        }
+                    }
+                    break
+                }
                 val nowMs = System.currentTimeMillis()
                 val deltaMs = (nowMs - prevTickMs).coerceAtLeast(1L)
                 val curDown = relay.bytesDown.get()
@@ -429,10 +444,16 @@ class RivoVpnService : VpnService() {
 
             if (settings.perAppEnabled && settings.perAppPackages.isNotEmpty()) {
                 if (settings.isIncludeMode) {
+                    var addedAllowed = false
                     for (pkg in settings.perAppPackages) {
                         if (pkg != packageName) {
-                            runCatching { builder.addAllowedApplication(pkg) }
+                            if (runCatching { builder.addAllowedApplication(pkg) }.isSuccess) {
+                                addedAllowed = true
+                            }
                         }
+                    }
+                    if (!addedAllowed) {
+                        runCatching { builder.addDisallowedApplication(packageName) }
                     }
                 } else {
                     runCatching { builder.addDisallowedApplication(packageName) }
@@ -448,6 +469,7 @@ class RivoVpnService : VpnService() {
         }.getOrNull()
     }
 
+    @Synchronized
     private fun cleanupTunnelResources() {
         runCatching { activeRelay?.stop() }
         activeRelay = null
@@ -480,10 +502,7 @@ class RivoVpnService : VpnService() {
                     }
                 } else if (status == ConnectionStatus.CONNECTED && prev != null && prev != network && !userInitiatedStop.get()) {
                     serviceScope.launch {
-                        val settings = graph.settingsDataStore.getSnapshot()
-                        if (settings.autoReconnect) {
-                            handleUnexpectedTunnelDrop("Default network changed")
-                        }
+                        handleUnexpectedTunnelDrop("Default network changed")
                     }
                 }
             }

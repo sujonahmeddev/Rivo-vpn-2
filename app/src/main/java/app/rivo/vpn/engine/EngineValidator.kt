@@ -18,8 +18,8 @@ object EngineValidator {
             errors += "DNS address must not be empty (e.g. 8.8.8.8)"
         } else {
             val (hostPart, portPart) = Formatters.parseHostAndOptionalPort(rawHost, 53)
-            if (!Formatters.isIpv4Literal(hostPart) && !Formatters.isValidHost(hostPart)) {
-                errors += "DNS address must be an IPv4 literal or a hostname"
+            if (!Formatters.isIpv4Literal(hostPart) && !Formatters.isIpv6Literal(hostPart) && !Formatters.isValidHost(hostPart)) {
+                errors += "DNS address must be an IPv4/IPv6 address or a hostname"
             }
             if (portPart == null || portPart !in 1..65535) {
                 errors += "DNS address port must be 1-65535"

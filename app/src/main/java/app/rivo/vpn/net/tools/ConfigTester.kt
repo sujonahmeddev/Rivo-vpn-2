@@ -96,8 +96,8 @@ object ConfigTester {
             stages += notTestedBecauseEarlierFailed(3, "Format")
         } else {
             val formatErrors = mutableListOf<String>()
-            if (!Formatters.isIpv4Literal(hostOnly) && !Formatters.isValidHost(hostOnly)) {
-                formatErrors += "DNS address is not a valid IPv4 literal or hostname"
+            if (!Formatters.isIpv4Literal(hostOnly) && !Formatters.isIpv6Literal(hostOnly) && !Formatters.isValidHost(hostOnly)) {
+                formatErrors += "DNS address is not a valid IPv4/IPv6 literal or hostname"
             }
             if (parsedPort == null || parsedPort !in 1..65535) {
                 formatErrors += "DNS port must be 1-65535"
@@ -168,7 +168,7 @@ object ConfigTester {
             stages += ConfigTestStage(9, "Authentication", StageStatus.BLOCKED, blockedDetail, blockedFix)
         } else {
             // Stage 5: DNS resolution
-            val resolvedAddress = if (Formatters.isIpv4Literal(hostOnly)) {
+            val resolvedAddress = if (Formatters.isIpv4Literal(hostOnly) || Formatters.isIpv6Literal(hostOnly)) {
                 stages += ConfigTestStage(
                     5, "DNS resolution", StageStatus.PASS,
                     "Host is an IP literal — no resolution needed",
