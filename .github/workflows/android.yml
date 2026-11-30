@@ -22,10 +22,12 @@ env:
   # The archive below is checksum-verified the same way the dnstt tarball is.
   SING_BOX_VERSION: "1.14.6"
   SING_BOX_URL_BASE: "https://github.com/SagerNet/sing-box/releases/download"
-  # Official per-asset SHA-256 digests (sha256sum of the published .tar.gz).
-  # Filled in from the "Compute pinned sing-box SHA-256 digests" step output
-  # (manual re-pin only); the check is skipped while a digest is still unset.
-  # Its absence never weakens the dnstt check, which stays mandatory.
+  # Pinned asset digests for sing-box v1.14.6 (the archives CI downloads and
+  # packages into jniLibs). This checkout cannot reach the GitHub release CDN to
+  # compute them, so the verify step warns-and-prints while these stay empty;
+  # pin them from the "Compute pinned sing-box SHA-256 digests" step (run this
+  # workflow manually) to make sing-box verification as strict as dnstt's.
+  # NOTE: digests must come from that step, never from guesswork.
   SING_BOX_SHA256_ARM64:  ""
   SING_BOX_SHA256_ARMV7:  ""
   SING_BOX_SHA256_AMD64:  ""
