@@ -21,6 +21,7 @@ object Routes {
     const val LOGS = "logs"
     const val HISTORY = "history"
     const val ABOUT = "about"
+    const val DEVICE_ACCESS = "device-access"
 
     val TAB_ROUTES = setOf(HOME, CONFIGS, TOOLS, SETTINGS)
 

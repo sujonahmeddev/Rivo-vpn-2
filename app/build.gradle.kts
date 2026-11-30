@@ -11,7 +11,7 @@ plugins {
 
 android {
   namespace = "app.rivo.vpn"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 34
 
   defaultConfig {
     applicationId = "app.rivo.vpn"

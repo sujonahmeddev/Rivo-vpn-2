@@ -1,0 +1,257 @@
+name: Android Build, DNSTT Native & Release
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  pull_request:
+
+permissions:
+  contents: write
+
+env:
+  DNSTT_COMMIT: b2e9bbc2d95a91a265dc43191c673085243040ce
+  DNSTT_SHA256: bfaf91995ba3b387660394c27340917dbfd5b2ca22e8fbd10250519b7a64e374
+  DNSTT_URL: https://www.bamsoftware.com/git/dnstt.git/snapshot/dnstt-b2e9bbc2d95a91a265dc43191c673085243040ce.tar.gz
+  ANDROID_NDK_VERSION: 26.3.11579264
+
+jobs:
+  build-and-test:
+    name: Build DNSTT Binaries, Test, Lint & Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Platform 34 & Build Tools 34.0.0
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Set up Go (stable)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+
+      - name: Download & verify pinned dnstt source tarball
+        run: |
+          mkdir -p "${{ runner.temp }}/dnstt-src"
+          curl -fsSL "$DNSTT_URL" -o "${{ runner.temp }}/dnstt.tar.gz"
+          echo "${DNSTT_SHA256}  ${{ runner.temp }}/dnstt.tar.gz" | sha256sum -c -
+          tar -xzf "${{ runner.temp }}/dnstt.tar.gz" --strip-components=1 -C "${{ runner.temp }}/dnstt-src"
+          test -d "${{ runner.temp }}/dnstt-src/dnstt-client"
+
+      - name: Build dnstt-client for arm64-v8a
+        run: |
+          OUT="${GITHUB_WORKSPACE}/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so"
+          mkdir -p "$(dirname "$OUT")"
+          cd "${{ runner.temp }}/dnstt-src"
+          set +e
+          BUILD_OUT="$(CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client 2>&1)"
+          RC=$?
+          set -e
+          echo "$BUILD_OUT"
+          if [ "$RC" -ne 0 ]; then
+            if echo "$BUILD_OUT" | grep -q "requires external (cgo) linking"; then
+              sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+              CC="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+              CGO_ENABLED=1 CC="$CC" GOOS=android GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client
+            else
+              exit "$RC"
+            fi
+          fi
+          test -s "$OUT"
+
+      - name: Build dnstt-client for armeabi-v7a
+        run: |
+          OUT="${GITHUB_WORKSPACE}/app/src/main/jniLibs/armeabi-v7a/libdnsttclient.so"
+          mkdir -p "$(dirname "$OUT")"
+          cd "${{ runner.temp }}/dnstt-src"
+          set +e
+          BUILD_OUT="$(CGO_ENABLED=0 GOOS=android GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client 2>&1)"
+          RC=$?
+          set -e
+          echo "$BUILD_OUT"
+          if [ "$RC" -ne 0 ]; then
+            if echo "$BUILD_OUT" | grep -q "requires external (cgo) linking"; then
+              sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+              CC="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang"
+              CGO_ENABLED=1 CC="$CC" GOOS=android GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client
+            else
+              exit "$RC"
+            fi
+          fi
+          test -s "$OUT"
+
+      - name: Build dnstt-client for x86_64
+        run: |
+          OUT="${GITHUB_WORKSPACE}/app/src/main/jniLibs/x86_64/libdnsttclient.so"
+          mkdir -p "$(dirname "$OUT")"
+          cd "${{ runner.temp }}/dnstt-src"
+          set +e
+          BUILD_OUT="$(CGO_ENABLED=0 GOOS=android GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client 2>&1)"
+          RC=$?
+          set -e
+          echo "$BUILD_OUT"
+          if [ "$RC" -ne 0 ]; then
+            if echo "$BUILD_OUT" | grep -q "requires external (cgo) linking"; then
+              sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+              CC="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"
+              CGO_ENABLED=1 CC="$CC" GOOS=android GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client
+            else
+              exit "$RC"
+            fi
+          fi
+          test -s "$OUT"
+
+      - name: Build dnstt-client for x86
+        run: |
+          OUT="${GITHUB_WORKSPACE}/app/src/main/jniLibs/x86/libdnsttclient.so"
+          mkdir -p "$(dirname "$OUT")"
+          cd "${{ runner.temp }}/dnstt-src"
+          set +e
+          BUILD_OUT="$(CGO_ENABLED=0 GOOS=android GOARCH=386 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client 2>&1)"
+          RC=$?
+          set -e
+          echo "$BUILD_OUT"
+          if [ "$RC" -ne 0 ]; then
+            if echo "$BUILD_OUT" | grep -q "requires external (cgo) linking"; then
+              sdkmanager "ndk;${ANDROID_NDK_VERSION}"
+              CC="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/i686-linux-android24-clang"
+              CGO_ENABLED=1 CC="$CC" GOOS=android GOARCH=386 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client
+            else
+              exit "$RC"
+            fi
+          fi
+          test -s "$OUT"
+
+      - name: Run unit tests and Android Lint
+        run: gradle :app:testDebugUnitTest :app:lintDebug --stacktrace
+
+      - name: Assemble debug APK
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Verify all 4 ABI dnstt binaries are deflated & extractable in debug APK
+        run: |
+          python3 - <<'PY'
+          import sys, zipfile
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          abis = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
+          with zipfile.ZipFile(apk, "r") as zf:
+              for abi in abis:
+                  entry = f"lib/{abi}/libdnsttclient.so"
+                  try:
+                      info = zf.getinfo(entry)
+                  except KeyError:
+                      sys.exit(f"Missing {entry} in {apk}")
+                  if info.compress_type != zipfile.ZIP_DEFLATED:
+                      sys.exit(f"{entry} is not ZIP_DEFLATED (compress_type={info.compress_type}); check useLegacyPackaging=true")
+                  if info.file_size <= 0:
+                      sys.exit(f"{entry} is empty")
+                  print(f"Verified {entry}: {info.file_size} bytes, deflated")
+          PY
+
+      - name: Upload test, lint & debug APK artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rivo-ci-outputs
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+
+      - name: Verify release signing secrets for tag build
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          HAS_KS: ${{ secrets.RIVO_KEYSTORE_BASE64 != '' }}
+          HAS_SP: ${{ secrets.RIVO_KEYSTORE_PASSWORD != '' }}
+          HAS_KP: ${{ secrets.RIVO_KEY_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KS" != "true" ] || [ "$HAS_SP" != "true" ] || [ "$HAS_KP" != "true" ]; then
+            echo "::error::Missing required signing secrets (RIVO_KEYSTORE_BASE64, RIVO_KEYSTORE_PASSWORD, RIVO_KEY_PASSWORD)."
+            exit 1
+          fi
+
+      - name: Decode production keystore for release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          RIVO_KEYSTORE_BASE64: ${{ secrets.RIVO_KEYSTORE_BASE64 }}
+        run: |
+          set +x
+          printf '%s' "$RIVO_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/rivo-release.jks"
+          test -s "${{ runner.temp }}/rivo-release.jks"
+
+      - name: Assemble signed release APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/rivo-release.jks
+          STORE_PASSWORD: ${{ secrets.RIVO_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RIVO_KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Verify release APK binaries and signature
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          python3 - <<'PY'
+          import sys, zipfile
+          apk = "app/build/outputs/apk/release/app-release.apk"
+          abis = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
+          with zipfile.ZipFile(apk, "r") as zf:
+              for abi in abis:
+                  entry = f"lib/{abi}/libdnsttclient.so"
+                  try:
+                      info = zf.getinfo(entry)
+                  except KeyError:
+                      sys.exit(f"Missing {entry} in {apk}")
+                  if info.compress_type != zipfile.ZIP_DEFLATED or info.file_size <= 0:
+                      sys.exit(f"Invalid {entry} packaging in {apk}")
+          PY
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
+          echo "$VERIFY_OUT"
+          if echo "$VERIFY_OUT" | grep -qi "Android Debug"; then
+            echo "::error::Release APK signed with debug certificate; aborting."
+            exit 1
+          fi
+          VERSION_TAG="${GITHUB_REF_NAME}"
+          OUT_APK="app/build/outputs/apk/release/rivo-vpn-${VERSION_TAG}-universal.apk"
+          cp "$APK_PATH" "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          echo "RELEASE_APK=${OUT_APK}" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA=${OUT_APK}.sha256" >> "$GITHUB_ENV"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/rivo-release.jks"
+
+      - name: Attach release APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: |
+            ${{ env.RELEASE_APK }}
+            ${{ env.RELEASE_SHA }}

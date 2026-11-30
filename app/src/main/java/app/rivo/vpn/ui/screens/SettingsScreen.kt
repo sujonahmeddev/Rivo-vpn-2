@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
@@ -92,6 +93,7 @@ fun SettingsScreen(
     onOpenSplitTunneling: () -> Unit,
     onOpenExportAll: () -> Unit,
     onOpenRestorePicker: () -> Unit,
+    onOpenDeviceAccess: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
@@ -303,6 +305,7 @@ fun SettingsScreen(
                 subtitle = "New .rivo exports require a password by default",
                 checked = settings.exportPasswordProtection,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setExportPasswordProtection(it) } },
+                testTag = "settings_export_password_switch",
             )
             HorizontalDivider(color = RivoColors.Hairline)
             val expirySub = if (settings.exportExpiryDays <= 0) {
@@ -338,6 +341,21 @@ fun SettingsScreen(
                 subtitle = "Import a password-encrypted .rivo archive",
                 onClick = onOpenRestorePicker,
                 testTag = "settings_restore_backup",
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // ACCESS TOKEN MANAGER
+        RivoSectionLabel("Access Token Manager")
+        Spacer(modifier = Modifier.height(6.dp))
+        SettingsCard {
+            SettingsNavRow(
+                icon = Icons.Filled.Fingerprint,
+                title = "Access token",
+                subtitle = "View, copy and understand this device's token — required for recipient-restricted .rivo files",
+                onClick = onOpenDeviceAccess,
+                testTag = "settings_access_token",
             )
         }
 
@@ -882,6 +900,7 @@ private fun SettingsSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    testTag: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -908,6 +927,7 @@ private fun SettingsSwitchRow(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = RivoColors.PrimaryPurple,
             ),
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
         )
     }
 }

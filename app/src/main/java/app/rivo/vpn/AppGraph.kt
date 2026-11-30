@@ -3,6 +3,7 @@ package app.rivo.vpn
 import android.content.Context
 import android.net.Uri
 import app.rivo.vpn.core.security.CredentialCipher
+import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.data.db.RivoDatabase
 import app.rivo.vpn.data.prefs.SettingsDataStore
 import app.rivo.vpn.data.repository.ConfigRepository
@@ -21,6 +22,10 @@ import kotlinx.coroutines.flow.update
 class AppGraph(val appContext: Context) {
     private val deviceSeed: ByteArray by lazy {
         CredentialCipher.loadOrCreateDeviceSeed(appContext)
+    }
+
+    val deviceAccessToken: String by lazy {
+        DeviceTokenCodec.deriveToken(deviceSeed)
     }
 
     val credentialCipher: CredentialCipher by lazy {

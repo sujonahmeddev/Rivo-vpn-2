@@ -66,4 +66,12 @@ class FormattersAndRoutingTest {
         assertEquals("rivo-export.rivo", Formatters.ensureRivoFileName("   "))
         assertEquals("rivo-export.rivo", Formatters.ensureRivoFileName(".rivo"))
     }
+
+    @Test
+    fun `deriveExportFileName formats title per Task 5-1 specification`() {
+        assertEquals("rivo-export.rivo", app.rivo.vpn.ui.screens.deriveExportFileName("   "))
+        assertEquals("rivo-backup.rivo", app.rivo.vpn.ui.screens.deriveExportFileName("Rivo backup"))
+        assertEquals("server-1-2.rivo", app.rivo.vpn.ui.screens.deriveExportFileName("  Server 1/2  ".trimEnd('/')))
+        assertEquals("team-pack-.rivo", app.rivo.vpn.ui.screens.deriveExportFileName("Team Pack!"))
+    }
 }

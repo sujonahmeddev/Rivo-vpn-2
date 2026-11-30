@@ -1,5 +1,7 @@
 package app.rivo.vpn
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,8 +21,10 @@ import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.fileformat.RivoReadResult
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.DeviceTokenCodec
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -117,9 +121,11 @@ class PlusFlowRobolectricTest {
     }
 
     @Test
-    fun `clicking Import launches Android SAF open document picker and handles valid, invalid, and duplicate imports`() {
+    fun `clicking Import handles password, open, recipient authorized, access denied, expired before password, duplicate, and invalid copy`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
+        val thisDeviceToken = graph.deviceAccessToken
+        val otherDeviceToken = DeviceTokenCodec.deriveToken(ByteArray(32) { 0x7E.toByte() })
 
         // 1. Tap "+" -> Import launches SAF ACTION_OPEN_DOCUMENT
         composeRule.onNodeWithTag("bottom_bar_add_button").performClick()
@@ -132,17 +138,15 @@ class PlusFlowRobolectricTest {
         assertEquals(Intent.ACTION_OPEN_DOCUMENT, startedIntent.action)
         assertTrue(startedIntent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
 
-        // 2. Import valid encrypted .rivo file with Message from RIVO
-        val validBytes = RivoFileFormat.write(
-            configs = listOf(sampleConfig(id = "imp-1", name = "Imported Tunnel")),
+        // 2. Import password-protected .rivo -> shows "Unlocked with password." and no Message card
+        val passwordBytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(id = "imp-1", name = "Password Tunnel")),
             options = RivoExportOptions(
                 title = "Valid Pack",
                 password = "import-password",
-                message = "Configured by RIVO team",
             ),
         )
-        val validFile = File(app.cacheDir, "valid-test.rivo").apply { writeBytes(validBytes) }
-        val validUri = Uri.fromFile(validFile)
+        val validUri = Uri.fromFile(File(app.cacheDir, "valid-pw.rivo").apply { writeBytes(passwordBytes) })
         graph.enqueueImportUris(listOf(validUri))
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -154,16 +158,17 @@ class PlusFlowRobolectricTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Message from RIVO").assertIsDisplayed()
-        composeRule.onNodeWithText("Configured by RIVO team").assertIsDisplayed()
+        composeRule.onNodeWithText("Unlocked with password.").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Authorized via this device's access token.").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Message from RIVO").fetchSemanticsNodes().isEmpty())
         composeRule.onNodeWithText("Done").performClick()
         composeRule.waitForIdle()
 
         val savedAfterFirst = runBlocking { graph.configRepository.getAllConfigsOnce() }
         assertEquals(1, savedAfterFirst.size)
-        assertEquals("Imported Tunnel", savedAfterFirst.first().name)
+        assertEquals("Password Tunnel", savedAfterFirst.first().name)
 
-        // 3. Re-importing the exact same file detects duplicate and skips it
+        // 3. Re-importing same file detects duplicate
         graph.enqueueImportUris(listOf(validUri))
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("Password-protected file").fetchSemanticsNodes().isNotEmpty()
@@ -179,19 +184,92 @@ class PlusFlowRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(1, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
 
-        // 4. Importing corrupted / invalid file shows failure cleanly and does not modify stored configs
-        val corruptFile = File(app.cacheDir, "corrupt.rivo").apply { writeBytes("NOT-A-RIVO-FILE".toByteArray()) }
-        graph.enqueueImportUris(listOf(Uri.fromFile(corruptFile)))
+        // 4. Open export imports without prompt and shows neither "Unlocked with password." nor "Authorized via this device's access token."
+        val openBytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(id = "imp-open", name = "Open Tunnel", username = "bob")),
+            options = RivoExportOptions(title = "Open Pack", password = null, recipients = emptyList()),
+        )
+        graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "open.rivo").apply { writeBytes(openBytes) })))
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Import failed").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(composeRule.onAllNodesWithText("Unlocked with password.").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Authorized via this device's access token.").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
+
+        // 5. Recipient export matching this device unlocks directly and shows "Authorized via this device's access token."
+        val recipientOkBytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(id = "imp-rec", name = "Recipient Tunnel", username = "carol")),
+            options = RivoExportOptions(title = "For This Device", password = null, recipients = listOf(thisDeviceToken)),
+        )
+        graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "rec-ok.rivo").apply { writeBytes(recipientOkBytes) })))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Import complete").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Authorized via this device's access token.").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Unlocked with password.").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.waitForIdle()
+        assertEquals(3, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
+
+        // 6. Recipient export for a DIFFERENT device shows Access Denied dialog with exact copy and imports nothing
+        val recipientDeniedBytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(id = "imp-denied", name = "Denied Tunnel", username = "dave")),
+            options = RivoExportOptions(title = "Other Device", password = null, recipients = listOf(otherDeviceToken)),
+        )
+        graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "rec-denied.rivo").apply { writeBytes(recipientDeniedBytes) })))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Access Denied").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Access Denied — This RIVO file is not authorized for this device.").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "The exporter restricted this file to specific device access tokens. Ask them to re-export including this device's token (Settings → Device Access)."
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitForIdle()
+        assertEquals(3, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
+
+        // 7. Expired + password-protected shows FileExpired BEFORE password prompt
+        val expiredPwBytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(id = "imp-exp", name = "Expired Tunnel", username = "eve")),
+            options = RivoExportOptions(
+                title = "Expired Pack",
+                password = "expired-password",
+                expiresAt = System.currentTimeMillis() - 60_000L,
+            ),
+        )
+        graph.enqueueImportUris(listOf(Uri.fromFile(File(app.cacheDir, "expired-pw.rivo").apply { writeBytes(expiredPwBytes) })))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("This .rivo file has expired and can no longer be imported.").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(composeRule.onAllNodesWithText("Password-protected file").fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitForIdle()
+
+        // 8. Empty file shows exact message
+        val emptyFile = File(app.cacheDir, "empty.rivo").apply { writeBytes(ByteArray(0)) }
+        graph.enqueueImportUris(listOf(Uri.fromFile(emptyFile)))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("The selected file is empty").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("OK").performClick()
         composeRule.waitForIdle()
-        assertEquals(1, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
+
+        // 9. Corrupt / invalid file shows exact copy with no internal technical reason
+        val corruptFile = File(app.cacheDir, "corrupt.rivo").apply { writeBytes("NOT-A-RIVO-FILE".toByteArray()) }
+        graph.enqueueImportUris(listOf(Uri.fromFile(corruptFile)))
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("This is not a valid RIVO file (bad magic, structure or payload).").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("OK").performClick()
+        composeRule.waitForIdle()
+        assertEquals(3, runBlocking { graph.configRepository.getAllConfigsOnce() }.size)
     }
 
     @Test
-    fun `clicking Export supports Select All, individual selection, dot rivo filename, SAF launch, and encrypted output`() {
+    fun `Export supports open and password-protected modes, recipient validation, self warning, and title-derived filename`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
         val cfg1 = sampleConfig(id = "exp-1", name = "Node One", username = "user1")
@@ -199,6 +277,7 @@ class PlusFlowRobolectricTest {
         runBlocking {
             graph.configRepository.saveConfig(cfg1)
             graph.configRepository.saveConfig(cfg2)
+            graph.settingsDataStore.setExportPasswordProtection(false)
         }
 
         // Tap "+" -> Export
@@ -212,7 +291,7 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithText("Node Two").assertIsDisplayed()
         composeRule.onNodeWithTag("export_selection_continue_button").assertIsNotEnabled()
 
-        // Select All selects both; Clear All clears; individual selection selects 1
+        // Select All selects both; Clear All clears
         composeRule.onNodeWithTag("export_select_all_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("2 of 2 selected").assertIsDisplayed()
@@ -223,23 +302,66 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithText("0 of 2 selected").assertIsDisplayed()
         composeRule.onNodeWithTag("export_selection_continue_button").assertIsNotEnabled()
 
-        // Select both via individual taps and continue to ExportScreen
+        // Select both individually and proceed to ExportScreen
         composeRule.onNodeWithTag("export_config_card_exp-1").performClick()
         composeRule.onNodeWithTag("export_config_card_exp-2").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_selection_continue_button").performClick()
         composeRule.waitForIdle()
 
-        // Verify filename without .rivo automatically appends .rivo in SAF CREATE_DOCUMENT
-        composeRule.onNodeWithTag("export_filename_input").performScrollTo()
-        composeRule.onNodeWithTag("export_filename_input").performTextClearance()
-        composeRule.onNodeWithTag("export_filename_input").performTextInput("team-pack")
+        // Filename & Message from RIVO fields must not exist
+        assertTrue(composeRule.onAllNodesWithText("Message from RIVO (optional)").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Filename").fetchSemanticsNodes().isEmpty())
 
-        composeRule.onNodeWithTag("export_message_input").performScrollTo()
-        composeRule.onNodeWithTag("export_message_input").performTextInput("Team note inside RIVO")
+        // Password protect switch defaults OFF when setting is false, so password field is hidden
+        composeRule.onNodeWithText("Password protect").performScrollTo().assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Password (min 6 characters)").fetchSemanticsNodes().isEmpty())
 
-        composeRule.onNodeWithTag("export_password_input").performScrollTo()
-        composeRule.onNodeWithTag("export_password_input").performTextInput("export-secret-pw")
+        // Recipients validation: invalid token -> exact error
+        composeRule.onNodeWithTag("export_recipient_input").performScrollTo()
+        composeRule.onNodeWithTag("export_recipient_input").performTextInput("invalid-token")
+        composeRule.onNodeWithTag("export_add_recipient_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(
+            "Not a valid RIVO token (expected RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)"
+        ).assertIsDisplayed()
+
+        // Add valid token -> amber self-copy warning appears; duplicate shows exact error; delete removes it
+        val sampleRecipient = DeviceTokenCodec.deriveToken(ByteArray(32) { 0x33.toByte() })
+        composeRule.onNodeWithTag("export_recipient_input").performTextClearance()
+        composeRule.onNodeWithTag("export_recipient_input").performTextInput(sampleRecipient.lowercase())
+        composeRule.onNodeWithTag("export_add_recipient_button").performClick()
+        composeRule.waitForIdle()
+
+        val truncated = "${sampleRecipient.take(14)}…${sampleRecipient.takeLast(4)}"
+        composeRule.onNodeWithText(truncated).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("export_recipient_self_warning").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Only the selected devices will be able to decrypt this file. Keep a copy if you need it too — add your own token as a recipient as well."
+        ).performScrollTo().assertIsDisplayed()
+
+        // Adding same token again shows duplicate error
+        composeRule.onNodeWithTag("export_recipient_input").performScrollTo()
+        composeRule.onNodeWithTag("export_recipient_input").performTextInput(sampleRecipient)
+        composeRule.onNodeWithTag("export_add_recipient_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Recipient already added").performScrollTo().assertIsDisplayed()
+
+        // Delete recipient removes row & warning
+        composeRule.onNodeWithTag("export_remove_recipient_0").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithText(truncated).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Only the selected devices will be able to decrypt this file", substring = true).fetchSemanticsNodes().isEmpty())
+
+        // Set File title -> SAF CREATE_DOCUMENT uses title-derived filename (team-pack.rivo)
+        composeRule.onNodeWithTag("export_title_input").performScrollTo()
+        composeRule.onNodeWithTag("export_title_input").performTextClearance()
+        composeRule.onNodeWithTag("export_title_input").performTextInput("Team Pack!")
+
+        // Turn password protect switch ON -> password input appears
+        composeRule.onNodeWithTag("export_password_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("export_password_input").performScrollTo().performTextInput("export-secret-pw")
 
         composeRule.onNodeWithTag("export_submit_button").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -247,7 +369,7 @@ class PlusFlowRobolectricTest {
         val createIntent = shadowOf(composeRule.activity).nextStartedActivity
         assertNotNull("Expected SAF create document Intent", createIntent)
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, createIntent.action)
-        assertEquals("team-pack.rivo", createIntent.getStringExtra(Intent.EXTRA_TITLE))
+        assertEquals("team-pack-.rivo", createIntent.getStringExtra(Intent.EXTRA_TITLE))
 
         // Back from ExportScreen preserves selection on ExportSelectionScreen
         composeRule.onNodeWithTag("top_bar_back").performClick()
@@ -261,20 +383,65 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithTag("top_bar_back").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("bottom_bar_add_button").assertIsDisplayed()
+    }
 
-        // Also verify RivoFileFormat output matches what ExportScreen produces
-        val written = RivoFileFormat.write(
-            configs = listOf(cfg1, cfg2),
-            options = RivoExportOptions(
-                title = "Rivo backup",
-                password = "export-secret-pw",
-                message = "Team note inside RIVO",
-            ),
-        )
-        assertTrue(written.copyOfRange(0, 4).contentEquals("RIVO".toByteArray()))
-        val readBack = RivoFileFormat.read(written, password = "export-secret-pw")
-        assertTrue(readBack is RivoReadResult.Success)
-        assertEquals(2, (readBack as RivoReadResult.Success).configs.size)
-        assertEquals("Team note inside RIVO", readBack.message)
+    @Test
+    fun `Settings Password-protect exports switch controls ExportScreen default and Access token opens DeviceAccessScreen`() {
+        val app = ApplicationProvider.getApplicationContext<RivoApplication>()
+        val graph = app.appGraph
+        val cfg = sampleConfig(id = "set-1", name = "Settings Node")
+        runBlocking {
+            graph.configRepository.saveConfig(cfg)
+            graph.settingsDataStore.setExportPasswordProtection(false)
+        }
+
+        // Open Settings tab
+        composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+
+        // Toggle "Password-protect exports" ON
+        composeRule.onNodeWithTag("settings_export_password_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(runBlocking { graph.settingsDataStore.getSnapshot().exportPasswordProtection })
+
+        // Open "Access token" under "Access Token Manager" -> navigates to DeviceAccessScreen
+        composeRule.onNodeWithText("Access Token Manager", ignoreCase = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_access_token").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Device Access").assertIsDisplayed()
+        composeRule.onNodeWithText("Authorize which devices can open a recipient-restricted .rivo file.").assertIsDisplayed()
+        composeRule.onNodeWithTag("device_access_token_text").assertIsDisplayed()
+        composeRule.onNodeWithText(graph.deviceAccessToken).assertIsDisplayed()
+
+        val expectedFp = DeviceTokenCodec.fingerprint(graph.deviceAccessToken).replace(':', ' ')
+        composeRule.onNodeWithText("Fingerprint $expectedFp").assertIsDisplayed()
+
+        // Tap "Copy token" -> label becomes "Copied to clipboard" and clip matches
+        composeRule.onNodeWithTag("device_access_copy_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Copied to clipboard").assertIsDisplayed()
+
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = cm.primaryClip
+        assertNotNull(clip)
+        assertEquals("RIVO access token", clip!!.description.label.toString())
+        assertEquals(graph.deviceAccessToken, clip.getItemAt(0).text.toString())
+
+        // Back to Settings
+        composeRule.onNodeWithTag("top_bar_back").performClick()
+        composeRule.waitForIdle()
+
+        // Now verify Export Backup screen initializes "Password protect" ON from the toggled setting
+        composeRule.onNodeWithTag("settings_export_all").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("export_password_input").performScrollTo().assertIsDisplayed()
+
+        // Also toggle setting back OFF and verify open export works cleanly
+        composeRule.onNodeWithTag("top_bar_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_export_password_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(runBlocking { graph.settingsDataStore.getSnapshot().exportPasswordProtection })
     }
 }

@@ -2,6 +2,7 @@ package app.rivo.vpn.core.fileformat
 
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.engine.EngineValidator
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
@@ -30,16 +32,15 @@ data class RivoMetadata(
 data class RivoPayload(
     val schema: String = RivoFileFormat.PAYLOAD_SCHEMA,
     val configs: List<VpnConfig>,
-    val message: String? = null,
 )
 
 data class RivoExportOptions(
     val title: String,
-    val password: String,
+    val password: String? = null,
+    val recipients: List<String> = emptyList(),
     val expiresAt: Long? = null,
     val collectionName: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val message: String? = null,
 )
 
 sealed class RivoReadResult {
@@ -47,12 +48,14 @@ sealed class RivoReadResult {
         val title: String,
         val configs: List<VpnConfig>,
         val expiresAt: Long?,
-        val message: String? = null,
+        val viaRecipient: Boolean = false,
+        val viaPassword: Boolean = false,
     ) : RivoReadResult()
 
     data object EmptyFile : RivoReadResult()
     data object PasswordRequired : RivoReadResult()
     data object BadPassword : RivoReadResult()
+    data object AccessDenied : RivoReadResult()
     data object Tampered : RivoReadResult()
     data class InvalidFile(val reason: String) : RivoReadResult()
     data class UnsupportedVersion(val version: Int) : RivoReadResult()
@@ -68,10 +71,13 @@ object RivoFileFormat {
     const val MIN_PASSWORD_LENGTH: Int = 6
     const val PAYLOAD_SCHEMA: String = "rivo/1"
 
-    private const val FLAG_PASSWORD = 1 shl 0
-    private const val FLAG_EXPIRY = 1 shl 2
+    const val FLAG_PASSWORD: Int = 1 shl 0
+    const val FLAG_RECIPIENT: Int = 1 shl 1
+    const val FLAG_EXPIRY: Int = 1 shl 2
 
-    private const val ENTRY_PASSWORD: Byte = 1
+    const val ENTRY_OPEN: Byte = 0
+    const val ENTRY_PASSWORD: Byte = 1
+    const val ENTRY_RECIPIENT: Byte = 2
 
     private const val SALT_LEN = 32
     private const val NONCE_LEN = 12
@@ -86,22 +92,70 @@ object RivoFileFormat {
 
     private val secureRandom = SecureRandom()
 
+    private data class KeyEntry(
+        val type: Byte,
+        val auxHash: ByteArray,
+        val nonce: ByteArray,
+        val wrappedKey: ByteArray,
+    )
+
     fun write(
         configs: List<VpnConfig>,
         options: RivoExportOptions,
     ): ByteArray {
         require(configs.isNotEmpty()) { "At least one configuration is required to export" }
-        val cleanPassword = options.password
-        require(cleanPassword.length >= MIN_PASSWORD_LENGTH) {
-            "Password must be at least $MIN_PASSWORD_LENGTH characters"
+
+        val password = options.password
+        if (password != null) {
+            require(password.length >= MIN_PASSWORD_LENGTH) {
+                "Password must be at least $MIN_PASSWORD_LENGTH characters"
+            }
         }
+
+        val normalizedRecipients = options.recipients
+            .map { raw ->
+                DeviceTokenCodec.normalize(raw)
+                    ?: throw IllegalArgumentException("Invalid recipient token")
+            }
+            .distinct()
 
         val cleanTitle = options.title.trim().ifBlank { "Rivo export" }
         val salt = ByteArray(SALT_LEN).also { secureRandom.nextBytes(it) }
         val contentKey = ByteArray(KEY_LEN).also { secureRandom.nextBytes(it) }
 
-        var flags = FLAG_PASSWORD
+        var flags = 0
+        if (password != null) flags = flags or FLAG_PASSWORD
+        if (normalizedRecipients.isNotEmpty()) flags = flags or FLAG_RECIPIENT
         if (options.expiresAt != null) flags = flags or FLAG_EXPIRY
+
+        val keyEntries = mutableListOf<KeyEntry>()
+
+        if (password != null) {
+            val wrapKey = derivePbkdf2Key(password, salt, PBKDF2_ITERATIONS)
+            val keyNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
+            val keyTagSalt = ByteArray(HASH_LEN)
+            val keyAad = byteArrayOf(ENTRY_PASSWORD) + keyTagSalt
+            val wrappedKey = gcmEncrypt(wrapKey, keyNonce, contentKey, keyAad)
+            keyEntries += KeyEntry(ENTRY_PASSWORD, keyTagSalt, keyNonce, wrappedKey)
+        }
+
+        for (recipient in normalizedRecipients) {
+            val auxHash = recipientAuxHash(recipient)
+            val wrapKey = derivePbkdf2Key(recipient, salt, PBKDF2_ITERATIONS)
+            val keyNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
+            val keyAad = byteArrayOf(ENTRY_RECIPIENT) + auxHash
+            val wrappedKey = gcmEncrypt(wrapKey, keyNonce, contentKey, keyAad)
+            keyEntries += KeyEntry(ENTRY_RECIPIENT, auxHash, keyNonce, wrappedKey)
+        }
+
+        if (password == null && normalizedRecipients.isEmpty()) {
+            val auxHash = ByteArray(HASH_LEN)
+            val wrapKey = deriveOpenKey(salt)
+            val keyNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
+            val keyAad = byteArrayOf(ENTRY_OPEN) + auxHash
+            val wrappedKey = gcmEncrypt(wrapKey, keyNonce, contentKey, keyAad)
+            keyEntries += KeyEntry(ENTRY_OPEN, auxHash, keyNonce, wrappedKey)
+        }
 
         val metadata = RivoMetadata(
             title = cleanTitle,
@@ -112,12 +166,6 @@ object RivoFileFormat {
         )
         val metadataBytes = json.encodeToString(metadata).toByteArray(Charsets.UTF_8)
 
-        val wrapKey = derivePbkdf2Key(cleanPassword, salt, PBKDF2_ITERATIONS)
-        val keyNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
-        val keyTagSalt = ByteArray(HASH_LEN)
-        val keyAad = byteArrayOf(ENTRY_PASSWORD) + keyTagSalt
-        val wrappedKey = gcmEncrypt(wrapKey, keyNonce, contentKey, keyAad)
-
         val headerOut = ByteArrayOutputStream()
         headerOut.write(MAGIC)
         headerOut.write(FORMAT_VERSION)
@@ -126,20 +174,20 @@ object RivoFileFormat {
         headerOut.write(salt)
         headerOut.write(intToBytes(metadataBytes.size))
         headerOut.write(metadataBytes)
-        headerOut.write(shortToBytes(1))
-        headerOut.write(byteArrayOf(ENTRY_PASSWORD))
-        headerOut.write(keyTagSalt)
-        headerOut.write(keyNonce)
-        headerOut.write(intToBytes(wrappedKey.size))
-        headerOut.write(wrappedKey)
+        headerOut.write(shortToBytes(keyEntries.size))
+        for (entry in keyEntries) {
+            headerOut.write(byteArrayOf(entry.type))
+            headerOut.write(entry.auxHash)
+            headerOut.write(entry.nonce)
+            headerOut.write(intToBytes(entry.wrappedKey.size))
+            headerOut.write(entry.wrappedKey)
+        }
         val headerBytes = headerOut.toByteArray()
 
-        val cleanMessage = options.message?.trim()?.takeIf { it.isNotEmpty() }
         val payloadBytes = json.encodeToString(
             RivoPayload(
                 schema = PAYLOAD_SCHEMA,
                 configs = configs.map { it.copy(protocol = VpnProtocol.DNSTT) },
-                message = cleanMessage,
             )
         ).toByteArray(Charsets.UTF_8)
         val payloadNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
@@ -155,6 +203,7 @@ object RivoFileFormat {
 
     fun read(
         bytes: ByteArray,
+        deviceToken: String? = null,
         password: String? = null,
         nowMs: Long = System.currentTimeMillis(),
     ): RivoReadResult {
@@ -209,14 +258,7 @@ object RivoFileFormat {
             return RivoReadResult.InvalidFile("Invalid key entry count")
         }
 
-        data class ParsedEntry(
-            val type: Byte,
-            val auxHash: ByteArray,
-            val nonce: ByteArray,
-            val wrappedKey: ByteArray,
-        )
-
-        val entries = ArrayList<ParsedEntry>(entryCount)
+        val entries = ArrayList<KeyEntry>(entryCount)
         repeat(entryCount) {
             if (buffer.remaining() < 1 + HASH_LEN + NONCE_LEN + 4) {
                 return RivoReadResult.InvalidFile("Truncated key entry")
@@ -232,7 +274,7 @@ object RivoFileFormat {
             }
             val wk = ByteArray(wkLen)
             buffer.get(wk)
-            entries += ParsedEntry(type, hash, nonce, wk)
+            entries += KeyEntry(type, hash, nonce, wk)
         }
 
         val headerEndOffset = buffer.position()
@@ -254,17 +296,48 @@ object RivoFileFormat {
             return RivoReadResult.FileExpired
         }
 
-        val passwordEntry = entries.firstOrNull { it.type == ENTRY_PASSWORD }
-            ?: return RivoReadResult.InvalidFile("This file does not contain password-encrypted key material")
+        val normalizedDeviceToken = deviceToken?.let { DeviceTokenCodec.normalize(it) }
+        val deviceAuxHash = normalizedDeviceToken?.let { recipientAuxHash(it) }
 
-        if (password == null) {
-            return RivoReadResult.PasswordRequired
+        val matchingRecipient = if (deviceAuxHash != null) {
+            entries.firstOrNull { it.type == ENTRY_RECIPIENT && it.auxHash.contentEquals(deviceAuxHash) }
+        } else {
+            null
         }
+        val passwordEntry = entries.firstOrNull { it.type == ENTRY_PASSWORD }
+        val openEntry = entries.firstOrNull { it.type == ENTRY_OPEN }
 
-        val wrapKey = derivePbkdf2Key(password, salt, iterations)
-        val aad = byteArrayOf(passwordEntry.type) + passwordEntry.auxHash
-        val contentKey = tryGcmDecrypt(wrapKey, passwordEntry.nonce, passwordEntry.wrappedKey, aad)
-            ?: return RivoReadResult.BadPassword
+        var viaRecipient = false
+        var viaPassword = false
+
+        val contentKey: ByteArray = when {
+            matchingRecipient != null -> {
+                val wrapKey = derivePbkdf2Key(normalizedDeviceToken!!, salt, iterations)
+                val aad = byteArrayOf(matchingRecipient.type) + matchingRecipient.auxHash
+                val key = tryGcmDecrypt(wrapKey, matchingRecipient.nonce, matchingRecipient.wrappedKey, aad)
+                    ?: return RivoReadResult.Tampered
+                viaRecipient = true
+                key
+            }
+            passwordEntry != null -> {
+                if (password.isNullOrEmpty()) {
+                    return RivoReadResult.PasswordRequired
+                }
+                val wrapKey = derivePbkdf2Key(password, salt, iterations)
+                val aad = byteArrayOf(passwordEntry.type) + passwordEntry.auxHash
+                val key = tryGcmDecrypt(wrapKey, passwordEntry.nonce, passwordEntry.wrappedKey, aad)
+                    ?: return RivoReadResult.BadPassword
+                viaPassword = true
+                key
+            }
+            openEntry != null -> {
+                val wrapKey = deriveOpenKey(salt)
+                val aad = byteArrayOf(openEntry.type) + openEntry.auxHash
+                tryGcmDecrypt(wrapKey, openEntry.nonce, openEntry.wrappedKey, aad)
+                    ?: return RivoReadResult.Tampered
+            }
+            else -> return RivoReadResult.AccessDenied
+        }
 
         val payloadPlain = tryGcmDecrypt(contentKey, payloadNonce, payloadCipher, headerBytes)
             ?: return RivoReadResult.Tampered
@@ -300,8 +373,19 @@ object RivoFileFormat {
             title = metadata.title,
             configs = validConfigs,
             expiresAt = metadata.expiresAt,
-            message = payload.message?.trim()?.takeIf { it.isNotEmpty() },
+            viaRecipient = viaRecipient,
+            viaPassword = viaPassword,
         )
+    }
+
+    fun recipientAuxHash(normalizedToken: String): ByteArray {
+        return MessageDigest.getInstance("SHA-256")
+            .digest("RIVO-RECIPIENT:$normalizedToken".toByteArray(Charsets.UTF_8))
+    }
+
+    private fun deriveOpenKey(salt: ByteArray): ByteArray {
+        val prefix = "RIVO-OPEN:".toByteArray(Charsets.UTF_8)
+        return MessageDigest.getInstance("SHA-256").digest(prefix + salt)
     }
 
     private fun derivePbkdf2Key(secret: String, salt: ByteArray, iterations: Int): ByteArray {

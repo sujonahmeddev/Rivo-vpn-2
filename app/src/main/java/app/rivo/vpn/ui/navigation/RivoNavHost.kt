@@ -33,6 +33,7 @@ import app.rivo.vpn.ui.screens.AboutScreen
 import app.rivo.vpn.ui.screens.AddVpnScreen
 import app.rivo.vpn.ui.screens.CollectionDetailScreen
 import app.rivo.vpn.ui.screens.ConfigsScreen
+import app.rivo.vpn.ui.screens.DeviceAccessScreen
 import app.rivo.vpn.ui.screens.DnsttSshEditorScreen
 import app.rivo.vpn.ui.screens.ExportScreen
 import app.rivo.vpn.ui.screens.ExportSelectionScreen
@@ -160,6 +161,7 @@ fun RivoAppShell(graph: AppGraph) {
                     onOpenSplitTunneling = { navController.navigate(Routes.SPLIT_TUNNELING) },
                     onOpenExportAll = { navController.navigate(Routes.export("all")) },
                     onOpenRestorePicker = openImportPicker,
+                    onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
                     onOpenLogs = { navController.navigate(Routes.LOGS) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
                     modifier = Modifier.padding(innerPadding),
@@ -287,6 +289,13 @@ fun RivoAppShell(graph: AppGraph) {
 
             composable(Routes.ABOUT) {
                 AboutScreen(
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.DEVICE_ACCESS) {
+                DeviceAccessScreen(
+                    graph = graph,
                     onBack = { navController.popBackStack() },
                 )
             }

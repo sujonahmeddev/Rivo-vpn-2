@@ -26,18 +26,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -63,6 +72,7 @@ import app.rivo.vpn.core.fileformat.RivoExportOptions
 import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoTopBar
@@ -92,11 +102,13 @@ fun ExportScreen(
     var resolvedCollectionName by remember { mutableStateOf<String?>(null) }
 
     var fileTitle by remember { mutableStateOf("Rivo backup") }
-    var fileNameInput by remember { mutableStateOf("rivo-backup.rivo") }
-    var fileNameEdited by remember { mutableStateOf(false) }
-    var rivoMessage by remember { mutableStateOf("") }
+    var passwordProtectEnabled by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var passwordError by remember { mutableStateOf<String?>(null) }
+
+    var recipientInput by remember { mutableStateOf("") }
+    var recipientError by remember { mutableStateOf<String?>(null) }
+    var recipients by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var expiryDays by remember { mutableIntStateOf(0) }
 
@@ -110,6 +122,7 @@ fun ExportScreen(
         resolving = true
         val settings = graph.settingsDataStore.getSnapshot()
         expiryDays = settings.exportExpiryDays
+        passwordProtectEnabled = settings.exportPasswordProtection
 
         val all = graph.configRepository.getAllConfigsOnce()
         when {
@@ -143,9 +156,6 @@ fun ExportScreen(
                 resolvedLabel = "Selection"
             }
         }
-        if (!fileNameEdited) {
-            fileNameInput = Formatters.ensureRivoFileName(fileTitle)
-        }
         resolving = false
     }
 
@@ -171,17 +181,17 @@ fun ExportScreen(
                 val now = System.currentTimeMillis()
                 val expiresAt = if (expiryDays > 0) now + expiryDays.toLong() * 86_400_000L else null
                 val titleToWrite = fileTitle.trim().ifBlank { "Rivo export" }
-                val expectedFileName = Formatters.ensureRivoFileName(fileNameInput.ifBlank { titleToWrite })
+                val expectedFileName = deriveExportFileName(titleToWrite)
                 val bytes = withContext(Dispatchers.IO) {
                     RivoFileFormat.write(
                         configs = resolvedConfigs,
                         options = RivoExportOptions(
                             title = titleToWrite,
-                            password = password,
+                            password = if (passwordProtectEnabled) password else null,
+                            recipients = recipients,
                             expiresAt = expiresAt,
                             collectionName = resolvedCollectionName,
                             createdAt = now,
-                            message = rivoMessage.trim().takeIf { it.isNotEmpty() },
                         ),
                     )
                 }
@@ -229,284 +239,425 @@ fun ExportScreen(
                     .padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-            Text(
-                text = "Everything is encrypted on-device (AES-256-GCM). Passwords never leave the device in plain text.",
-                style = MaterialTheme.typography.bodySmall,
-                color = RivoColors.SecondaryText,
-            )
-
-            // Included configurations card
-            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Included configurations",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = RivoColors.PrimaryText,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                when {
-                    resolving -> {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = RivoColors.PrimaryPurple)
-                            Text("Resolving selection…", fontSize = 13.sp, color = RivoColors.SecondaryText)
-                        }
-                    }
-                    resolvedConfigs.isEmpty() -> {
-                        Text(
-                            text = "Nothing to export — the selection resolved to zero configurations.",
-                            color = RivoColors.Error,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                        )
-                    }
-                    else -> {
-                        Text(
-                            text = resolvedLabel,
-                            color = RivoColors.PrimaryPurpleDark,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        val shown = resolvedConfigs.take(8)
-                        shown.forEach { cfg ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "• ${cfg.name}",
-                                    fontSize = 13.sp,
-                                    color = RivoColors.PrimaryText,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                ProtocolBadge(cfg.protocol.displayName)
-                            }
-                        }
-                        if (resolvedConfigs.size > 8) {
-                            Text(
-                                text = "…and ${resolvedConfigs.size - 8} more",
-                                fontSize = 12.sp,
-                                color = RivoColors.SecondaryText,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!resolving && resolvedConfigs.isNotEmpty()) {
-                val resolvedFilename = Formatters.ensureRivoFileName(fileNameInput.ifBlank { fileTitle })
-
-                // File title
-                OutlinedTextField(
-                    value = fileTitle,
-                    onValueChange = { newTitle ->
-                        fileTitle = newTitle
-                        if (!fileNameEdited) {
-                            fileNameInput = Formatters.ensureRivoFileName(newTitle)
-                        }
-                    },
-                    label = { Text("File title") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RivoColors.PrimaryPurple,
-                        unfocusedBorderColor = RivoColors.Border,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("export_title_input"),
+                    text = "Everything is encrypted on-device (AES-256-GCM). Passwords never leave the device in plain text.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
                 )
 
-                // File name with automatic .rivo extension
-                OutlinedTextField(
-                    value = fileNameInput,
-                    onValueChange = {
-                        fileNameEdited = true
-                        fileNameInput = it
-                    },
-                    label = { Text(stringResource(R.string.export_filename_label)) },
-                    singleLine = true,
-                    supportingText = {
-                        Text(
-                            text = stringResource(R.string.export_filename_helper, resolvedFilename),
-                            color = RivoColors.SecondaryText,
-                        )
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RivoColors.PrimaryPurple,
-                        unfocusedBorderColor = RivoColors.Border,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("export_filename_input"),
-                )
-
-                // Optional Message from RIVO
-                OutlinedTextField(
-                    value = rivoMessage,
-                    onValueChange = { rivoMessage = it },
-                    label = { Text(stringResource(R.string.export_message_label)) },
-                    placeholder = { Text(stringResource(R.string.export_message_placeholder)) },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RivoColors.PrimaryPurple,
-                        unfocusedBorderColor = RivoColors.Border,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("export_message_input"),
-                )
-
-                // Protection card (mandatory password encryption)
-                GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = RivoColors.PrimaryPurple,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Password encryption",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = RivoColors.PrimaryText,
-                            )
-                            Text(
-                                text = "Every .rivo export is encrypted with AES-256-GCM using your password (PBKDF2-HMAC-SHA256)",
-                                fontSize = 12.sp,
-                                color = RivoColors.SecondaryText,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            passwordError = null
-                        },
-                        label = { Text("Password (min 6 characters)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        isError = passwordError != null,
-                        supportingText = passwordError?.let { { Text(it, color = RivoColors.Error) } },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("export_password_input"),
-                    )
-                }
-
-                // Expiry chips
+                // Included configurations card
                 GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "Expiry",
+                        text = "Included configurations",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
                         color = RivoColors.PrimaryText,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(
-                            0 to "Never",
-                            7 to "7 days",
-                            30 to "30 days",
-                            90 to "90 days",
-                            365 to "1 year",
-                        ).forEach { (days, label) ->
-                            FilterChip(
-                                selected = expiryDays == days,
-                                onClick = { expiryDays = days },
-                                label = { Text(label) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = RivoColors.SoftPurple,
-                                    selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                    when {
+                        resolving -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = RivoColors.PrimaryPurple,
+                                )
+                                Text("Resolving selection…", fontSize = 13.sp, color = RivoColors.SecondaryText)
+                            }
+                        }
+                        resolvedConfigs.isEmpty() -> {
+                            Text(
+                                text = "Nothing to export — the selection resolved to zero configurations.",
+                                color = RivoColors.Error,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = resolvedLabel,
+                                color = RivoColors.PrimaryPurpleDark,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            val shown = resolvedConfigs.take(8)
+                            shown.forEach { cfg ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "• ${cfg.name}",
+                                        fontSize = 13.sp,
+                                        color = RivoColors.PrimaryText,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    ProtocolBadge(cfg.protocol.displayName)
+                                }
+                            }
+                            if (resolvedConfigs.size > 8) {
+                                Text(
+                                    text = "…and ${resolvedConfigs.size - 8} more",
+                                    fontSize = 12.sp,
+                                    color = RivoColors.SecondaryText,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (!resolving && resolvedConfigs.isNotEmpty()) {
+                    // File title
+                    OutlinedTextField(
+                        value = fileTitle,
+                        onValueChange = { fileTitle = it },
+                        label = { Text("File title") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RivoColors.PrimaryPurple,
+                            unfocusedBorderColor = RivoColors.Border,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("export_title_input"),
+                    )
+
+                    // Protection card (Switch controlled by exportPasswordProtection)
+                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = RivoColors.PrimaryPurple,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Password protect",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = RivoColors.PrimaryText,
+                                )
+                                Text(
+                                    text = "Recipient devices with the password can open the file",
+                                    fontSize = 12.sp,
+                                    color = RivoColors.SecondaryText,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Switch(
+                                checked = passwordProtectEnabled,
+                                onCheckedChange = { enabled ->
+                                    passwordProtectEnabled = enabled
+                                    if (!enabled) passwordError = null
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = RivoColors.PrimaryPurple,
                                 ),
+                                modifier = Modifier.testTag("export_password_switch"),
+                            )
+                        }
+
+                        if (passwordProtectEnabled) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = {
+                                    password = it
+                                    passwordError = null
+                                },
+                                label = { Text("Password (min 6 characters)") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                isError = passwordError != null,
+                                supportingText = passwordError?.let { { Text(it, color = RivoColors.Error) } },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("export_password_input"),
                             )
                         }
                     }
-                }
 
-                Button(
-                    onClick = {
-                        if (writing || launchingSaf) return@Button
-                        if (password.length < 6) {
-                            passwordError = "Password must be at least 6 characters"
-                            return@Button
-                        }
-                        val suggested = Formatters.ensureRivoFileName(fileNameInput.ifBlank { fileTitle })
-                        fileNameInput = suggested
-                        launchingSaf = true
-                        exportCancelledMessage = null
-                        exportErrorMessage = null
-                        runCatching {
-                            createDocumentLauncher.launch(suggested)
-                        }.onFailure { err ->
-                            launchingSaf = false
-                            exportErrorMessage = "Could not open file picker: ${err.message ?: "unavailable"}"
-                        }
-                    },
-                    enabled = !writing && !launchingSaf,
-                    colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .testTag("export_submit_button"),
-                ) {
-                    if (writing) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp),
+                    // Recipients (optional)
+                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Recipients (optional)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = RivoColors.PrimaryText,
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Encrypting…", color = Color.White, fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color.White)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Export .rivo", color = Color.White, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Restrict this file to specific devices. Paste a recipient's access token (RIVO1-…). No recipient selected = anyone with the file can open it.",
+                            fontSize = 12.sp,
+                            color = RivoColors.SecondaryText,
+                            lineHeight = 16.sp,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            OutlinedTextField(
+                                value = recipientInput,
+                                onValueChange = {
+                                    recipientInput = it.uppercase(Locale.US)
+                                    recipientError = null
+                                },
+                                label = { Text("RIVO1-XXXX-…") },
+                                singleLine = true,
+                                isError = recipientError != null,
+                                supportingText = recipientError?.let { { Text(it, color = RivoColors.Error) } },
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = RivoColors.PrimaryPurple,
+                                    unfocusedBorderColor = RivoColors.Border,
+                                    focusedContainerColor = Color.White,
+                                    unfocusedContainerColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("export_recipient_input"),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    val normalized = DeviceTokenCodec.normalize(recipientInput)
+                                    when {
+                                        normalized == null -> {
+                                            recipientError =
+                                                "Not a valid RIVO token (expected RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)"
+                                        }
+                                        normalized in recipients -> {
+                                            recipientError = "Recipient already added"
+                                        }
+                                        else -> {
+                                            recipients = recipients + normalized
+                                            recipientInput = ""
+                                            recipientError = null
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                modifier = Modifier
+                                    .padding(top = 4.dp)
+                                    .size(48.dp)
+                                    .testTag("export_add_recipient_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = "Add recipient",
+                                    tint = Color.White,
+                                )
+                            }
+                        }
+
+                        if (recipients.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                recipients.forEachIndexed { index, token ->
+                                    val truncated = "${token.take(14)}…${token.takeLast(4)}"
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = RivoColors.SoftPurple,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Fingerprint,
+                                                contentDescription = null,
+                                                tint = RivoColors.PrimaryPurple,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = truncated,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 13.sp,
+                                                color = RivoColors.PrimaryPurpleDark,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            IconButton(
+                                                onClick = { recipients = recipients.filterNot { it == token } },
+                                                modifier = Modifier.testTag("export_remove_recipient_$index"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Delete,
+                                                    contentDescription = "Remove recipient",
+                                                    tint = RivoColors.Error,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Expiry chips
+                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Expiry",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = RivoColors.PrimaryText,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                0 to "Never",
+                                7 to "7 days",
+                                30 to "30 days",
+                                90 to "90 days",
+                                365 to "1 year",
+                            ).forEach { (days, label) ->
+                                FilterChip(
+                                    selected = expiryDays == days,
+                                    onClick = { expiryDays = days },
+                                    label = { Text(label) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RivoColors.SoftPurple,
+                                        selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            if (writing || launchingSaf) return@Button
+                            if (passwordProtectEnabled && password.length < 6) {
+                                passwordError = "Password must be at least 6 characters"
+                                return@Button
+                            }
+                            val suggested = deriveExportFileName(fileTitle)
+                            launchingSaf = true
+                            exportCancelledMessage = null
+                            exportErrorMessage = null
+                            runCatching {
+                                createDocumentLauncher.launch(suggested)
+                            }.onFailure { err ->
+                                launchingSaf = false
+                                exportErrorMessage = "Could not open file picker: ${err.message ?: "unavailable"}"
+                            }
+                        },
+                        enabled = !writing && !launchingSaf,
+                        colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("export_submit_button"),
+                    ) {
+                        if (writing) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Encrypting…", color = Color.White, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Filled.FileDownload, contentDescription = null, tint = Color.White)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Export .rivo", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (recipients.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = RivoColors.WarningTintBg,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("export_recipient_self_warning"),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Warning,
+                                    contentDescription = null,
+                                    tint = RivoColors.Warning,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Only the selected devices will be able to decrypt this file. Keep a copy if you need it too — add your own token as a recipient as well.",
+                                    fontSize = 12.sp,
+                                    color = RivoColors.PrimaryText,
+                                    lineHeight = 16.sp,
+                                )
+                            }
+                        }
+                    }
+
+                    exportSuccessMessage?.let { msg ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = RivoColors.Success)
+                            Text(msg, color = RivoColors.Success, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
+                    }
+                    exportCancelledMessage?.let { msg ->
+                        Text(msg, color = RivoColors.SecondaryText, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    }
+                    exportErrorMessage?.let { msg ->
+                        Text(msg, color = RivoColors.Error, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     }
                 }
 
-                exportSuccessMessage?.let { msg ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = RivoColors.Success)
-                        Text(msg, color = RivoColors.Success, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    }
-                }
-                exportCancelledMessage?.let { msg ->
-                    Text(msg, color = RivoColors.SecondaryText, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                }
-                exportErrorMessage?.let { msg ->
-                    Text(msg, color = RivoColors.Error, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
+}
+
+internal fun deriveExportFileName(title: String): String {
+    val trimmed = title.trim()
+    val base = if (trimmed.isEmpty()) {
+        "rivo-export"
+    } else {
+        trimmed.replace(Regex("[^A-Za-z0-9._-]+"), "-")
+            .lowercase(Locale.US)
+            .ifEmpty { "rivo-export" }
+    }
+    return "$base.rivo"
 }
 
 private fun queryFileName(context: android.content.Context, uri: Uri): String? {

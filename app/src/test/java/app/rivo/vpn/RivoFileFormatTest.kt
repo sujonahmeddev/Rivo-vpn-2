@@ -2,12 +2,28 @@ package app.rivo.vpn.core.fileformat
 
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.DeviceTokenCodec
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
 
 class RivoFileFormatTest {
+
+    private val tokenDeviceA = DeviceTokenCodec.deriveToken(ByteArray(32) { 0x0A.toByte() })
+    private val tokenDeviceB = DeviceTokenCodec.deriveToken(ByteArray(32) { 0x0B.toByte() })
 
     private fun sampleConfig(name: String = "Server One"): VpnConfig = VpnConfig(
         id = "cfg-1",
@@ -26,7 +42,7 @@ class RivoFileFormatTest {
     )
 
     @Test
-    fun `write rejects short or empty password`() {
+    fun `write rejects short or empty password when password is non-null, and rejects invalid recipient`() {
         assertThrows(IllegalArgumentException::class.java) {
             RivoFileFormat.write(
                 configs = listOf(sampleConfig()),
@@ -39,6 +55,31 @@ class RivoFileFormatTest {
                 options = RivoExportOptions(title = "Blank", password = ""),
             )
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            RivoFileFormat.write(
+                configs = listOf(sampleConfig()),
+                options = RivoExportOptions(title = "BadToken", password = null, recipients = listOf("bad-token")),
+            )
+        }
+    }
+
+    @Test
+    fun `open export writes ENTRY_OPEN and unlocks without password or device token`() {
+        val bytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig()),
+            options = RivoExportOptions(title = "Open Pack", password = null, recipients = emptyList()),
+        )
+
+        // Secrets inside payload must still be encrypted at rest
+        assertEquals(-1, bytes.indexOfSubArray("secret-password".toByteArray(Charsets.UTF_8)))
+
+        val res = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = null)
+        assertTrue(res is RivoReadResult.Success)
+        val success = res as RivoReadResult.Success
+        assertEquals("Open Pack", success.title)
+        assertEquals(1, success.configs.size)
+        assertFalse(success.viaPassword)
+        assertFalse(success.viaRecipient)
     }
 
     @Test
@@ -50,20 +91,84 @@ class RivoFileFormatTest {
 
         assertEquals(
             RivoReadResult.PasswordRequired,
-            RivoFileFormat.read(bytes, password = null),
+            RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = null),
         )
         assertEquals(
             RivoReadResult.BadPassword,
-            RivoFileFormat.read(bytes, password = "wrong-password"),
+            RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = "wrong-password"),
         )
 
-        val ok = RivoFileFormat.read(bytes, password = "correct-horse-battery")
+        val ok = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = "correct-horse-battery")
         assertTrue(ok is RivoReadResult.Success)
         val success = ok as RivoReadResult.Success
         assertEquals("Locked", success.title)
         assertEquals(1, success.configs.size)
         assertEquals("Server One", success.configs.first().name)
         assertEquals("secret-password", success.configs.first().password)
+        assertTrue(success.viaPassword)
+        assertFalse(success.viaRecipient)
+    }
+
+    @Test
+    fun `recipient-only export unlocks for matching device and returns AccessDenied for other devices`() {
+        val bytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(name = "Device A Node")),
+            options = RivoExportOptions(
+                title = "Recipient Pack",
+                password = null,
+                recipients = listOf(tokenDeviceA),
+            ),
+        )
+
+        // Matching device token unlocks immediately without password
+        val okA = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = null)
+        assertTrue(okA is RivoReadResult.Success)
+        val successA = okA as RivoReadResult.Success
+        assertEquals("Recipient Pack", successA.title)
+        assertEquals("Device A Node", successA.configs.first().name)
+        assertTrue(successA.viaRecipient)
+        assertFalse(successA.viaPassword)
+
+        // Non-matching device token gets AccessDenied (and no password prompt since password wasn't enabled)
+        val deniedB = RivoFileFormat.read(bytes, deviceToken = tokenDeviceB, password = null)
+        assertEquals(RivoReadResult.AccessDenied, deniedB)
+
+        val deniedNull = RivoFileFormat.read(bytes, deviceToken = null, password = null)
+        assertEquals(RivoReadResult.AccessDenied, deniedNull)
+    }
+
+    @Test
+    fun `password plus recipient export prioritizes recipient, falls back to password for non-recipient`() {
+        val bytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(name = "Hybrid Node")),
+            options = RivoExportOptions(
+                title = "Hybrid Pack",
+                password = "hybrid-password",
+                recipients = listOf(tokenDeviceA),
+            ),
+        )
+
+        // Recipient unlocks directly via token without password
+        val resA = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = null)
+        assertTrue(resA is RivoReadResult.Success)
+        val successA = resA as RivoReadResult.Success
+        assertTrue(successA.viaRecipient)
+        assertFalse(successA.viaPassword)
+
+        // Non-recipient gets PasswordRequired, then unlocks via password
+        assertEquals(
+            RivoReadResult.PasswordRequired,
+            RivoFileFormat.read(bytes, deviceToken = tokenDeviceB, password = null),
+        )
+        assertEquals(
+            RivoReadResult.BadPassword,
+            RivoFileFormat.read(bytes, deviceToken = tokenDeviceB, password = "wrong-password"),
+        )
+        val resB = RivoFileFormat.read(bytes, deviceToken = tokenDeviceB, password = "hybrid-password")
+        assertTrue(resB is RivoReadResult.Success)
+        val successB = resB as RivoReadResult.Success
+        assertFalse(successB.viaRecipient)
+        assertTrue(successB.viaPassword)
     }
 
     @Test
@@ -79,7 +184,7 @@ class RivoFileFormatTest {
         payloadTampered[payloadTampered.size - 5] = (payloadTampered[payloadTampered.size - 5].toInt() xor 0xFF).toByte()
         assertEquals(
             RivoReadResult.Tampered,
-            RivoFileFormat.read(payloadTampered, password = password),
+            RivoFileFormat.read(payloadTampered, deviceToken = tokenDeviceA, password = password),
         )
 
         // Modify header metadata byte (same length, valid JSON character inside title)
@@ -90,12 +195,12 @@ class RivoFileFormatTest {
         headerTampered[idx] = 'X'.code.toByte()
         assertEquals(
             RivoReadResult.Tampered,
-            RivoFileFormat.read(headerTampered, password = password),
+            RivoFileFormat.read(headerTampered, deviceToken = tokenDeviceA, password = password),
         )
     }
 
     @Test
-    fun `expired file is rejected before payload decryption`() {
+    fun `expired password-protected file returns FileExpired before PasswordRequired`() {
         val now = 1_700_000_000_000L
         val bytes = RivoFileFormat.write(
             configs = listOf(sampleConfig()),
@@ -107,8 +212,32 @@ class RivoFileFormatTest {
         )
         assertEquals(
             RivoReadResult.FileExpired,
-            RivoFileFormat.read(bytes, password = null, nowMs = now),
+            RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = null, nowMs = now),
         )
+    }
+
+    @Test
+    fun `backward compatibility reads legacy pre-change payload containing message field`() {
+        val password = "legacy-password"
+        val legacyBytes = buildLegacyPasswordRivoWithMessage(
+            title = "Legacy Backup",
+            config = sampleConfig(name = "Legacy Node"),
+            password = password,
+            message = "Legacy Message from RIVO",
+        )
+
+        assertEquals(
+            RivoReadResult.PasswordRequired,
+            RivoFileFormat.read(legacyBytes, deviceToken = tokenDeviceA, password = null),
+        )
+        val res = RivoFileFormat.read(legacyBytes, deviceToken = tokenDeviceA, password = password)
+        assertTrue(res is RivoReadResult.Success)
+        val success = res as RivoReadResult.Success
+        assertEquals("Legacy Backup", success.title)
+        assertEquals(1, success.configs.size)
+        assertEquals("Legacy Node", success.configs.first().name)
+        assertTrue(success.viaPassword)
+        assertFalse(success.viaRecipient)
     }
 
     @Test
@@ -129,35 +258,6 @@ class RivoFileFormatTest {
     }
 
     @Test
-    fun `optional Message from RIVO is encrypted inside payload and round-trips cleanly`() {
-        val secretNote = "Welcome from RIVO Support! Keep this secret."
-        val password = "strong-export-password"
-        val configs = listOf(
-            sampleConfig(name = "Node Alpha"),
-            sampleConfig(name = "Node Beta").copy(id = "cfg-2", username = "bob"),
-        )
-        val bytes = RivoFileFormat.write(
-            configs = configs,
-            options = RivoExportOptions(
-                title = "Pack Two",
-                password = password,
-                message = secretNote,
-            ),
-        )
-
-        // Ensure neither the embedded message nor config passwords appear as plaintext in the .rivo bytes
-        assertEquals(-1, bytes.indexOfSubArray(secretNote.toByteArray(Charsets.UTF_8)))
-        assertEquals(-1, bytes.indexOfSubArray("secret-password".toByteArray(Charsets.UTF_8)))
-        assertEquals(-1, bytes.indexOfSubArray(password.toByteArray(Charsets.UTF_8)))
-
-        val res = RivoFileFormat.read(bytes, password = password)
-        assertTrue(res is RivoReadResult.Success)
-        val success = res as RivoReadResult.Success
-        assertEquals(2, success.configs.size)
-        assertEquals(secretNote, success.message)
-    }
-
-    @Test
     fun `invalid configuration inside decrypted payload is rejected atomically`() {
         val validCfg = sampleConfig(name = "Valid Node")
         val invalidCfg = sampleConfig(name = "Broken Key Node").copy(
@@ -175,6 +275,64 @@ class RivoFileFormatTest {
 
         val result = RivoFileFormat.read(bytes, password = password)
         assertTrue(result is RivoReadResult.InvalidFile)
+    }
+
+    private fun buildLegacyPasswordRivoWithMessage(
+        title: String,
+        config: VpnConfig,
+        password: String,
+        message: String,
+    ): ByteArray {
+        val rng = SecureRandom()
+        val salt = ByteArray(32).also { rng.nextBytes(it) }
+        val contentKey = ByteArray(32).also { rng.nextBytes(it) }
+        val json = Json { encodeDefaults = true }
+
+        val wrapKey = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(PBEKeySpec(password.toCharArray(), salt, RivoFileFormat.PBKDF2_ITERATIONS, 256))
+            .encoded
+        val keyNonce = ByteArray(12).also { rng.nextBytes(it) }
+        val keyAux = ByteArray(32)
+        val keyCipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(wrapKey, "AES"), GCMParameterSpec(128, keyNonce))
+            updateAAD(byteArrayOf(RivoFileFormat.ENTRY_PASSWORD) + keyAux)
+        }.doFinal(contentKey)
+
+        val metaJson = json.encodeToString(
+            RivoMetadata(title = title, createdAt = 1_700_000_000_000L, configCount = 1)
+        ).toByteArray(Charsets.UTF_8)
+
+        val header = ByteArrayOutputStream().apply {
+            write("RIVO".toByteArray(Charsets.US_ASCII))
+            write(1)
+            write(RivoFileFormat.FLAG_PASSWORD)
+            write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(RivoFileFormat.PBKDF2_ITERATIONS).array())
+            write(salt)
+            write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(metaJson.size).array())
+            write(metaJson)
+            write(ByteBuffer.allocate(2).order(ByteOrder.BIG_ENDIAN).putShort(1).array())
+            write(byteArrayOf(RivoFileFormat.ENTRY_PASSWORD))
+            write(keyAux)
+            write(keyNonce)
+            write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(keyCipher.size).array())
+            write(keyCipher)
+        }.toByteArray()
+
+        val configsJson = json.encodeToString(listOf(config))
+        val legacyPayloadJson = """{"schema":"rivo/1","message":${json.encodeToString(message)},"configs":$configsJson}"""
+            .toByteArray(Charsets.UTF_8)
+        val payloadNonce = ByteArray(12).also { rng.nextBytes(it) }
+        val payloadCipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(Cipher.ENCRYPT_MODE, SecretKeySpec(contentKey, "AES"), GCMParameterSpec(128, payloadNonce))
+            updateAAD(header)
+        }.doFinal(legacyPayloadJson)
+
+        return ByteArrayOutputStream().apply {
+            write(header)
+            write(payloadNonce)
+            write(ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(payloadCipher.size).array())
+            write(payloadCipher)
+        }.toByteArray()
     }
 
     private fun ByteArray.indexOfSubArray(sub: ByteArray): Int {
