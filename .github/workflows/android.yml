@@ -193,6 +193,44 @@ jobs:
             ls -l "$OUT"
           done
 
+      - name: Pre-download Robolectric android-all jars
+        # Robolectric fetches org.robolectric:android-all-instrumented at test
+        # runtime. Doing it here with retries keeps a flaky Maven Central
+        # connection from turning into a red test run.
+        run: |
+          set -euo pipefail
+          DIR="$RUNNER_TEMP/robolectric-deps"
+          mkdir -p "$DIR"
+          VERSION="$(python3 - <<'PY'
+          import re, pathlib
+          root = pathlib.Path("app/src/test")
+          versions = set()
+          for path in list(root.rglob("*.kt")) + list(root.rglob("*.properties")):
+              for m in re.finditer(r"sdk\s*=?\s*\[?\s*(\d+)", path.read_text()):
+                  versions.add(int(m.group(1)))
+          # Robolectric SDK number -> Android platform for the jars we boot.
+          names = {36: "16-robolectric-13921718-i7", 35: "15-robolectric-12650502-i7",
+                   34: "14-robolectric-10818077-i6", 33: "13-robolectric-9030017-i6",
+                   32: "12.1-robolectric-8229987-i5", 31: "12-robolectric-7732740-i4"}
+          print(" ".join(sorted({names[v] for v in versions if v in names})))
+          PY
+          )"
+          echo "Robolectric runtimes: $VERSION"
+          for V in $VERSION; do
+            URL="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/android-all-instrumented-$V.jar"
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL --retry 3 --retry-delay 5 --max-time 300 -o "$DIR/android-all-instrumented-$V.jar.part" "$URL"; then
+                mv "$DIR/android-all-instrumented-$V.jar.part" "$DIR/android-all-instrumented-$V.jar"
+                echo "downloaded $V ($(stat -c%s "$DIR/android-all-instrumented-$V.jar") bytes)"
+                break
+              fi
+              echo "attempt $attempt for $V failed; retrying"
+              sleep $((attempt * 5))
+            done
+          done
+          ls -l "$DIR"
+          echo "ROBOLECTRIC_DEPS_DIR=$DIR" >> "$GITHUB_ENV"
+
       - name: Run unit tests
         # Never cached: a Kotlin/KSP change must re-run the compile, and this is
         # the step that surfaces the FIRST real Kotlin/Android error.

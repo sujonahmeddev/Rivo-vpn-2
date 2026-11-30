@@ -94,7 +94,16 @@ android {
       isIncludeAndroidResources = true
       // Robolectric boots a full graphics stack per sandbox; a Compose UI
       // suite with eleven-card screens needs more than the default heap.
-      all { it.maxHeapSize = "2g" }
+      all {
+        it.maxHeapSize = "2g"
+        // Robolectric resolves its android-all jar itself at test runtime. CI
+        // pre-downloads it (with retries) into this directory so a flaky
+        // Maven Central connection cannot fail the whole job.
+        val robolectricDeps = System.getenv("ROBOLECTRIC_DEPS_DIR")
+        if (!robolectricDeps.isNullOrBlank()) {
+          it.systemProperty("robolectric.dependency.dir", robolectricDeps)
+        }
+      }
     }
   }
 
