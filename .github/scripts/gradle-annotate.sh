@@ -28,6 +28,13 @@ if [ "$RC" -ne 0 ]; then
         echo "::error::${clean}"
       done
   echo "::endgroup::"
+  echo "::group::Failing tests"
+  grep -E '^[A-Za-z0-9_.$]+ > .*(FAILED|PASSED)?$|There were failing tests|AssertionError|ComparisonFailure|expected:|FAILED' "$LOG" \
+    | tail -20 \
+    | while IFS= read -r line; do
+        echo "::error::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
+      done
+  echo "::endgroup::"
   echo "::group::Failing tasks"
   grep -E '^> Task .*(FAILED|SKIPPED)$|^BUILD FAILED' "$LOG" | tail -15 | while IFS= read -r line; do
     echo "::error::$(printf '%s' "$line" | tr -d '\r' | cut -c1-900)"
