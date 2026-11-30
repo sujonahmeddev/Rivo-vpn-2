@@ -125,6 +125,21 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithTag("bottom_bar_add_button").assertIsDisplayed()
     }
 
+    @Test
+    fun `import dialog opens for a queued password-protected file`() {
+        capIdlingTimeout()
+        val app = ApplicationProvider.getApplicationContext<RivoApplication>()
+        val graph = app.appGraph
+        val bytes = RivoFileFormat.write(
+            configs = listOf(sampleConfig(id = "stage-1", name = "Stage Tunnel")),
+            options = RivoExportOptions(title = "Stage Pack", password = "stage-password"),
+        )
+        graph.enqueueImportUris(
+            listOf(Uri.fromFile(File(app.cacheDir, "stage.rivo").apply { writeBytes(bytes) })),
+        )
+        waitForText("Password-protected file")
+    }
+
     /**
      * Polls for [text] while stepping the Compose clock manually. Used by tests
      * that disable autoAdvance because a screen shows a continuously animating
