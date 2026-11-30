@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -140,8 +141,26 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithText(text).assertIsDisplayed()
     }
 
+    /** Emits the current semantics tree as CI annotations (chunked). */
+    private fun dumpUi(label: String) {
+        val tree = runCatching { composeRule.onRoot().printToString() }.getOrElse { "<no tree: $it>" }
+        val flat = tree.replace("\n", " | ")
+        flat.chunked(900).take(6).forEachIndexed { index, chunk ->
+            println("::error::DIAG $label [$index] $chunk")
+        }
+    }
+
     @Test
     fun `clicking Import handles password, open, recipient authorized, access denied, expired before password, duplicate, and invalid copy`() {
+        try {
+            importFlowBody()
+        } catch (t: Throwable) {
+            dumpUi("import-flow")
+            throw t
+        }
+    }
+
+    private fun importFlowBody() {
         // autoAdvance (idle synchronisation) stays on so taps are dispatched
         // normally; the import progress indicator is a determinate one, so it
         // settles and never blocks idleness.

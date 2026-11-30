@@ -96,6 +96,12 @@ android {
       // suite with eleven-card screens needs more than the default heap.
       all {
         it.maxHeapSize = "2g"
+        // Surface test stdout in the CI step log; the suite prints ::error::
+        // annotations when it wants to explain a failure (see PlusFlow test).
+        it.testLogging {
+          showStandardStreams = true
+          events("failed", "skipped")
+        }
         // Robolectric resolves its android-all jar itself at test runtime. CI
         // pre-downloads it (with retries) into this directory so a flaky
         // Maven Central connection cannot fail the whole job.
