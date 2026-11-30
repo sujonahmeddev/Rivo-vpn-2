@@ -213,7 +213,7 @@ class ImportFlowHeadlessTest {
 
             val imported = repo.importConfigs(success.configs).imported.single()
             assertEquals(VpnProtocol.VLESS, imported.protocol)
-            assertTrue(imported.locked)
+            assertTrue("locked not applied", imported.locked)
             assertEquals("Channel notice", imported.sourceMessage)
             assertEquals("https://example.org", imported.sourceLink)
             assertNotNull(imported.uuid)
