@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import app.rivo.vpn.core.model.VpnConfig
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,9 +52,12 @@ class SelectProtocolUiRobolectricTest {
         openSelectProtocol()
         composeRule.onNodeWithTag("protocol_card_vless").performScrollTo().performClick()
         composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
-        composeRule.onNodeWithText("VLESS").assertIsDisplayed()
-        composeRule.onNodeWithTag("field_uuid").assertIsDisplayed()
+        // Assert on the editor's own controls: the Select Protocol list is still
+        // in the back stack and also contains the text "VLESS", and this test
+        // must not depend on which copy is on top.
         composeRule.onNodeWithTag("editor_paste_link").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_save_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("field_${VpnConfig.KEY_UUID}").assertIsDisplayed()
     }
 
     @Test

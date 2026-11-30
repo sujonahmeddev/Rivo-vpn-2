@@ -96,7 +96,9 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithTag("plus_option_custom").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Select Protocol").assertIsDisplayed()
+        // Once per navigation: the PlusMenu ignores taps inside its 400 ms
+        // debounce window, which only matters when a test re-enters the menu.
+        composeRule.onNodeWithTag("select_protocol_title").assertIsDisplayed()
         composeRule.onNodeWithText("DNSTT + SSH").assertIsDisplayed()
 
         composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
@@ -109,7 +111,7 @@ class PlusFlowRobolectricTest {
         // Back from Editor -> Protocol Selection -> Plus Menu -> Home
         composeRule.onNodeWithTag("editor_back").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Select Protocol").assertIsDisplayed()
+        composeRule.onNodeWithTag("select_protocol_title").assertIsDisplayed()
 
         composeRule.onNodeWithTag("add_vpn_back").performScrollTo().performClick()
         composeRule.waitForIdle()

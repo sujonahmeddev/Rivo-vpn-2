@@ -112,9 +112,11 @@ class RivoPersistenceAndServiceRobolectricTest {
     }
 
     @Test
-    fun `manifest declares minSdk 24 targetSdk 34 VpnService permission and BootReceiver`() {
+    fun `manifest declares minSdk 23 targetSdk 34 VpnService permission and BootReceiver`() {
         val appInfo = context.applicationInfo
-        assertEquals(24, appInfo.minSdkVersion)
+        // Android 6.0 (API 23) is the floor: the four ABIs and the replacement
+        // of API-26 base64 keep every dependency usable at this level.
+        assertEquals(23, appInfo.minSdkVersion)
         assertEquals(34, appInfo.targetSdkVersion)
 
         val pm = context.packageManager

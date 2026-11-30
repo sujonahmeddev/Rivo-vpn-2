@@ -247,6 +247,7 @@ fun AddVpnScreen(
 
             Text(
                 text = "Select Protocol",
+                modifier = Modifier.testTag("select_protocol_title"),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = RivoColors.PrimaryText,
