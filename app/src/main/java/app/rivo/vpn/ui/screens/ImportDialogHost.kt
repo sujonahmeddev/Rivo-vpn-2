@@ -366,8 +366,15 @@ fun ImportDialogHost(graph: AppGraph) {
                                 color = RivoColors.PrimaryText,
                             )
                             state.imported.take(6).forEach { cfg ->
+                                // A locked configuration must not reveal which protocol
+                                // it is; the label was hardcoded to "DNSTT + SSH" for
+                                // every protocol, which both lied and leaked.
                                 Text(
-                                    text = "• ${cfg.name} — DNSTT + SSH",
+                                    text = if (cfg.locked) {
+                                        "• ${cfg.name} — locked"
+                                    } else {
+                                        "• ${cfg.name} — ${cfg.protocol.displayName}"
+                                    },
                                     fontSize = 12.sp,
                                     color = RivoColors.PrimaryText,
                                 )

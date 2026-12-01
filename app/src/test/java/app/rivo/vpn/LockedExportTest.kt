@@ -1,0 +1,90 @@
+package app.rivo.vpn
+
+import app.rivo.vpn.core.fileformat.RivoExportOptions
+import app.rivo.vpn.core.fileformat.RivoFileFormat
+import app.rivo.vpn.core.fileformat.RivoReadResult
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A locked file must be *usable but not readable*.
+ *
+ * The recipient can import it and connect, but must never see the protocol,
+ * address, username or password, and must never be able to re-export those
+ * values in a viewable form.
+ */
+class LockedExportTest {
+
+    private fun config(name: String = "Office", locked: Boolean = false) = VpnConfig(
+        id = "cfg-1",
+        name = name,
+        protocol = VpnProtocol.VLESS,
+        host = "secret.example.com",
+        port = 443,
+        username = "user",
+        password = "super-secret",
+        locked = locked,
+        extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIVATE"),
+        protocolData = mapOf(VpnConfig.KEY_UUID to "11111111-2222-3333-4444-555555555555"),
+    )
+
+    private fun options(locked: Boolean) = RivoExportOptions(
+        title = "Shared",
+        password = null,
+        locked = locked,
+    )
+
+    private fun read(bytes: ByteArray) = RivoFileFormat.read(bytes)
+
+    @Test
+    fun `locking an export marks every config locked`() {
+        val file = RivoFileFormat.write(listOf(config()), options(locked = true))
+        val result = read(file)
+        assertTrue("Expected a readable file, got $result", result is RivoReadResult.Success)
+        val cfg = (result as RivoReadResult.Success).configs.single()
+        assertTrue("Every config in a locked file must be locked", cfg.locked)
+    }
+
+    @Test
+    fun `a locked config can never be re-exported as viewable`() {
+        // Regression: exporting an already-locked config with the switch off wrote
+        // `locked = false` into the payload, leaking protocol and credentials.
+        val file = RivoFileFormat.write(listOf(config(locked = true)), options(locked = false))
+        val cfg = (read(file) as RivoReadResult.Success).configs.single()
+        assertTrue("Locking must only ever be added, never removed", cfg.locked)
+    }
+
+    @Test
+    fun `an unlocked export stays readable`() {
+        val file = RivoFileFormat.write(listOf(config()), options(locked = false))
+        val cfg = (read(file) as RivoReadResult.Success).configs.single()
+        assertEquals(false, cfg.locked)
+        assertEquals("secret.example.com", cfg.host)
+    }
+
+    @Test
+    fun `a locked config hides its endpoint and protocol label`() {
+        val file = RivoFileFormat.write(listOf(config()), options(locked = true))
+        val cfg = (read(file) as RivoReadResult.Success).configs.single()
+
+        // The summary the list and sheet show never contains host:port or username.
+        assertEquals("Locked configuration", cfg.safeSummary)
+        assertTrue(!cfg.safeSummary.contains("secret.example.com"))
+        assertNotNull(cfg.protocol) // needed to run, must not be shown by the UI
+    }
+
+    @Test
+    fun `the source message and link are not carried into the file`() {
+        val file = RivoFileFormat.write(
+            listOf(config().copy(sourceMessage = "from @someone", sourceLink = "https://x")),
+            options(locked = true),
+        )
+        val cfg = (read(file) as RivoReadResult.Success).configs.single()
+        assertEquals(null, cfg.sourceMessage)
+        assertEquals(null, cfg.sourceLink)
+    }
+}

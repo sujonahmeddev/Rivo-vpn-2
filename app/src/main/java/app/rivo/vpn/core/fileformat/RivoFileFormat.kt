@@ -201,6 +201,12 @@ object RivoFileFormat {
                     it.copy(
                         // Protocol is carried as-is (older readers ignore the
                         // extra keys and keep working for DNSTT payloads).
+                        //
+                        // `|| it.locked` is the important half: a locked config may
+                        // never be re-exported as viewable, otherwise the export
+                        // switch alone would decide whether the recipient can read
+                        // the credentials. Locking can only be added here, never
+                        // removed.
                         locked = it.locked || options.locked,
                         sourceMessage = null,
                         sourceLink = null,
