@@ -20,6 +20,9 @@ class SingBoxConfigBuilderTest {
 
     private val uuid = "bf000d23-0752-40b4-affe-68f7707a9661"
 
+    /** A real-shaped X25519 key: 43 base64url characters, not a placeholder. */
+    private val realRealityKey = "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0"
+
     private fun vless() = VpnConfig(
         name = "Edge",
         protocol = VpnProtocol.VLESS,
@@ -31,7 +34,7 @@ class SingBoxConfigBuilderTest {
             VpnConfig.KEY_SECURITY to "reality",
             VpnConfig.KEY_SNI to "edge.example.com",
             VpnConfig.KEY_FINGERPRINT to "chrome",
-            VpnConfig.KEY_REALITY_PUBLIC_KEY to "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
+            VpnConfig.KEY_REALITY_PUBLIC_KEY to realRealityKey,
             VpnConfig.KEY_REALITY_SHORT_ID to "ab12",
         ),
     )
@@ -76,7 +79,7 @@ class SingBoxConfigBuilderTest {
         assertEquals(true, tls.bool("enabled"))
         assertEquals("edge.example.com", tls.str("server_name"))
         val reality = tls.obj("reality")!!
-        assertEquals("PUBKEY", reality.str("public_key"))
+        assertEquals(realRealityKey, reality.str("public_key"))
         assertEquals("ab12", reality.str("short_id"))
         assertEquals("chrome", tls.obj("utls")!!.str("fingerprint"))
         assertEquals("ws", out.obj("transport")!!.str("type"))

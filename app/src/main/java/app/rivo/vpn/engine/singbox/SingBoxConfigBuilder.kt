@@ -538,7 +538,7 @@ object SingBoxConfigBuilder {
                 "Proxy type must be one of ${ConfigSubtype.PROXY_VARIANTS.joinToString { it.displayName }}"
             )
         }
-        val type = if (subtype == ConfigSubtype.HTTP) "http" else "socks"
+        val type = if (subtype == ConfigSubtype.HTTP || subtype == ConfigSubtype.HTTPS) "http" else "socks"
         var node = base(config, type)
         if (type == "socks") {
             node = node.with("version", str(subtype.proxySocksVersion))
@@ -573,7 +573,9 @@ object SingBoxConfigBuilder {
             val (host, port) = Formatters.parseHostAndOptionalPort(raw, config.port)
             if (host.isNotBlank()) return host to (port ?: config.port)
         }
-        return config.host.trim() to config.port.coerceIn(1, 65535)
+        // No clamping: a port outside 1..65535 is reported by the caller rather
+        // than silently becoming a different port.
+        return config.host.trim() to config.port
     }
 
     private fun rawReadinessTargetFromConfig(config: VpnConfig): Pair<String, Int>? {
