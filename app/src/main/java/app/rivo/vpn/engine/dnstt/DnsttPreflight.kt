@@ -43,7 +43,16 @@ object DnsttPreflight {
      * @return a human-readable error, or null when nothing is provably wrong.
      */
     fun check(config: VpnConfig, resolve: (String) -> Boolean): String? {
-        publicKeyProblem(config.publicKey)?.let { return it }
+        resolverProblem(config, resolve)?.let { return it }
+        return publicKeyProblem(config.publicKey)
+    }
+
+    /**
+     * Only the resolver half: does the address dnstt-client will actually dial
+     * resolve? Split out so it can be tested on its own (and so a bad resolver
+     * hostname is reported before a key problem masks it).
+     */
+    fun resolverProblem(config: VpnConfig, resolve: (String) -> Boolean): String? {
 
         val transport = config.dnsTransport.lowercase()
         if (transport == "doh") return null

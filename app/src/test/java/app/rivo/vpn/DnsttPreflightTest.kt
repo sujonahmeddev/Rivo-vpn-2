@@ -121,6 +121,26 @@ class DnsttPreflightTest {
     }
 
     @Test
+    fun `resolverProblem ignores the public key so the resolver is reported first`() {
+        // Split out of check(): a bad resolver hostname must surface even when the
+        // key is also wrong, otherwise the message blames the wrong field.
+        val problem = DnsttPreflight.resolverProblem(
+            config(host = "dns.example.com:53", publicKey = hexKey.take(10)),
+        ) { false }
+        assertTrue("Expected a resolver error, got $problem", problem != null)
+        assertTrue("Must name the DNS field: $problem", problem!!.contains("DNS address"))
+    }
+
+    @Test
+    fun `resolverProblem passes a delegated nameserver with no A record`() {
+        // main's ProtocolEngineFixesTest relies on exactly this contract.
+        val problem = DnsttPreflight.resolverProblem(
+            config(host = "8.8.8.8:53", nameserver = "ns-delegated-no-a-record.invalid"),
+        ) { false }
+        assertNull("A DNSTT nameserver must never fail the resolver check", problem)
+    }
+
+    @Test
     fun `a locked config never leaks a literal into the message`() {
         val result = DnsttPreflight.check(config(host = "dns.example.com:53", locked = true)) { false }
         assertTrue("Expected an error, got $result", result != null)

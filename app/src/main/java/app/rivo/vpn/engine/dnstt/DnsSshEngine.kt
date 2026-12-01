@@ -266,6 +266,16 @@ class DnsSshEngine(
         }
     }
 
+    /**
+     * Resolver-only preflight, kept as the testable entry point that main's
+     * ProtocolEngineFixesTest calls. The logic lives in DnsttPreflight so there is
+     * exactly one implementation; a DNSTT nameserver is never resolved here.
+     */
+    internal fun preflightDnsCheck(config: VpnConfig): String? =
+        DnsttPreflight.resolverProblem(config) { host ->
+            runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
+        }
+
     private fun diagnoseDnsttFailure(process: Process, recentOutput: List<String>): String? {
         val exited = !isProcessAlive(process)
         val tailLines = synchronized(recentOutput) { recentOutput.toList() }
