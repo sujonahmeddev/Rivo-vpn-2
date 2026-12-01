@@ -65,12 +65,14 @@ class DnsSshEngine(
         val localPort = allocateLocalPort()
             ?: return@withContext EngineConnectResult.Failure("Could not allocate a local TCP port for dnstt")
 
-        // dnstt-client has to reach the public resolver and resolve the tunnel's
-        // own nameserver *before* any tunnel exists, and its own sockets cannot be
-        // VpnService.protect()-ed. Doing the lookups here means an unroutable
-        // resolver is reported as a clear DNS failure instead of dnstt dying
-        // silently or spinning forever with no visible reason.
-        val reachabilityError = preflightDnsCheck(config)
+        // dnstt-client has to reach the public resolver before any tunnel exists,
+        // and its own sockets cannot be VpnService.protect()-ed, so a wildcard
+        // resolver hostname is worth catching early. The tunnel nameserver is NOT
+        // resolved here: it is answered inside the tunnel and usually has no
+        // public A record (see DnsttPreflight).
+        val reachabilityError = DnsttPreflight.check(config) { host ->
+            runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
+        }
         if (reachabilityError != null) {
             val msg = if (config.locked) Redactor.redactForLocked(reachabilityError, config) else reachabilityError
             logRepository.error(TAG, msg)
@@ -227,36 +229,6 @@ class DnsSshEngine(
             logRepository.error(TAG, msg)
             EngineConnectResult.Failure(msg)
         }
-    }
-
-    /**
-     * Resolves what dnstt-client will need. Returns a human-readable error, or
-     * null when everything resolves. Only public-DNS *reachability* is checked
-     * via resolution; the actual UDP exchange is left to dnstt.
-     */
-    private fun preflightDnsCheck(config: VpnConfig): String? {
-        val nameserver = config.nameserver.trim()
-        if (nameserver.isNotEmpty()) {
-            val failure = runCatching { InetAddress.getAllByName(nameserver) }.exceptionOrNull()
-            if (failure != null) {
-                return "Cannot resolve the tunnel nameserver \"$nameserver\" (${failure.javaClass.simpleName}). " +
-                    "Check the domain and that this network allows DNS lookups " +
-                    "(some carriers block them until a VPN is up)."
-            }
-        }
-        val transport = config.dnsTransport.lowercase()
-        if (transport != "doh") {
-            val defaultDnsPort = if (transport == "dot") 853 else 53
-            val (hostOnly, _) = Formatters.parseHostAndOptionalPort(config.host, defaultDnsPort)
-            if (hostOnly.isNotBlank()) {
-                val failure = runCatching { InetAddress.getAllByName(hostOnly) }.exceptionOrNull()
-                if (failure != null) {
-                    return "Cannot resolve the DNS address \"$hostOnly\" (${failure.javaClass.simpleName}). " +
-                        "Use an IP address such as 8.8.8.8, or check your connection."
-                }
-            }
-        }
-        return null
     }
 
     private fun diagnoseDnsttFailure(process: Process, recentOutput: List<String>): String? {
