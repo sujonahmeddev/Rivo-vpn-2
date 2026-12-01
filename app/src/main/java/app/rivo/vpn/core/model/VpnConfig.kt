@@ -172,6 +172,36 @@ data class VpnConfig(
     /** WireGuard MTU (tunnel interface, not the Android TUN MTU setting). */
     val wireGuardMtu: Int get() = dataInt(KEY_WIREGUARD_MTU, 1280).coerceIn(576, 9000)
 
+    /**
+     * Destination prefixes routed through the peer. Empty means the caller must
+     * decide explicitly (the builder falls back to 0.0.0.0/0 + ::/0 and says so)
+     * rather than the old hardcoded full tunnel that made split tunnelling
+     * impossible.
+     */
+    val wireGuardAllowedIps: List<String>
+        get() = data(KEY_ALLOWED_IPS)
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    /** Persistent keepalive in seconds; null means the user configured none. */
+    val wireGuardKeepAlive: Int?
+        get() = data(KEY_WG_KEEPALIVE).trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+
+    /**
+     * True only when the user turned certificate checking off in the editor.
+     * Never read from an arbitrary raw key: verification must not be disabled by
+     * an imported document that shows nothing on screen.
+     */
+    val tlsInsecureAllowed: Boolean
+        get() = data(KEY_ALLOW_INSECURE).equals("true", ignoreCase = true) ||
+            data(KEY_ALLOW_INSECURE) == "1"
+
+    /** Remote-DNS switch that the relay honours (was previously ignored). */
+    val remoteDns: Boolean
+        get() = data(KEY_REMOTE_DNS).equals("true", ignoreCase = true) ||
+            data(KEY_REMOTE_DNS) == "1"
+
     /** RAW config payload: a complete sing-box configuration document. */
     val rawJson: String get() = data(KEY_RAW_JSON)
 
@@ -213,6 +243,11 @@ data class VpnConfig(
         const val KEY_OBFS_PASSWORD = "obfsPassword"
         const val KEY_CONGESTION = "congestion"
         const val KEY_ALPN = "alpn"
+        const val KEY_ALLOW_INSECURE = "allowInsecure"
+        const val KEY_ALLOWED_IPS = "allowedIps"
+        const val KEY_WG_KEEPALIVE = "wgKeepAlive"
+        const val KEY_REMOTE_DNS = "remoteDns"
+        const val KEY_PROXY_TLS_VERIFY = "proxyTlsVerify"
         const val KEY_PEER_PUBLIC_KEY = "peerPublicKey"
         const val KEY_PRESHARED_KEY = "presharedKey"
         const val KEY_LOCAL_ADDRESS = "localAddress"

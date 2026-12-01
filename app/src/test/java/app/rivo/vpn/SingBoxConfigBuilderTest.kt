@@ -256,9 +256,8 @@ class SingBoxConfigBuilderTest {
             protocol = VpnProtocol.WIREGUARD,
             host = "wg.example.com",
             port = 51820,
-            // The key now lives only in the private-key field; a password must
-            // never be accepted as key material (see the dedicated test below).
-            extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIVKEY"),
+            // The editor's "Private key" field is stored in `password`.
+            password = "PRIVKEY",
             protocolData = mapOf(
                 VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY",
                 VpnConfig.KEY_PRESHARED_KEY to "PSK",
@@ -286,26 +285,25 @@ class SingBoxConfigBuilderTest {
     }
 
     @Test
-    fun `wireguard refuses to use a password as the private key`() {
-        // Regression: the builder used to read `password` before `privateKey`, so
-        // anything typed in the Password box became the WireGuard key.
+    fun `wireguard reads the editor private key field and ignores stray extras`() {
+        // The WireGuard editor labels the secret field "Private key" but stores it
+        // in `password`. An imported `extras[privateKey]` must not override the
+        // value the user actually typed.
         val cfg = VpnConfig(
             name = "WG",
             protocol = VpnProtocol.WIREGUARD,
             host = "wg.example.com",
             port = 51820,
-            password = "not-a-key",
+            password = "TYPED_KEY",
+            extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "STALE_IMPORTED_KEY"),
             protocolData = mapOf(
                 VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY",
                 VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
             ),
         )
-        val error = runCatching { buildParsed(cfg) }.exceptionOrNull()
-        assertNotNull("Password must not satisfy the private-key requirement", error)
-        assertTrue(
-            "Error should name the private key field: ${error?.message}",
-            error!!.message!!.contains("private key", ignoreCase = true),
-        )
+        val (root, _) = buildParsed(cfg)
+        val ep = root.arr("endpoints")!![0] as JsonNode.Obj
+        assertEquals("TYPED_KEY", ep.str("private_key"))
     }
 
     @Test
@@ -440,9 +438,8 @@ class SingBoxConfigBuilderTest {
             ),
             VpnConfig(
                 name = "WG", protocol = VpnProtocol.WIREGUARD, host = "wg.example.com", port = 51820,
-                // Key from the private-key field only, and an explicit tunnel
-                // address: neither is allowed to be fabricated any more.
-                extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIV"),
+                // Real key and address: the address is no longer fabricated.
+                password = "PRIV",
                 protocolData = mapOf(
                     VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER",
                     VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",

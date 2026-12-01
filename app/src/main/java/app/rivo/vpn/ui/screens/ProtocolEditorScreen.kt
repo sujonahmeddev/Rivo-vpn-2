@@ -1032,6 +1032,12 @@ private fun fieldSpecsFor(protocol: VpnProtocol): List<FieldSpec> {
                 Icons.Filled.Lock, FieldKind.SECRET,
             ),
             FieldSpec(VpnConfig.KEY_LOCAL_ADDRESS, "Local address", "10.7.0.2/32", Icons.Filled.Dns),
+            FieldSpec(
+                VpnConfig.KEY_ALLOWED_IPS, "Allowed IPs", "0.0.0.0/0, ::/0", Icons.Filled.Public,
+            ),
+            FieldSpec(
+                VpnConfig.KEY_WG_KEEPALIVE, "Persistent keepalive (s)", "25", Icons.Filled.Sync,
+            ),
             FieldSpec(VpnConfig.KEY_WIREGUARD_MTU, "MTU", "1280", Icons.Filled.Speed),
         )
         VpnProtocol.PROXY -> listOf(

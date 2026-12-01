@@ -292,10 +292,13 @@ class TunPacketRelay(
         // main's DNS failover, but the stream now uses the port the query was
         // actually addressed to rather than assuming 53, so DoT (853) is not
         // silently downgraded.
+        // The fallback to 1.1.1.1 made remote DNS impossible to honour, and the
+        // user's own resolver was silently overridden whenever it failed. A remote
+        // resolution request now goes only to the configured server.
         val candidates = if (effectiveDnsServer == "1.1.1.1") {
             listOf("1.1.1.1")
         } else {
-            listOf(effectiveDnsServer, "1.1.1.1")
+            listOf(effectiveDnsServer)
         }
         for (targetDns in candidates) {
             var stream: TunnelStream? = null

@@ -227,9 +227,8 @@ class ProtocolModelTest {
             ProtocolValidator.validate(
                 VpnConfig(
                     name = "wg", protocol = VpnProtocol.WIREGUARD, host = "h.example.com", port = 51820,
-                    // Real values: a password no longer satisfies the key field and
-                    // an empty address is no longer replaced with a fabricated one.
-                    extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "priv"),
+                    password = "priv",
+                    // A real address: it is no longer replaced with a fabricated one.
                     protocolData = mapOf(
                         VpnConfig.KEY_PEER_PUBLIC_KEY to "peer",
                         VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",

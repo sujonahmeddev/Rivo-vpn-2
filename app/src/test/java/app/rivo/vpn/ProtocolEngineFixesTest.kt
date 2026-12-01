@@ -526,7 +526,7 @@ class ProtocolEngineFixesTest {
                 protocol = VpnProtocol.WIREGUARD,
                 host = "127.0.0.1",
                 port = 51820,
-                extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIV"),
+                password = "PRIV",
                 protocolData = mapOf(
                     VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER",
                     VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
