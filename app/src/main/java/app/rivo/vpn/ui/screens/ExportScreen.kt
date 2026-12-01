@@ -118,6 +118,9 @@ fun ExportScreen(
 
     var expiryDays by remember { mutableIntStateOf(0) }
     var lockFileEnabled by remember { mutableStateOf(false) }
+    // True when the switch is on because the selection contains a locked config
+    // rather than because the user chose it.
+    var lockForced by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf("") }
     var exportLink by remember { mutableStateOf("") }
     var prefillLoaded by remember { mutableStateOf(false) }
@@ -135,6 +138,13 @@ fun ExportScreen(
         lockFileEnabled = false
 
         val all = graph.configRepository.getAllConfigsOnce()
+        // A locked configuration may be used but never re-shared: exporting it again
+        // wrote a payload whose `locked` flag came from the switch alone, so an
+        // "unlocked" export of a locked config could leak protocol, host and
+        // credentials. Locked configs stay in, still locked, and are never re-exported
+        // as viewable.
+        val hasLocked = all.any { it.locked }
+
         when {
             target == "all" -> {
                 resolvedConfigs = all
@@ -166,6 +176,15 @@ fun ExportScreen(
                 resolvedLabel = "Selection"
             }
         }
+        // Any locked config in the selection forces the export to stay locked.
+        if (hasLocked && !lockFileEnabled) {
+            lockFileEnabled = true
+            lockForced = true
+        } else if (!hasLocked && lockForced) {
+            lockFileEnabled = false
+            lockForced = false
+        }
+
         if (!prefillLoaded) {
             val snap = graph.settingsDataStore.getSnapshot()
             exportMessage = snap.exportMessage
@@ -636,7 +655,11 @@ fun ExportScreen(
                                     color = RivoColors.PrimaryText,
                                 )
                                 Text(
-                                    text = "Usable, but not viewable or editable.",
+                                    text = if (lockForced) {
+                                        "Always on: the selection contains a locked configuration."
+                                    } else {
+                                        "Usable, but not viewable or editable."
+                                    },
                                     fontSize = 12.sp,
                                     color = RivoColors.SecondaryText,
                                 )
@@ -644,7 +667,10 @@ fun ExportScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Switch(
                                 checked = lockFileEnabled,
-                                onCheckedChange = { lockFileEnabled = it },
+                                enabled = !lockForced,
+                                onCheckedChange = {
+                                    if (!lockForced) lockFileEnabled = it
+                                },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = Color.White,
                                     checkedTrackColor = RivoColors.PrimaryPurple,

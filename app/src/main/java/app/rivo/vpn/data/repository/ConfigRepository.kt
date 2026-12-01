@@ -183,6 +183,8 @@ class ConfigRepository(
             collectionId = config.collectionId,
             lastConnectedAt = config.lastConnectedAt,
             connectCount = config.connectCount,
+            // Locked at insert time, never after: importing must not create a
+            // window in which the protocol and credentials are readable in the UI.
             locked = config.locked,
             sourceMessage = config.sourceMessage,
             sourceLink = config.sourceLink,
