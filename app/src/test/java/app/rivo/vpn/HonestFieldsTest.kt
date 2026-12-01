@@ -30,8 +30,8 @@ class HonestFieldsTest {
             "Expected a document, got $outcome",
             outcome is SingBoxConfigBuilder.BuildOutcome.Success,
         )
-        val json = (outcome as SingBoxConfigBuilder.BuildOutcome.Success).result
-        return SimpleJson.parse(json) as JsonNode.Obj
+        val built = (outcome as SingBoxConfigBuilder.BuildOutcome.Success).result
+        return SimpleJson.parse(built.json) as JsonNode.Obj
     }
 
     private fun wireGuard(extra: Map<String, String> = emptyMap(), data: Map<String, String> = emptyMap()) =
