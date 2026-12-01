@@ -234,10 +234,8 @@ class TunPacketRelay(
         serverPort: Int,
         payload: ByteArray,
     ) {
-        val flowKey = FlowKey(clientIp, clientPort, serverIp, serverPort, PROTO_UDP)
-        val flow = udpFlows.computeIfAbsent(flowKey) {
-            UdpFlow(lastUsedAt = System.currentTimeMillis())
-        }
+        val flowKey = FlowKey(IpKey(clientIp), clientPort, IpKey(serverIp), serverPort, PROTO_UDP)
+        val flow = udpFlows.computeIfAbsent(flowKey) { UdpFlow() }
         flow.lastUsedAt = System.currentTimeMillis()
         val channel = flow.channel ?: try {
             engine.openUdp(hostOf(serverIp), serverPort).also { flow.channel = it }
@@ -627,7 +625,8 @@ class TunPacketRelay(
     )
 
     /** One tunneled UDP destination, reused while it stays busy. */
-    private class UdpFlow(var channel: VpnEngine.UdpChannel? = null) {
+    private class UdpFlow {
+        @Volatile var channel: VpnEngine.UdpChannel? = null
         @Volatile var lastUsedAt: Long = System.currentTimeMillis()
     }
 
