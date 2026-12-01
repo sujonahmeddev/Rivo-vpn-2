@@ -87,10 +87,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 /** Neutral name used for a locked export, so the filename reveals nothing. */
 private const val LOCKED_EXPORT_NAME = "Locked RIVO file"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExportScreen(
     target: String,

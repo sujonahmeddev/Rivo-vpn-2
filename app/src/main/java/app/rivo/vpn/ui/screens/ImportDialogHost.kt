@@ -66,6 +66,28 @@ private sealed class ImportDialogState {
     ) : ImportDialogState()
 }
 
+/** Reads at most [limit] bytes, so a huge shared file cannot exhaust memory. */
+private fun readBounded(stream: java.io.InputStream, limit: Int): ByteArray {
+    val buffer = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = stream.read(chunk)
+        if (read <= 0) break
+        total += read
+        if (total > limit) {
+            throw java.io.IOException("File exceeds the $limit byte limit")
+        }
+        buffer.write(chunk, 0, read)
+    }
+    return buffer.toByteArray()
+}
+
+/** Cheap check so an unrelated file is rejected before any parsing. */
+private fun startsWithRivoMagic(bytes: ByteArray): Boolean =
+    bytes.size >= 4 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+        bytes[2] == 'V'.code.toByte() && bytes[3] == 'O'.code.toByte()
+
 @Composable
 fun ImportDialogHost(graph: AppGraph) {
     val context = LocalContext.current
@@ -205,28 +227,6 @@ fun ImportDialogHost(graph: AppGraph) {
             }
         }
     }
-
-    /** Reads at most [limit] bytes, so a huge shared file cannot exhaust memory. */
-    private fun readBounded(stream: java.io.InputStream, limit: Int): ByteArray {
-        val buffer = java.io.ByteArrayOutputStream()
-        val chunk = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val read = stream.read(chunk)
-            if (read <= 0) break
-            total += read
-            if (total > limit) {
-                throw java.io.IOException("File exceeds the $limit byte limit")
-            }
-            buffer.write(chunk, 0, read)
-        }
-        return buffer.toByteArray()
-    }
-
-    /** Cheap check so an unrelated file is rejected before any parsing. */
-    private fun startsWithRivoMagic(bytes: ByteArray): Boolean =
-        bytes.size >= 4 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'V'.code.toByte() && bytes[3] == 'O'.code.toByte()
 
     LaunchedEffect(headUri, headBytes, headLink) {
         when {
