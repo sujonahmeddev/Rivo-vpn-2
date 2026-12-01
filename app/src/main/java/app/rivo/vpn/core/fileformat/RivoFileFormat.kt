@@ -79,6 +79,9 @@ object RivoFileFormat {
     const val MIN_PASSWORD_LENGTH: Int = 6
     const val PAYLOAD_SCHEMA: String = "rivo/1"
 
+    /** Shown instead of a title when the file is locked and carries none. */
+    const val LOCKED_TITLE: String = "Locked RIVO file"
+
     const val FLAG_PASSWORD: Int = 1 shl 0
     const val FLAG_RECIPIENT: Int = 1 shl 1
     const val FLAG_EXPIRY: Int = 1 shl 2
@@ -165,13 +168,21 @@ object RivoFileFormat {
             keyEntries += KeyEntry(ENTRY_OPEN, auxHash, keyNonce, wrappedKey)
         }
 
-        val metadata = RivoMetadata(
-            title = cleanTitle,
-            createdAt = options.createdAt,
-            configCount = configs.size,
-            expiresAt = options.expiresAt,
-            collectionName = options.collectionName?.takeIf { it.isNotBlank() },
-        )
+        // A locked file says nothing about itself. Its title, collection name,
+        // config count and expiry used to sit in the header as plain JSON, so any
+        // other app (or `strings`) could read them without the key. Locked files
+        // now carry an empty metadata block; readers fall back to neutral values.
+        val metadata = if (options.locked) {
+            RivoMetadata(title = "", createdAt = 0L, configCount = 0, expiresAt = null, collectionName = null)
+        } else {
+            RivoMetadata(
+                title = cleanTitle,
+                createdAt = options.createdAt,
+                configCount = configs.size,
+                expiresAt = options.expiresAt,
+                collectionName = options.collectionName?.takeIf { it.isNotBlank() },
+            )
+        }
         val metadataBytes = json.encodeToString(metadata).toByteArray(Charsets.UTF_8)
 
         val headerOut = ByteArrayOutputStream()
@@ -405,7 +416,9 @@ object RivoFileFormat {
         }
 
         return RivoReadResult.Success(
-            title = metadata.title,
+            // Newer locked files carry no title; older ones may still have the
+            // plaintext it was written with. Never surface a locked file's title.
+            title = if (payload.configs.any { it.locked }) LOCKED_TITLE else metadata.title,
             configs = attachedConfigs,
             expiresAt = metadata.expiresAt,
             viaRecipient = viaRecipient,

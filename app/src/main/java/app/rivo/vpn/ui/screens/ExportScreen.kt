@@ -88,6 +88,9 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
+/** Neutral name used for a locked export, so the filename reveals nothing. */
+private const val LOCKED_EXPORT_NAME = "Locked RIVO file"
+
 @Composable
 fun ExportScreen(
     target: String,
@@ -196,7 +199,7 @@ fun ExportScreen(
 
     fun buildExportOptions(now: Long): RivoExportOptions {
         val expiresAt = if (expiryDays > 0) now + expiryDays.toLong() * 86_400_000L else null
-        val titleToWrite = fileTitle.trim().ifBlank { "Rivo export" }
+        val titleToWrite = if (lockForced) LOCKED_EXPORT_NAME else fileTitle.trim().ifBlank { "Rivo export" }
         return RivoExportOptions(
             title = titleToWrite,
             password = if (passwordProtectEnabled) password else null,
@@ -213,7 +216,9 @@ fun ExportScreen(
     val cancelledStatus = stringResource(R.string.export_cancelled_status)
 
     val createDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+        // A named RIVO type lets file managers show the file as Rivo's own and
+        // hand it straight back to the app; it is declared in the manifest too.
+        contract = ActivityResultContracts.CreateDocument("application/x-rivo")
     ) { uri: Uri? ->
         launchingSaf = false
         if (uri == null) {
@@ -356,9 +361,13 @@ fun ExportScreen(
                 if (!resolving && resolvedConfigs.isNotEmpty()) {
                     // File title
                     OutlinedTextField(
-                        value = fileTitle,
-                        onValueChange = { fileTitle = it },
-                        label = { Text("File title") },
+                        // A locked export is named after nothing: its filename is
+                        // visible in any file manager, so config/collection names
+                        // must not appear there.
+                        value = if (lockForced) LOCKED_EXPORT_NAME else fileTitle,
+                        onValueChange = { if (!lockForced) fileTitle = it },
+                        enabled = !lockForced,
+                        label = { Text(if (lockForced) "File title (fixed while locked)" else "File title") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
