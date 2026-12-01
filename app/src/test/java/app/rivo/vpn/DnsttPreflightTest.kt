@@ -24,6 +24,7 @@ class DnsttPreflightTest {
         nameserver: String = "ns-premiusa2.vpnjantit.com",
         transport: String = "udp",
         locked: Boolean = false,
+        publicKey: String = hexKey,
     ) = VpnConfig(
         id = "c1",
         name = "DNSTT Node",
@@ -35,7 +36,7 @@ class DnsttPreflightTest {
         password = "secret",
         extras = mapOf(
             VpnConfig.EXTRA_NAMESERVER to nameserver,
-            VpnConfig.EXTRA_PUBLIC_KEY to hexKey,
+            VpnConfig.EXTRA_PUBLIC_KEY to publicKey,
             VpnConfig.EXTRA_SSH_PORT to "22",
             VpnConfig.EXTRA_DNS_TRANSPORT to transport,
             VpnConfig.EXTRA_TIMEOUT to "15",
@@ -112,7 +113,9 @@ class DnsttPreflightTest {
     @Test
     fun `public key check runs before the DNS check`() {
         // A truncated key must be reported as a key problem, not masked by DNS.
-        val result = DnsttPreflight.check(config(host = "dns.example.com:53")) { false }
+        val result = DnsttPreflight.check(
+            config(host = "dns.example.com:53", publicKey = hexKey.take(40)),
+        ) { false }
         assertTrue("Expected the key error first: $result",
             result != null && result.contains("Public key"))
     }
