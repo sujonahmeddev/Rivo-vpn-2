@@ -13,10 +13,14 @@ import xml.etree.ElementTree as ET
 
 
 def summarise(report_dir: str) -> None:
-    """Print totals first, then per-class counts, as check notices.
+    """Print the totals as a check notice, then per-class counts to stdout.
 
-    Totals are printed before the per-class lines because the Checks API only
-    keeps a limited number of annotations per run.
+    Only the totals become an annotation. The Checks API keeps roughly 30
+    annotations per check run and silently drops the newest ones, and this
+    script runs twice per job (once after the test step, once on failure), so
+    a per-class annotation would spend the whole budget on class names and
+    starve the release evidence that is emitted later in the job (signer
+    fingerprint, APK digests). Per-class counts stay in the step log.
     """
     rows = []
     total = failed = skipped = 0
@@ -32,13 +36,15 @@ def summarise(report_dir: str) -> None:
         failed += bad
         skipped += skip
         name = os.path.basename(path).replace("TEST-", "").replace(".xml", "").split(".")[-1]
-        rows.append("::notice::%s: %d tests, %d failed, %d skipped" % (name, len(cases), bad, skip))
+        # No "::notice::" prefix: these go to the step log only, so they must
+        # not be picked up as annotations (see the docstring for why).
+        rows.append("%s: %d tests, %d failed, %d skipped" % (name, len(cases), bad, skip))
     print(
         "::notice::TEST TOTALS: %d tests, %d failed, %d skipped across %d classes -> %s"
         % (total, failed, skipped, len(rows), "PASSED" if failed == 0 else "FAILED")
     )
     for row in rows:
-        print(row)
+        print("    " + row)
 
 
 def main() -> int:

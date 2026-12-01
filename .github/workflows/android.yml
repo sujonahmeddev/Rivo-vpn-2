@@ -412,12 +412,29 @@ jobs:
             echo "::error::Release APK signed with debug certificate; aborting."
             exit 1
           fi
+          # Surface the certificate identity of the published APK. The signed
+          # artifact is the app's permanent identity, so its SHA-256 fingerprint
+          # must be on the release itself, not buried in a job log.
+          CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | grep -i "certificate SHA-256 digest" | head -n1 | awk '{print $NF}')"
+          if [ -z "$CERT_SHA256" ]; then
+            echo "::error::Could not extract the signer certificate SHA-256 fingerprint."
+            exit 1
+          fi
+          echo "::notice::Release APK signer certificate SHA-256: ${CERT_SHA256}"
           VERSION_TAG="${GITHUB_REF_NAME}"
           OUT_APK="app/build/outputs/apk/release/rivo-vpn-${VERSION_TAG}-universal.apk"
           cp "$APK_PATH" "$OUT_APK"
-          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          # sha256sum's default "<hash>  <path>" format breaks verification for
+          # anyone who downloads the file next to the release (.apk not .apk's
+          # dir). Emit the bare digest plus a filename-only companion, the way
+          # release checksums are normally published.
+          APK_SHA256="$(sha256sum "$OUT_APK" | cut -d' ' -f1)"
+          printf '%s\n' "$APK_SHA256" > "${OUT_APK}.sha256"
+          printf '%s  %s\n' "$APK_SHA256" "$(basename "$OUT_APK")" > "${OUT_APK}.sha256sum"
+          echo "::notice::Release APK ${VERSION_TAG} sha256 ${APK_SHA256}"
           echo "RELEASE_APK=${OUT_APK}" >> "$GITHUB_ENV"
           echo "RELEASE_SHA=${OUT_APK}.sha256" >> "$GITHUB_ENV"
+          echo "RELEASE_SHA2=${OUT_APK}.sha256sum" >> "$GITHUB_ENV"
 
       - name: Clean up temporary keystore
         if: always()
@@ -433,3 +450,4 @@ jobs:
           files: |
             ${{ env.RELEASE_APK }}
             ${{ env.RELEASE_SHA }}
+            ${{ env.RELEASE_SHA2 }}
