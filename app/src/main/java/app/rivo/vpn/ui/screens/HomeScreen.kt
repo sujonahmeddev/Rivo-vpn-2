@@ -356,7 +356,7 @@ fun HomeScreen(
             )
             ConnectionStatus.CONNECTING -> Triple(
                 "Establishing tunnel…",
-                "Authenticating and negotiating keys",
+                connState.connectionStage ?: "Authenticating and negotiating keys",
                 RivoColors.PrimaryPurple,
             )
             ConnectionStatus.CONNECTED -> Triple(

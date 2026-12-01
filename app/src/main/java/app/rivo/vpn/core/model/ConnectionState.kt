@@ -13,6 +13,7 @@ enum class ConnectionStatus {
 data class ConnectionState(
     val status: ConnectionStatus = ConnectionStatus.DISCONNECTED,
     val errorMessage: String? = null,
+    val connectionStage: String? = null,
     val activeConfigId: String? = null,
     val activeConfigName: String? = null,
     val activeHost: String? = null,

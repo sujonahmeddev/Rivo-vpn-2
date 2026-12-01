@@ -56,14 +56,14 @@ class AutoConnectObserver(
         if (registeredDefault) {
             networkCallback = callback
         } else {
-            // Android 6 has no default-network callback; allNetworks +
-            // registerNetworkCallback reports the same capabilities changes.
+            // Android 6 has no default-network callback; register once for any
+            // internet-capable network.
             networkCallback = callback
             runCatching {
-                @Suppress("DEPRECATION")
-                cm.allNetworks.forEach {
-                    runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
-                }
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(request, callback)
             }
         }
     }

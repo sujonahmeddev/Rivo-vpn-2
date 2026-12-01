@@ -41,6 +41,13 @@ class SshOnlyEngine(
         config: VpnConfig,
         timeoutOverrideMs: Int?,
         protector: ((Socket) -> Boolean)?,
+    ): EngineConnectResult = connect(config, timeoutOverrideMs, protector, null)
+
+    override suspend fun connect(
+        config: VpnConfig,
+        timeoutOverrideMs: Int?,
+        protector: ((Socket) -> Boolean)?,
+        onStageChanged: ((String) -> Unit)?,
     ): EngineConnectResult = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         if (config.protocol != VpnProtocol.SSH) {
@@ -50,6 +57,7 @@ class SshOnlyEngine(
         }
         if (config.locked) Redactor.setActiveLockedConfig(config)
 
+        onStageChanged?.invoke("Validating configuration")
         val errors = SshOnlyValidator.validate(config)
         if (errors.isNotEmpty()) {
             val raw = errors.joinToString("; ")
@@ -78,6 +86,10 @@ class SshOnlyEngine(
                 config = config,
                 timeoutMs = timeoutMs,
                 protector = protector,
+                onStageChanged = { stage ->
+                    onStageChanged?.invoke(stage)
+                    logRepository.info(TAG, stage)
+                },
             )
             val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
             logRepository.info(

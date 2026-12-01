@@ -1,7 +1,9 @@
 package app.rivo.vpn.engine.dnstt
 
 import android.util.Base64
+import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -92,10 +94,28 @@ class SshHostKeyStore(
         private const val STORE_FILE_NAME = "rivo_ssh_known_hosts.json"
 
         fun serverIdentityKey(config: VpnConfig): String {
-            val ns = config.nameserver.trim().lowercase(Locale.US)
-            val pub = config.publicKey.trim().lowercase(Locale.US)
-            val sshPort = config.sshPort.trim().ifBlank { "22" }
-            return "dnstt|$ns|$pub|$sshPort"
+            return if (config.protocol == VpnProtocol.SSH) {
+                val (parsedHost, parsedPort) = Formatters.parseHostAndOptionalPort(config.host, config.port)
+                val explicit = config.extras[VpnConfig.EXTRA_SSH_PORT]?.trim()?.toIntOrNull()
+                val embedded = if (parsedPort != null && parsedPort != config.port &&
+                    config.host.trim().removePrefix("[").contains(":")
+                ) {
+                    parsedPort
+                } else {
+                    null
+                }
+                val port = explicit?.takeIf { it in 1..65535 }
+                    ?: embedded?.takeIf { it in 1..65535 }
+                    ?: config.port.takeIf { it in 1..65535 }
+                    ?: 22
+                val host = parsedHost.ifBlank { config.host }.trim().lowercase(Locale.US)
+                "ssh|$host|$port"
+            } else {
+                val ns = config.nameserver.trim().lowercase(Locale.US)
+                val pub = config.publicKey.trim().lowercase(Locale.US)
+                val sshPort = config.sshPort.trim().ifBlank { "22" }
+                "dnstt|$ns|$pub|$sshPort"
+            }
         }
 
         fun formatSha256Fingerprint(key: ByteArray): String {

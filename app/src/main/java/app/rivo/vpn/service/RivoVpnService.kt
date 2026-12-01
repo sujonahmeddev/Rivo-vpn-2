@@ -26,7 +26,9 @@ import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
+import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.engine.VpnEngine
+import app.rivo.vpn.engine.singbox.SingBoxConfigBuilder
 import app.rivo.vpn.net.relay.TunPacketRelay
 import app.rivo.vpn.net.tools.NetworkTools
 import kotlinx.coroutines.CoroutineScope
@@ -124,9 +126,32 @@ class RivoVpnService : VpnService() {
             wasConnectedThisSession = false
             val safeHost = if (config.locked) "Locked configuration" else config.host
             Redactor.setActiveLockedConfig(config)
-            graph.connectionStateHolder.setConnecting(config.id, config.name, safeHost, config.protocol)
-            startForegroundWithNotification("Establishing tunnel…", settings)
+            graph.connectionStateHolder.setConnecting(
+                configId = config.id,
+                configName = config.name,
+                host = safeHost,
+                protocol = config.protocol,
+                stage = "Validating configuration",
+            )
+            startForegroundWithNotification("Validating configuration", settings)
+            graph.logRepository.info(TAG, "Starting VPN service")
+            graph.connectionStateHolder.updateStage("Starting VPN service")
             registerNetworkObserver()
+
+            val validationErrors = ProtocolValidator.validate(config)
+            if (validationErrors.isNotEmpty()) {
+                val rawErr = validationErrors.joinToString("; ")
+                val safeErr = if (config.locked) Redactor.redactForLocked(rawErr, config) else rawErr
+                graph.logRepository.error(TAG, "Connection failed: $safeErr")
+                graph.connectionStateHolder.setFailed(safeErr, config.id, config.name, safeHost, config.protocol)
+                recordFailureHistory(config, safeErr)
+                if (settings.notifyError) {
+                    postErrorNotification(safeErr)
+                }
+                stopForegroundCompat()
+                stopSelf()
+                return@launch
+            }
 
             val ok = establishAndStartTunnel(config, settings, isReconnect = false)
             if (!ok && !userInitiatedStop.get()) {
@@ -154,21 +179,28 @@ class RivoVpnService : VpnService() {
 
             val engine = graph.createVpnEngine(config)
             activeEngine = engine
+            val stageUpdater: (String) -> Unit = { stage ->
+                graph.connectionStateHolder.updateStage(stage)
+                updateNotification(stage, settings)
+            }
             val connectResult = engine.connect(
                 config = config,
                 timeoutOverrideMs = settings.connectTimeoutSeconds * 1000,
                 protector = { sock -> protect(sock) },
+                onStageChanged = stageUpdater,
             )
 
             when (connectResult) {
                 is EngineConnectResult.Success -> {
+                    stageUpdater("Initializing traffic forwarding")
+                    graph.logRepository.info(TAG, "Initializing traffic forwarding")
                     val tun = establishTun(settings, blockingOnly = false)
                     if (tun == null) {
                         cleanupTunnelResources()
                         val err = "Could not establish Android TUN interface — verify VPN permission"
                         if (!isReconnect) {
-                            graph.logRepository.error(TAG, err)
-                            graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost)
+                            graph.logRepository.error(TAG, "Connection failed: $err")
+                            graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost, config.protocol)
                             recordFailureHistory(config, err)
                         }
                         return@withLock false
@@ -196,6 +228,7 @@ class RivoVpnService : VpnService() {
                     relay.start()
 
                     graph.configRepository.recordConnection(config.id, startedAt)
+                    graph.logRepository.info(TAG, "Connected")
                     graph.connectionStateHolder.setConnected(
                         configId = config.id,
                         configName = config.name,
@@ -220,16 +253,12 @@ class RivoVpnService : VpnService() {
                         } else {
                             connectResult.message
                         }
-                        graph.logRepository.error(TAG, "Connect failed: $safeMsg")
+                        graph.logRepository.error(TAG, "Connection failed: $safeMsg")
                         graph.connectionStateHolder.setFailed(
                             safeMsg, config.id, config.name, safeHost, config.protocol,
                         )
                         recordFailureHistory(config, safeMsg)
                     } else {
-                        // A reconnect that fails used to be swallowed: the UI kept
-                        // showing "Reconnecting… / RELINKING" with no reason, and the
-                        // retry loop ran again with no visible cause. Record every
-                        // attempt's reason so the failure is diagnosable.
                         val safeMsg = if (config.locked) {
                             Redactor.redactForLocked(connectResult.message, config)
                         } else {
@@ -253,8 +282,20 @@ class RivoVpnService : VpnService() {
             var lastPingMs = graph.connectionStateHolder.state.value.pingMs
             var pingCounter = 0
 
-            val (hostOnly, portPart) = Formatters.parseHostAndOptionalPort(config.host, config.port)
-            val pingPort = portPart ?: config.port
+            val (hostOnly, pingPort) = when (config.protocol) {
+                VpnProtocol.RAW_JSON, VpnProtocol.WIREGUARD -> {
+                    SingBoxConfigBuilder.readinessDomain(config) to SingBoxConfigBuilder.readinessPort(config)
+                }
+                VpnProtocol.SSH -> {
+                    val (h, p) = Formatters.parseHostAndOptionalPort(config.host, config.port)
+                    val explicit = config.extras[VpnConfig.EXTRA_SSH_PORT]?.trim()?.toIntOrNull()
+                    h to (explicit?.takeIf { it in 1..65535 } ?: p ?: config.port)
+                }
+                else -> {
+                    val (h, p) = Formatters.parseHostAndOptionalPort(config.host, config.port)
+                    h to (p ?: config.port)
+                }
+            }
 
             while (isActive && !userInitiatedStop.get() &&
                 graph.connectionStateHolder.state.value.status == ConnectionStatus.CONNECTED
@@ -459,7 +500,7 @@ class RivoVpnService : VpnService() {
                     result = result,
                 )
             }
-            graph.logRepository.info(TAG, "Tunnel disconnected by user")
+            graph.logRepository.info(TAG, "Disconnected")
             graph.connectionStateHolder.setDisconnected()
             stopForegroundCompat()
             stopSelf()
@@ -492,6 +533,13 @@ class RivoVpnService : VpnService() {
                 .setMtu(settings.mtu)
                 .addDnsServer(settings.dns.ifBlank { "1.1.1.1" })
                 .setBlocking(true)
+
+            // Capture IPv6 traffic in the TUN too so dual-stack LTE/5G or Wi-Fi
+            // networks never leak IPv6 traffic around the VPN tunnel.
+            runCatching {
+                builder.addAddress("fd77::2", 128)
+                builder.addRoute("::", 0)
+            }
 
             if (settings.perAppEnabled && settings.perAppPackages.isNotEmpty()) {
                 if (settings.isIncludeMode) {
@@ -608,14 +656,14 @@ class RivoVpnService : VpnService() {
         if (registered) {
             networkCallback = cb
         } else {
-            // Android 6.0/6.0.1 has no default-network callback: observe the
-            // networks that exist instead (same handlers, same state machine).
+            // Android 6.0/6.0.1 has no default-network callback: register a
+            // single internet network request callback cleanly.
             val legacyCb = LegacyNetworkCallback(cb)
             registeredLegacyNetworks = runCatching {
-                @Suppress("DEPRECATION")
-                cm.allNetworks.forEach { network ->
-                    runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), legacyCb) }
-                }
+                val request = NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build()
+                cm.registerNetworkCallback(request, legacyCb)
                 true
             }.getOrDefault(false)
             if (registeredLegacyNetworks) {

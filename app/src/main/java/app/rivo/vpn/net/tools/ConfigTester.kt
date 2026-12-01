@@ -7,9 +7,9 @@ import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
-import app.rivo.vpn.engine.EngineValidator
 import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.engine.VpnEngine
+import app.rivo.vpn.engine.singbox.SingBoxConfigBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.InetAddress
@@ -113,27 +113,44 @@ object ConfigTester {
         }
 
         // Stage 3: Format
-        val (hostOnly, parsedPort) = Formatters.parseHostAndOptionalPort(config.host, config.port)
+        val (hostOnly, parsedPort) = when (config.protocol) {
+            VpnProtocol.WIREGUARD, VpnProtocol.RAW_JSON ->
+                SingBoxConfigBuilder.readinessDomain(config) to SingBoxConfigBuilder.readinessPort(config)
+            VpnProtocol.SSH -> {
+                val (h, p) = Formatters.parseHostAndOptionalPort(config.host, config.port)
+                val explicit = config.extras[VpnConfig.EXTRA_SSH_PORT]?.trim()?.toIntOrNull()
+                h to (explicit?.takeIf { it in 1..65535 } ?: p ?: config.port)
+            }
+            else -> Formatters.parseHostAndOptionalPort(config.host, config.port)
+        }
+        val rawHasTarget = config.protocol != VpnProtocol.RAW_JSON ||
+            SingBoxConfigBuilder.readinessDomain(config) != "1.1.1.1" ||
+            config.rawJson.contains("\"1.1.1.1\"")
+
         if (earlierFailed) {
             stages += notTestedBecauseEarlierFailed(3, "Format")
         } else {
             val formatErrors = mutableListOf<String>()
-            if (!Formatters.isIpv4Literal(hostOnly) && !Formatters.isIpv6Literal(hostOnly) && !Formatters.isValidHost(hostOnly)) {
-                formatErrors += "Address is not a valid IPv4/IPv6 literal or hostname"
-            }
-            if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
-                if (parsedPort == null || parsedPort !in 1..65535) {
-                    formatErrors += "DNS port must be 1-65535"
+            if (config.protocol == VpnProtocol.RAW_JSON) {
+                formatErrors += ProtocolValidator.rawErrors(config.rawJson)
+            } else {
+                if (!Formatters.isIpv4Literal(hostOnly) && !Formatters.isIpv6Literal(hostOnly) && !Formatters.isValidHost(hostOnly)) {
+                    formatErrors += "Address is not a valid IPv4/IPv6 literal or hostname"
                 }
-            } else if (config.port !in 1..65535) {
-                formatErrors += "Port must be 1-65535"
-            }
-            if (config.protocol == VpnProtocol.DNSTT) {
-                if (!Formatters.isValidDomain(config.nameserver)) {
-                    formatErrors += "Nameserver must be a valid domain"
+                if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
+                    if (parsedPort == null || parsedPort !in 1..65535) {
+                        formatErrors += if (config.protocol == VpnProtocol.DNSTT) "DNS port must be 1-65535" else "SSH port must be 1-65535"
+                    }
+                } else if ((parsedPort ?: config.port) !in 1..65535) {
+                    formatErrors += "Port must be 1-65535"
                 }
-                if (!Formatters.isValidHex64(config.publicKey)) {
-                    formatErrors += "Public key must be 64 hex digits"
+                if (config.protocol == VpnProtocol.DNSTT) {
+                    if (!Formatters.isValidDomain(config.nameserver)) {
+                        formatErrors += "Nameserver must be a valid domain"
+                    }
+                    if (!Formatters.isValidHex64(config.publicKey)) {
+                        formatErrors += "Public key must be 64 hex digits"
+                    }
                 }
             }
             if (formatErrors.isNotEmpty()) {
@@ -146,10 +163,10 @@ object ConfigTester {
             } else {
                 stages += ConfigTestStage(
                     3, "Format", StageStatus.PASS,
-                    if (config.protocol == VpnProtocol.DNSTT) {
-                        "Host, domain, and 64-hex public key formats are valid"
-                    } else {
-                        "Address, port and protocol field formats are valid"
+                    when (config.protocol) {
+                        VpnProtocol.DNSTT -> "Host, domain, and 64-hex public key formats are valid"
+                        VpnProtocol.RAW_JSON -> "RAW sing-box JSON document is valid"
+                        else -> "Address, port and protocol field formats are valid"
                     },
                 )
             }
@@ -206,7 +223,13 @@ object ConfigTester {
             stages += ConfigTestStage(9, "Authentication", StageStatus.BLOCKED, blockedDetail, blockedFix)
         } else {
             // Stage 5: DNS resolution
-            val resolvedAddress = if (Formatters.isIpv4Literal(hostOnly) || Formatters.isIpv6Literal(hostOnly)) {
+            val resolvedAddress = if (!rawHasTarget) {
+                stages += ConfigTestStage(
+                    5, "DNS resolution", StageStatus.PASS,
+                    "No single direct server declared in RAW config — delegated to core routing",
+                )
+                hostOnly
+            } else if (Formatters.isIpv4Literal(hostOnly) || Formatters.isIpv6Literal(hostOnly)) {
                 stages += ConfigTestStage(
                     5, "DNS resolution", StageStatus.PASS,
                     "Host is an IP literal — no resolution needed",
@@ -235,12 +258,17 @@ object ConfigTester {
             // Stage 6: Server reachability
             if (earlierFailed || resolvedAddress == null) {
                 stages += notTestedBecauseEarlierFailed(6, "Server reachability")
+            } else if (!rawHasTarget) {
+                stages += ConfigTestStage(
+                    6, "Server reachability", StageStatus.WARNING,
+                    "RAW config has no single outbound/endpoint target — verifying via engine handshake",
+                )
             } else {
-                val targetPort = if (config.protocol == VpnProtocol.DNSTT) {
-                    parsedPort ?: config.port
-                } else {
-                    config.port
-                }
+                val targetPort = parsedPort ?: config.port
+                val isUdpProtocol = config.protocol == VpnProtocol.HYSTERIA2 ||
+                    config.protocol == VpnProtocol.TUIC ||
+                    config.protocol == VpnProtocol.WIREGUARD ||
+                    (config.protocol == VpnProtocol.DNSTT && config.dnsTransport.equals("udp", ignoreCase = true))
                 val tcpRtt = runCatching {
                     val start = System.nanoTime()
                     Socket().use { s ->
@@ -248,7 +276,17 @@ object ConfigTester {
                     }
                     ((System.nanoTime() - start) / 1_000_000L).coerceAtLeast(1L)
                 }.getOrNull()
-                if (tcpRtt == null) {
+                if (tcpRtt != null) {
+                    stages += ConfigTestStage(
+                        6, "Server reachability", StageStatus.PASS,
+                        "TCP connect succeeded in $tcpRtt ms",
+                    )
+                } else if (isUdpProtocol) {
+                    stages += ConfigTestStage(
+                        6, "Server reachability", StageStatus.WARNING,
+                        "UDP-based ${config.protocol.displayName} does not require TCP connect — verifying via engine handshake",
+                    )
+                } else {
                     stages += ConfigTestStage(
                         6, "Server reachability", StageStatus.FAIL,
                         if (config.locked) {
@@ -263,11 +301,6 @@ object ConfigTester {
                         },
                     )
                     earlierFailed = true
-                } else {
-                    stages += ConfigTestStage(
-                        6, "Server reachability", StageStatus.PASS,
-                        "TCP connect succeeded in $tcpRtt ms",
-                    )
                 }
             }
 
@@ -409,7 +442,12 @@ object ConfigTester {
     fun requiredFieldsFor(config: VpnConfig): List<String> {
         val missing = mutableListOf<String>()
         if (config.name.isBlank()) missing += "Remarks"
-        if (config.host.isBlank()) missing += if (config.protocol == VpnProtocol.DNSTT) "DNS address" else "Address"
+        if (config.protocol != VpnProtocol.RAW_JSON) {
+            val hasEndpoint = config.protocol == VpnProtocol.WIREGUARD && config.endpoint.isNotBlank()
+            if (config.host.isBlank() && !hasEndpoint) {
+                missing += if (config.protocol == VpnProtocol.DNSTT) "DNS address" else "Address"
+            }
+        }
         when (config.protocol) {
             VpnProtocol.DNSTT -> {
                 if (config.nameserver.isBlank()) missing += "Nameserver"
