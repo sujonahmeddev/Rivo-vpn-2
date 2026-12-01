@@ -36,7 +36,9 @@ def summarise(report_dir: str) -> None:
         failed += bad
         skipped += skip
         name = os.path.basename(path).replace("TEST-", "").replace(".xml", "").split(".")[-1]
-        rows.append("::notice::%s: %d tests, %d failed, %d skipped" % (name, len(cases), bad, skip))
+        # No "::notice::" prefix: these go to the step log only, so they must
+        # not be picked up as annotations (see the docstring for why).
+        rows.append("%s: %d tests, %d failed, %d skipped" % (name, len(cases), bad, skip))
     print(
         "::notice::TEST TOTALS: %d tests, %d failed, %d skipped across %d classes -> %s"
         % (total, failed, skipped, len(rows), "PASSED" if failed == 0 else "FAILED")
