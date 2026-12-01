@@ -235,7 +235,11 @@ class TunPacketRelay(
         payload: ByteArray,
     ) {
         val flowKey = FlowKey(IpKey(clientIp), clientPort, IpKey(serverIp), serverPort, PROTO_UDP)
-        val flow = udpFlows.computeIfAbsent(flowKey) { UdpFlow() }
+        // ConcurrentHashMap.computeIfAbsent needs API 24; minSdk is 23, so the
+        // put-if-absent pattern is used instead.
+        val fresh = UdpFlow()
+        val existing = udpFlows.putIfAbsent(flowKey, fresh)
+        val flow = existing ?: fresh
         flow.lastUsedAt = System.currentTimeMillis()
         val channel = flow.channel ?: try {
             engine.openUdp(hostOf(serverIp), serverPort).also { flow.channel = it }
