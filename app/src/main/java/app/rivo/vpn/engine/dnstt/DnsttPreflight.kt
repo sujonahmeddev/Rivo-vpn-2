@@ -20,10 +20,31 @@ import app.rivo.vpn.core.model.VpnConfig
 object DnsttPreflight {
 
     /**
+     * A DNSTT public key is exactly 32 bytes, so its hex form is exactly 64
+     * characters. Anything else makes dnstt-client exit immediately with
+     * "pubkey format error", which is worth catching with a message that names
+     * the field instead of a bare client error.
+     */
+    fun publicKeyProblem(publicKey: String): String? {
+        val key = publicKey.trim()
+        if (key.isEmpty()) return "Public key is required (64 hex digits from 'dnstt-server -gen-key')"
+        if (key.length != 64) {
+            return "Public key must be exactly 64 hex digits, but it has ${key.length} " +
+                "character(s). Re-copy it from the server."
+        }
+        if (!key.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) {
+            return "Public key must contain only hex digits (0-9, a-f)"
+        }
+        return null
+    }
+
+    /**
      * @param resolve returns true when a hostname resolves on this network.
      * @return a human-readable error, or null when nothing is provably wrong.
      */
     fun check(config: VpnConfig, resolve: (String) -> Boolean): String? {
+        publicKeyProblem(config.publicKey)?.let { return it }
+
         val transport = config.dnsTransport.lowercase()
         if (transport == "doh") return null
 

@@ -122,7 +122,10 @@ class TunPacketRelay(
         val payloadLen = (udpLen - 8).coerceAtMost(totalLen - payloadOffset)
         if (payloadLen <= 0) return
 
-        if (dstPort == 53) {
+        // DNS-over-TLS (RFC 7858) is TCP, so it belongs to the TCP relay. Sending
+        // it through the UDP DNS path corrupted it: the first bytes of a TLS
+        // ClientHello were read as a 2-byte DNS message length.
+        if (dstPort == 53 || dstPort == 853) {
             val query = pkt.copyOfRange(payloadOffset, payloadOffset + payloadLen)
             scope.launch {
                 relayDnsOverTunnelTcp(srcIp, srcPort, dstIp, dstPort, query)
@@ -142,7 +145,10 @@ class TunPacketRelay(
     ) {
         var stream: TunnelStream? = null
         try {
-            stream = engine.openStream(effectiveDnsServer, 53)
+            // Resolve against the server the query was actually addressed to. The
+            // global setting was used unconditionally, so changing the DNS setting
+            // changed nothing at all and a per-network resolver was ignored.
+            stream = engine.openStream(effectiveDnsServer, serverPort)
             val lenPrefix = byteArrayOf(
                 ((query.size ushr 8) and 0xFF).toByte(),
                 (query.size and 0xFF).toByte(),

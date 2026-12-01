@@ -87,6 +87,37 @@ class DnsttPreflightTest {
     }
 
     @Test
+    fun `truncated public key is rejected with its actual length`() {
+        // The exact screenshot symptom: a copy that lost characters.
+        val short = hexKey.take(40)
+        val problem = DnsttPreflight.publicKeyProblem(short)
+        assertTrue("Expected an error, got $problem", problem != null)
+        assertTrue("Must state the real length: $problem", problem!!.contains("40"))
+        assertTrue("Must name the field: $problem", problem.contains("Public key"))
+    }
+
+    @Test
+    fun `public key with non-hex characters is rejected`() {
+        val bad = "z" + hexKey.drop(1)
+        val problem = DnsttPreflight.publicKeyProblem(bad)
+        assertTrue("Expected an error, got $problem", problem != null)
+        assertTrue("Must mention hex: $problem", problem!!.contains("hex"))
+    }
+
+    @Test
+    fun `a correct 64 hex public key passes`() {
+        assertNull(DnsttPreflight.publicKeyProblem(hexKey))
+    }
+
+    @Test
+    fun `public key check runs before the DNS check`() {
+        // A truncated key must be reported as a key problem, not masked by DNS.
+        val result = DnsttPreflight.check(config(host = "dns.example.com:53")) { false }
+        assertTrue("Expected the key error first: $result",
+            result != null && result.contains("Public key"))
+    }
+
+    @Test
     fun `a locked config never leaks a literal into the message`() {
         val result = DnsttPreflight.check(config(host = "dns.example.com:53", locked = true)) { false }
         assertTrue("Expected an error, got $result", result != null)
