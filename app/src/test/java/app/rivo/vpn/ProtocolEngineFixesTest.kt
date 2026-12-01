@@ -526,8 +526,11 @@ class ProtocolEngineFixesTest {
                 protocol = VpnProtocol.WIREGUARD,
                 host = "127.0.0.1",
                 port = 51820,
-                password = "PRIV",
-                protocolData = mapOf(VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER"),
+                extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIV"),
+                protocolData = mapOf(
+                    VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER",
+                    VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
+                ),
             )
             val sshCfg = VpnConfig(
                 id = "ssh-best",
