@@ -43,6 +43,7 @@ class SingBoxEngine(
     private val context: Context,
     private val logRepository: LogRepository,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val dnsServerProvider: suspend () -> String = { "1.1.1.1" },
 ) : VpnEngine {
 
     @Volatile
@@ -55,7 +56,7 @@ class SingBoxEngine(
     private var ready = false
 
     @Volatile
-    private var inboundPort: Int = SingBoxConfigBuilder.DEFAULT_INBOUND_PORT
+    internal var inboundPort: Int = 0
 
     @Volatile
     private var readinessHost: String = ""
@@ -70,8 +71,16 @@ class SingBoxEngine(
         config: VpnConfig,
         timeoutOverrideMs: Int?,
         protector: ((Socket) -> Boolean)?,
+    ): EngineConnectResult = connect(config, timeoutOverrideMs, protector, null)
+
+    override suspend fun connect(
+        config: VpnConfig,
+        timeoutOverrideMs: Int?,
+        protector: ((Socket) -> Boolean)?,
+        onStageChanged: ((String) -> Unit)?,
     ): EngineConnectResult = withContext(Dispatchers.IO) {
         val startedAt = clock()
+        onStageChanged?.invoke("Validating configuration")
         if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
             return@withContext EngineConnectResult.Failure(
                 "${config.protocol.displayName} is handled by the built-in engine, not sing-box"
@@ -89,12 +98,10 @@ class SingBoxEngine(
             is LibboxBinaryResult.Found -> binaryResult.executable
         }
 
-        val localPort = (inboundPort.takeIf { it in 1..65535 } ?: allocateLocalPort())
-            ?: return@withContext EngineConnectResult.Failure(
-                "Could not allocate a loopback port for the sing-box core",
-            )
+        val localPort = allocateLocalPort() ?: SingBoxConfigBuilder.DEFAULT_INBOUND_PORT
+        val dnsServer = runCatching { dnsServerProvider() }.getOrDefault("1.1.1.1").ifBlank { "1.1.1.1" }
 
-        val buildResult = SingBoxConfigBuilder.build(config, localPort)
+        val buildResult = SingBoxConfigBuilder.build(config, localPort, dnsServer)
         val built = when (buildResult) {
             is SingBoxConfigBuilder.BuildOutcome.Failure -> {
                 val msg = safeMessage(buildResult.message, config)
@@ -112,6 +119,8 @@ class SingBoxEngine(
 
         val startupTimeoutMs = (timeoutOverrideMs ?: (config.timeout.toIntOrNull()?.times(1000) ?: 15_000))
             .coerceIn(3_000, 120_000)
+
+        onStageChanged?.invoke("Starting ${config.protocol.displayName} tunnel")
 
         logRepository.info(
             TAG,
@@ -147,12 +156,11 @@ class SingBoxEngine(
                 return@withContext EngineConnectResult.Failure(msg)
             }
             if (isInboundListening()) {
+                val remainingMs = (deadline - clock()).coerceAtLeast(500L)
                 val flowOk = if (config.protocol == VpnProtocol.WIREGUARD) {
-                    // WireGuard reports "started" on the core's own log line;
-                    // the inbound is up, so the tunnel is being driven.
-                    true
+                    !hasFatalLogLine()
                 } else {
-                    probeThroughInbound(built.readinessHost, built.readinessPort)
+                    probeThroughInbound(built.readinessHost, built.readinessPort, remainingMs)
                 }
                 if (flowOk) {
                     ready = true
@@ -202,7 +210,7 @@ class SingBoxEngine(
             synchronized(recentOutput) { recentOutput.clear() }
             val pb = ProcessBuilder(binary.absolutePath, "run", "-c", configFile.absolutePath)
             pb.directory(context.filesDir)
-            pb.environment()["ENABLE_DEPRECATED_LEGACY_DNS_SERVERS"] = "true"
+            pb.environment()["TMPDIR"] = context.cacheDir.absolutePath
             pb.redirectErrorStream(true)
             val p = pb.start()
             process = p
@@ -249,26 +257,59 @@ class SingBoxEngine(
         }.getOrDefault(false)
     }
 
+    private fun hasFatalLogLine(): Boolean = synchronized(recentOutput) {
+        recentOutput.any { line ->
+            val lower = line.lowercase()
+            lower.contains("fatal") || lower.contains("error")
+        }
+    }
+
     /**
-     * "Connected" means traffic can flow: open a SOCKS5 CONNECT through the
-     * core to the configured server. Success proves the core is up, the
-     * outbound is dialable and the protocol handshake is accepted.
+     * "Connected" means traffic can actually flow through the local mixed
+     * inbound: open a SOCKS5 CONNECT through [inboundPort] to a reachable
+     * external target (avoiding hairpinning to the server's own port, which fails
+     * on UDP-only protocols such as Hysteria2/TUIC), falling back to the
+     * configured endpoint for isolated/intranet servers.
      */
-    private fun probeThroughInbound(host: String, port: Int): Boolean {
-        return runCatching { openViaSocks5(port, host, port).close() }.isSuccess
+    internal fun probeThroughInbound(
+        readinessHost: String,
+        readinessPort: Int,
+        timeoutBudgetMs: Long = 5_000L,
+    ): Boolean {
+        val socksPort = inboundPort
+        if (socksPort !in 1..65535) return false
+        val probeTimeoutMs = timeoutBudgetMs.coerceIn(500L, 4_000L).toInt()
+        val targets = linkedSetOf(
+            "1.1.1.1" to 443,
+            "8.8.8.8" to 443,
+        )
+        if (readinessHost.isNotBlank() && readinessPort in 1..65535) {
+            targets += readinessHost to readinessPort
+        }
+        for ((targetHost, targetPort) in targets) {
+            if (runCatching { openViaSocks5(socksPort, targetHost, targetPort, probeTimeoutMs).close() }.isSuccess) {
+                return true
+            }
+        }
+        return false
     }
 
     override fun openStream(host: String, port: Int): TunnelStream {
         if (!ready) throw IllegalStateException("sing-box core is not ready")
-        return openViaSocks5(inboundPort, host, port)
+        return openViaSocks5(inboundPort, host, port, 20_000)
     }
 
-    private fun openViaSocks5(socksPort: Int, targetHost: String, targetPort: Int): TunnelStream {
+    private fun openViaSocks5(
+        socksPort: Int,
+        targetHost: String,
+        targetPort: Int,
+        ioTimeoutMs: Int = 20_000,
+    ): TunnelStream {
         val sock = Socket()
         try {
-            sock.soTimeout = 20_000
+            sock.soTimeout = ioTimeoutMs
             sock.tcpNoDelay = true
-            sock.connect(InetSocketAddress("127.0.0.1", socksPort), 5_000)
+            sock.connect(InetSocketAddress("127.0.0.1", socksPort), ioTimeoutMs.coerceAtMost(5_000))
 
             val out = sock.getOutputStream()
             val dis = DataInputStream(sock.getInputStream())

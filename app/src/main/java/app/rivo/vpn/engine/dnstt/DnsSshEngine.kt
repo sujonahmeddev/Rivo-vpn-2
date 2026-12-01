@@ -38,11 +38,23 @@ class DnsSshEngine(
         config: VpnConfig,
         timeoutOverrideMs: Int?,
         protector: ((Socket) -> Boolean)?,
+    ): EngineConnectResult = connect(config, timeoutOverrideMs, protector, null)
+
+    override suspend fun connect(
+        config: VpnConfig,
+        timeoutOverrideMs: Int?,
+        protector: ((Socket) -> Boolean)?,
+        onStageChanged: ((String) -> Unit)?,
     ): EngineConnectResult = withContext(Dispatchers.IO) {
         val startMs = System.currentTimeMillis()
+        fun reportStage(stage: String) {
+            onStageChanged?.invoke(stage)
+            logRepository.info(TAG, stage)
+        }
         if (config.locked) {
             Redactor.setActiveLockedConfig(config)
         }
+        reportStage("Validating configuration")
         val errors = EngineValidator.validate(config)
         if (errors.isNotEmpty()) {
             val msg = errors.joinToString("; ").let {
@@ -65,11 +77,9 @@ class DnsSshEngine(
         val localPort = allocateLocalPort()
             ?: return@withContext EngineConnectResult.Failure("Could not allocate a local TCP port for dnstt")
 
-        // dnstt-client has to reach the public resolver and resolve the tunnel's
-        // own nameserver *before* any tunnel exists, and its own sockets cannot be
-        // VpnService.protect()-ed. Doing the lookups here means an unroutable
-        // resolver is reported as a clear DNS failure instead of dnstt dying
-        // silently or spinning forever with no visible reason.
+        // dnstt-client has to reach the public resolver before any tunnel exists.
+        // Verify the resolver host cleanly before launching dnstt-client.
+        reportStage("Connecting to DNS resolver")
         val reachabilityError = preflightDnsCheck(config)
         if (reachabilityError != null) {
             val msg = if (config.locked) Redactor.redactForLocked(reachabilityError, config) else reachabilityError
@@ -106,6 +116,7 @@ class DnsSshEngine(
         cmd += config.nameserver.trim()
         cmd += "127.0.0.1:$localPort"
 
+        reportStage("Establishing DNSTT tunnel")
         val startTargetLog = if (config.locked) {
             "Starting dnstt-client ($transport via [locked]) on 127.0.0.1:$localPort"
         } else {
@@ -115,7 +126,7 @@ class DnsSshEngine(
 
         val process = try {
             val pb = ProcessBuilder(cmd)
-            pb.environment().clear()
+            pb.environment()["TMPDIR"] = context.cacheDir.absolutePath
             pb.redirectErrorStream(true)
             pb.start()
         } catch (e: Exception) {
@@ -152,8 +163,14 @@ class DnsSshEngine(
         }
 
         try {
-            // Wait up to 15s for the local listener to accept connections.
-            val listenerDeadline = System.currentTimeMillis() + 15_000L
+            val configTimeoutSec = (config.timeout.toIntOrNull() ?: 15).coerceIn(1, 300)
+            val totalBudgetMs = (timeoutOverrideMs ?: (configTimeoutSec * 1000))
+                .toLong()
+                .coerceIn(5_000L, 120_000L)
+            val dnsttWaitMs = (totalBudgetMs * 2L / 3L).coerceAtLeast(10_000L.coerceAtMost(totalBudgetMs))
+
+            // dnstt-client completes KCP + Noise_NK (-pubkey verification) before binding localPort.
+            val listenerDeadline = System.currentTimeMillis() + dnsttWaitMs
             var listenerReady = false
             while (System.currentTimeMillis() < listenerDeadline) {
                 if (!isProcessAlive(process)) {
@@ -173,7 +190,8 @@ class DnsSshEngine(
             }
 
             if (!listenerReady) {
-                val rawDetail = if (!isProcessAlive(process)) {
+                val dnsttDiag = diagnoseDnsttFailure(process, recentOutput)
+                val rawDetail = dnsttDiag ?: if (!isProcessAlive(process)) {
                     val code = runCatching { process.exitValue() }.getOrNull()
                     val tail = synchronized(recentOutput) { recentOutput.lastOrNull() }
                     buildString {
@@ -182,7 +200,7 @@ class DnsSshEngine(
                         if (!tail.isNullOrBlank()) append(": $tail")
                     }
                 } else {
-                    "The dnstt tunnel did not open its local listener on time (see logs for the client's own error)"
+                    "DNSTT tunnel did not complete handshake within ${dnsttWaitMs / 1000}s — verify DNS address, nameserver, and 64-hex public key"
                 }
                 val exitDetail = if (config.locked) Redactor.redactForLocked(rawDetail, config) else rawDetail
                 killProcess()
@@ -191,8 +209,18 @@ class DnsSshEngine(
                 return@withContext EngineConnectResult.Failure(exitDetail)
             }
 
-            val configTimeoutSec = (config.timeout.toIntOrNull() ?: 15).coerceIn(1, 300)
-            val sshTimeoutMs = timeoutOverrideMs ?: (configTimeoutSec * 1000)
+            reportStage("Verifying DNSTT server")
+            if (!isProcessAlive(process)) {
+                val diag = diagnoseDnsttFailure(process, recentOutput)
+                    ?: "DNSTT server verification failed — tunnel process terminated"
+                val exitDetail = if (config.locked) Redactor.redactForLocked(diag, config) else diag
+                killProcess()
+                logRepository.error(TAG, exitDetail)
+                if (config.locked) Redactor.clearActiveLockedSecrets()
+                return@withContext EngineConnectResult.Failure(exitDetail)
+            }
+
+            val sshTimeoutMs = totalBudgetMs.toInt().coerceIn(8_000, 120_000)
 
             sshEngine.connect(
                 localHost = "127.0.0.1",
@@ -200,6 +228,10 @@ class DnsSshEngine(
                 config = config,
                 timeoutMs = sshTimeoutMs,
                 protector = protector,
+                onStageChanged = { stage ->
+                    onStageChanged?.invoke(stage)
+                    logRepository.info(TAG, stage)
+                },
             )
             val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
             val connectedLog = if (config.locked) {
@@ -230,25 +262,21 @@ class DnsSshEngine(
     }
 
     /**
-     * Resolves what dnstt-client will need. Returns a human-readable error, or
-     * null when everything resolves. Only public-DNS *reachability* is checked
-     * via resolution; the actual UDP exchange is left to dnstt.
+     * Resolves what dnstt-client will directly dial (a hostname DNS resolver
+     * when transport is UDP/DoT). Note that the tunnel [config.nameserver]
+     * only needs an NS delegation in real DNSTT setups and frequently has no
+     * A/AAAA record of its own, so we must NOT fail if it does not resolve to
+     * an IP literal.
      */
-    private fun preflightDnsCheck(config: VpnConfig): String? {
-        val nameserver = config.nameserver.trim()
-        if (nameserver.isNotEmpty()) {
-            val failure = runCatching { InetAddress.getAllByName(nameserver) }.exceptionOrNull()
-            if (failure != null) {
-                return "Cannot resolve the tunnel nameserver \"$nameserver\" (${failure.javaClass.simpleName}). " +
-                    "Check the domain and that this network allows DNS lookups " +
-                    "(some carriers block them until a VPN is up)."
-            }
-        }
+    internal fun preflightDnsCheck(config: VpnConfig): String? {
         val transport = config.dnsTransport.lowercase()
         if (transport != "doh") {
             val defaultDnsPort = if (transport == "dot") 853 else 53
             val (hostOnly, _) = Formatters.parseHostAndOptionalPort(config.host, defaultDnsPort)
-            if (hostOnly.isNotBlank()) {
+            if (hostOnly.isNotBlank() &&
+                !Formatters.isIpv4Literal(hostOnly) &&
+                !Formatters.isIpv6Literal(hostOnly)
+            ) {
                 val failure = runCatching { InetAddress.getAllByName(hostOnly) }.exceptionOrNull()
                 if (failure != null) {
                     return "Cannot resolve the DNS address \"$hostOnly\" (${failure.javaClass.simpleName}). " +

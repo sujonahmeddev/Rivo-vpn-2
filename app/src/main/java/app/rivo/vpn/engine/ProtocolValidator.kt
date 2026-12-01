@@ -25,8 +25,15 @@ object ProtocolValidator {
         return when (config.protocol) {
             VpnProtocol.DNSTT -> EngineValidator.validate(config)
             VpnProtocol.SSH -> SshOnlyValidator.validate(config)
+            VpnProtocol.RAW_JSON -> validateRawMeta(config) + validateSingBoxProtocol(config)
             else -> validateHostPort(config) + validateSingBoxProtocol(config)
         }
+    }
+
+    private fun validateRawMeta(config: VpnConfig): List<String> {
+        val errors = mutableListOf<String>()
+        if (config.name.isBlank()) errors += "Remarks must not be empty"
+        return errors
     }
 
     /** Address/host required, port 1-65535 — common to every new protocol. */
@@ -120,7 +127,9 @@ object ProtocolValidator {
                 if (config.password.isBlank()) errors += "Password must not be empty"
             }
             VpnProtocol.WIREGUARD -> {
-                if (config.password.isBlank()) errors += "Private key must not be empty"
+                if (config.password.isBlank() && config.privateKey.isBlank()) {
+                    errors += "Private key must not be empty"
+                }
                 if (config.peerPublicKey.isBlank()) errors += "Peer public key must not be empty"
                 if (config.wireGuardMtu !in 576..9000) errors += "MTU must be between 576 and 9000"
                 if (config.localAddress.isBlank()) errors += "Local address must not be empty"

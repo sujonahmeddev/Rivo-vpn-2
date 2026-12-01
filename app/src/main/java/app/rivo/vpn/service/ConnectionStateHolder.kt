@@ -15,11 +15,18 @@ class ConnectionStateHolder {
     private val _throughputSamples = MutableStateFlow<List<Long>>(emptyList())
     val throughputSamples: StateFlow<List<Long>> = _throughputSamples.asStateFlow()
 
-    fun setConnecting(configId: String, configName: String, host: String, protocol: VpnProtocol) {
+    fun setConnecting(
+        configId: String,
+        configName: String,
+        host: String,
+        protocol: VpnProtocol,
+        stage: String = "Validating configuration",
+    ) {
         _throughputSamples.value = emptyList()
         _state.value = ConnectionState(
             status = ConnectionStatus.CONNECTING,
             errorMessage = null,
+            connectionStage = stage,
             activeConfigId = configId,
             activeConfigName = configName,
             activeHost = host,
@@ -27,16 +34,35 @@ class ConnectionStateHolder {
         )
     }
 
-    fun setReconnecting(configId: String, configName: String, host: String, protocol: VpnProtocol) {
+    fun setReconnecting(
+        configId: String,
+        configName: String,
+        host: String,
+        protocol: VpnProtocol,
+        stage: String = "Reconnecting…",
+    ) {
         _state.update {
             it.copy(
                 status = ConnectionStatus.RECONNECTING,
                 errorMessage = null,
+                connectionStage = stage,
                 activeConfigId = configId,
                 activeConfigName = configName,
                 activeHost = host,
                 activeProtocol = protocol,
             )
+        }
+    }
+
+    fun updateStage(stage: String) {
+        _state.update { current ->
+            if (current.status == ConnectionStatus.CONNECTING ||
+                current.status == ConnectionStatus.RECONNECTING
+            ) {
+                current.copy(connectionStage = stage)
+            } else {
+                current
+            }
         }
     }
 

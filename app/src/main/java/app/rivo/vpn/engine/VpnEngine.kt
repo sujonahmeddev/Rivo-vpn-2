@@ -30,6 +30,13 @@ interface VpnEngine {
         protector: ((Socket) -> Boolean)? = null,
     ): EngineConnectResult
 
+    suspend fun connect(
+        config: VpnConfig,
+        timeoutOverrideMs: Int? = null,
+        protector: ((Socket) -> Boolean)? = null,
+        onStageChanged: ((String) -> Unit)? = null,
+    ): EngineConnectResult = connect(config, timeoutOverrideMs, protector)
+
     fun openStream(host: String, port: Int): TunnelStream
 
     fun disconnect()

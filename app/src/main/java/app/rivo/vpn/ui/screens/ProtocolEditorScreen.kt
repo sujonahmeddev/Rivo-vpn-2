@@ -146,7 +146,11 @@ fun ProtocolEditorScreen(
                 K_HOST -> if (protocol == VpnProtocol.WIREGUARD) config.endpoint else config.host
                 K_PORT -> config.port.toString()
                 K_USERNAME -> config.username
-                K_PASSWORD -> if (protocol == VpnProtocol.WIREGUARD) config.privateKey else config.password
+                K_PASSWORD -> if (protocol == VpnProtocol.WIREGUARD) {
+                    config.password.ifBlank { config.privateKey }
+                } else {
+                    config.password
+                }
                 else -> config.data(spec.key)
             }
         }
@@ -205,9 +209,10 @@ fun ProtocolEditorScreen(
                 extras[VpnConfig.EXTRA_TIMEOUT] = "15"
             }
         }
-        val password = when (protocol) {
-            VpnProtocol.WIREGUARD -> ""
-            else -> values[K_PASSWORD].orEmpty()
+        val password = if (protocol == VpnProtocol.WIREGUARD) {
+            values[K_PASSWORD].orEmpty().trim()
+        } else {
+            values[K_PASSWORD].orEmpty()
         }
         if (protocol == VpnProtocol.WIREGUARD) {
             data[VpnConfig.KEY_PEER_PUBLIC_KEY] = values[VpnConfig.KEY_PEER_PUBLIC_KEY].orEmpty().trim()
@@ -267,7 +272,11 @@ fun ProtocolEditorScreen(
                 K_HOST -> if (protocol == VpnProtocol.WIREGUARD) config.endpoint else config.host
                 K_PORT -> config.port.toString()
                 K_USERNAME -> config.username
-                K_PASSWORD -> if (protocol == VpnProtocol.WIREGUARD) config.privateKey else config.password
+                K_PASSWORD -> if (protocol == VpnProtocol.WIREGUARD) {
+                    config.password.ifBlank { config.privateKey }
+                } else {
+                    config.password
+                }
                 else -> config.data(spec.key)
             }
         }

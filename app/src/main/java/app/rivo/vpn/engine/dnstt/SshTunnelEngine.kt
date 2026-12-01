@@ -8,6 +8,7 @@ import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
+import com.jcraft.jsch.UIKeyboardInteractive
 import com.jcraft.jsch.UserInfo
 import java.io.Closeable
 import java.io.DataInputStream
@@ -44,6 +45,7 @@ class SshTunnelEngine(
         config: VpnConfig,
         timeoutMs: Int,
         protector: ((Socket) -> Boolean)?,
+        onStageChanged: ((String) -> Unit)? = null,
     ) {
         disconnect()
         val jsch = JSch()
@@ -66,6 +68,7 @@ class SshTunnelEngine(
 
         jsch.hostKeyRepository = object : HostKeyRepository {
             override fun check(host: String, key: ByteArray): Int {
+                onStageChanged?.invoke("Verifying SSH host key")
                 if (hostKeyStore != null) {
                     return when (hostKeyStore.check(serverId, key, pinned)) {
                         SshHostKeyStore.CheckOutcome.MATCHED -> HostKeyRepository.OK
@@ -101,6 +104,31 @@ class SshTunnelEngine(
         if (privateKeyPem.isEmpty() && password.isNotEmpty()) {
             sshSession.setPassword(password)
         }
+        sshSession.userInfo = object : UserInfo, UIKeyboardInteractive {
+            override fun getPassphrase(): String? = if (privateKeyPem.isNotEmpty()) password else null
+            override fun getPassword(): String? = if (privateKeyPem.isEmpty()) password else null
+            override fun promptPassword(message: String?): Boolean {
+                onStageChanged?.invoke("Authenticating SSH")
+                return privateKeyPem.isEmpty() && password.isNotEmpty()
+            }
+            override fun promptPassphrase(message: String?): Boolean {
+                onStageChanged?.invoke("Authenticating SSH")
+                return privateKeyPem.isNotEmpty() && password.isNotEmpty()
+            }
+            override fun promptYesNo(message: String?): Boolean = false
+            override fun showMessage(message: String?) {}
+            override fun promptKeyboardInteractive(
+                destination: String?,
+                name: String?,
+                instruction: String?,
+                prompt: Array<out String>?,
+                echo: BooleanArray?,
+            ): Array<String>? {
+                onStageChanged?.invoke("Authenticating SSH")
+                if (prompt == null || prompt.isEmpty() || password.isEmpty()) return null
+                return Array(prompt.size) { password }
+            }
+        }
 
         val props = Properties().apply {
             put("StrictHostKeyChecking", "yes")
@@ -121,10 +149,34 @@ class SshTunnelEngine(
         if (protector != null) {
             sshSession.setSocketFactory(object : SocketFactory {
                 override fun createSocket(host: String, port: Int): Socket {
-                    val s = Socket()
-                    protector(s)
-                    s.connect(InetSocketAddress(host, port), timeoutMs)
-                    return s
+                    val addresses = runCatching { InetAddress.getAllByName(host) }
+                        .getOrNull()
+                        ?.takeIf { it.isNotEmpty() }
+                    if (addresses == null) {
+                        val s = Socket()
+                        try {
+                            protector(s)
+                            s.connect(InetSocketAddress(host, port), timeoutMs)
+                            return s
+                        } catch (e: Exception) {
+                            runCatching { s.close() }
+                            throw e
+                        }
+                    }
+                    val perAddrTimeoutMs = (timeoutMs / addresses.size).coerceAtLeast(3_000)
+                    var lastErr: Exception? = null
+                    for (addr in addresses) {
+                        val s = Socket()
+                        try {
+                            protector(s)
+                            s.connect(InetSocketAddress(addr, port), perAddrTimeoutMs)
+                            return s
+                        } catch (e: Exception) {
+                            runCatching { s.close() }
+                            lastErr = e
+                        }
+                    }
+                    throw lastErr ?: IOException("Could not connect to $host:$port")
                 }
 
                 override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
@@ -133,7 +185,9 @@ class SshTunnelEngine(
         }
 
         try {
+            onStageChanged?.invoke("Establishing SSH connection")
             sshSession.connect(timeoutMs)
+            onStageChanged?.invoke("Authenticating SSH")
             pendingFirstUseKey?.let { trustedKey ->
                 if (hostKeyStore != null) {
                     hostKeyStore.recordOnSuccess(serverId, trustedKey)
@@ -438,7 +492,7 @@ class SshTunnelEngine(
                 activeChannels += ch
                 channel = ch
                 try {
-                    ch.connect(12_000)
+                    ch.connect(20_000)
                 } catch (_: Exception) {
                     sendSocksError(clientOut, 0x05) // Connection refused / unreachable
                     return

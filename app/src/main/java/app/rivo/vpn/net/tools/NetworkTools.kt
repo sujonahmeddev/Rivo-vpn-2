@@ -10,6 +10,7 @@ import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.engine.VpnEngine
+import app.rivo.vpn.engine.singbox.SingBoxConfigBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -702,11 +703,18 @@ object NetworkTools {
         )
 
         // 7. Endpoint latency
-        val (hostOnly, portPart) = Formatters.parseHostAndOptionalPort(selectedConfig.host, selectedConfig.port)
-        val pingPort = if (selectedConfig.protocol == VpnProtocol.DNSTT) {
-            portPart ?: selectedConfig.port
-        } else {
-            selectedConfig.port
+        val (hostOnly, pingPort) = when (selectedConfig.protocol) {
+            VpnProtocol.RAW_JSON, VpnProtocol.WIREGUARD ->
+                SingBoxConfigBuilder.readinessDomain(selectedConfig) to SingBoxConfigBuilder.readinessPort(selectedConfig)
+            VpnProtocol.SSH -> {
+                val (h, p) = Formatters.parseHostAndOptionalPort(selectedConfig.host, selectedConfig.port)
+                val explicit = selectedConfig.extras[VpnConfig.EXTRA_SSH_PORT]?.trim()?.toIntOrNull()
+                h to (explicit?.takeIf { it in 1..65535 } ?: p ?: selectedConfig.port)
+            }
+            else -> {
+                val (h, p) = Formatters.parseHostAndOptionalPort(selectedConfig.host, selectedConfig.port)
+                h to (p ?: selectedConfig.port)
+            }
         }
         val pingRes = pingTcp(hostOnly, pingPort, count = 3, timeoutMs = 2000)
         checks += DiagnosticCheckItem(
@@ -715,7 +723,19 @@ object NetworkTools {
             detail = if (pingRes.avgMs != null) {
                 "Average TCP connect ${pingRes.avgMs} ms (${pingRes.received}/${pingRes.transmitted})"
             } else {
-                "Endpoint did not accept a TCP connection"
+                val isUdp = selectedConfig.protocol == VpnProtocol.HYSTERIA2 ||
+                    selectedConfig.protocol == VpnProtocol.TUIC ||
+                    selectedConfig.protocol == VpnProtocol.WIREGUARD ||
+                    (selectedConfig.protocol == VpnProtocol.DNSTT && selectedConfig.dnsTransport.equals("udp", ignoreCase = true))
+                if (isUdp) {
+                    if (selectedConfig.locked) {
+                        "No TCP listener (expected for UDP-based ${selectedConfig.protocol.displayName})"
+                    } else {
+                        "No TCP listener on $pingPort (expected for UDP-based ${selectedConfig.protocol.displayName})"
+                    }
+                } else {
+                    "Endpoint did not accept a TCP connection"
+                }
             },
         )
 

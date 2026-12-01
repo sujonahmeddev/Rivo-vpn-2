@@ -142,7 +142,11 @@ class AppGraph(val appContext: Context) {
     fun createVpnEngine(config: VpnConfig? = null): VpnEngine {
         return when (config?.protocol?.coreEngine) {
             VpnCoreEngine.SSH_ONLY -> SshOnlyEngine(appContext, logRepository)
-            VpnCoreEngine.SING_BOX -> SingBoxEngine(appContext, logRepository)
+            VpnCoreEngine.SING_BOX -> SingBoxEngine(
+                context = appContext,
+                logRepository = logRepository,
+                dnsServerProvider = { settingsDataStore.getSnapshot().dns },
+            )
             else -> DnsSshEngine(appContext, logRepository)
         }
     }
