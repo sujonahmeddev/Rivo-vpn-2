@@ -228,7 +228,11 @@ class ProtocolModelTest {
                 VpnConfig(
                     name = "wg", protocol = VpnProtocol.WIREGUARD, host = "h.example.com", port = 51820,
                     password = "priv",
-                    protocolData = mapOf(VpnConfig.KEY_PEER_PUBLIC_KEY to "peer"),
+                    // A real address: it is no longer replaced with a fabricated one.
+                    protocolData = mapOf(
+                        VpnConfig.KEY_PEER_PUBLIC_KEY to "peer",
+                        VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
+                    ),
                 ),
             ),
         )

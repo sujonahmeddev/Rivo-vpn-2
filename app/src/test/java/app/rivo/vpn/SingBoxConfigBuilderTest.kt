@@ -20,6 +20,9 @@ class SingBoxConfigBuilderTest {
 
     private val uuid = "bf000d23-0752-40b4-affe-68f7707a9661"
 
+    /** A real-shaped X25519 key: 43 base64url characters, not a placeholder. */
+    private val realRealityKey = "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0"
+
     private fun vless() = VpnConfig(
         name = "Edge",
         protocol = VpnProtocol.VLESS,
@@ -31,7 +34,7 @@ class SingBoxConfigBuilderTest {
             VpnConfig.KEY_SECURITY to "reality",
             VpnConfig.KEY_SNI to "edge.example.com",
             VpnConfig.KEY_FINGERPRINT to "chrome",
-            VpnConfig.KEY_REALITY_PUBLIC_KEY to "PUBKEY",
+            VpnConfig.KEY_REALITY_PUBLIC_KEY to realRealityKey,
             VpnConfig.KEY_REALITY_SHORT_ID to "ab12",
         ),
     )
@@ -76,7 +79,7 @@ class SingBoxConfigBuilderTest {
         assertEquals(true, tls.bool("enabled"))
         assertEquals("edge.example.com", tls.str("server_name"))
         val reality = tls.obj("reality")!!
-        assertEquals("PUBKEY", reality.str("public_key"))
+        assertEquals(realRealityKey, reality.str("public_key"))
         assertEquals("ab12", reality.str("short_id"))
         assertEquals("chrome", tls.obj("utls")!!.str("fingerprint"))
         assertEquals("ws", out.obj("transport")!!.str("type"))
@@ -256,6 +259,7 @@ class SingBoxConfigBuilderTest {
             protocol = VpnProtocol.WIREGUARD,
             host = "wg.example.com",
             port = 51820,
+            // The editor's "Private key" field is stored in `password`.
             password = "PRIVKEY",
             protocolData = mapOf(
                 VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY",
@@ -281,6 +285,49 @@ class SingBoxConfigBuilderTest {
         assertEquals("PEERKEY", peer.str("public_key"))
         assertEquals("PSK", peer.str("pre_shared_key"))
         assertTrue(json.contains("\"endpoints\""))
+    }
+
+    @Test
+    fun `wireguard reads the editor private key field and ignores stray extras`() {
+        // The WireGuard editor labels the secret field "Private key" but stores it
+        // in `password`. An imported `extras[privateKey]` must not override the
+        // value the user actually typed.
+        val cfg = VpnConfig(
+            name = "WG",
+            protocol = VpnProtocol.WIREGUARD,
+            host = "wg.example.com",
+            port = 51820,
+            password = "TYPED_KEY",
+            extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "STALE_IMPORTED_KEY"),
+            protocolData = mapOf(
+                VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY",
+                VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
+            ),
+        )
+        val (root, _) = buildParsed(cfg)
+        val ep = root.arr("endpoints")!![0] as JsonNode.Obj
+        assertEquals("TYPED_KEY", ep.str("private_key"))
+    }
+
+    @Test
+    fun `wireguard never fabricates a tunnel address`() {
+        // Regression: an empty address silently became 10.7.0.2/32, which also
+        // collided with Rivo's own TUN address.
+        val cfg = VpnConfig(
+            name = "WG",
+            protocol = VpnProtocol.WIREGUARD,
+            host = "wg.example.com",
+            port = 51820,
+            extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIVKEY"),
+            protocolData = mapOf(VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY"),
+        )
+        assertEquals("", cfg.localAddress)
+        val error = runCatching { buildParsed(cfg) }.exceptionOrNull()
+        assertNotNull("An empty address must fail loudly, not default", error)
+        assertTrue(
+            "Error should name the tunnel address: ${error?.message}",
+            error!!.message!!.contains("tunnel address", ignoreCase = true),
+        )
     }
 
     @Test
@@ -394,7 +441,12 @@ class SingBoxConfigBuilderTest {
             ),
             VpnConfig(
                 name = "WG", protocol = VpnProtocol.WIREGUARD, host = "wg.example.com", port = 51820,
-                password = "PRIV", protocolData = mapOf(VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER"),
+                // Real key and address: the address is no longer fabricated.
+                password = "PRIV",
+                protocolData = mapOf(
+                    VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER",
+                    VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
+                ),
             ),
             VpnConfig(
                 name = "PX", protocol = VpnProtocol.PROXY, host = "px.example.com", port = 1080,

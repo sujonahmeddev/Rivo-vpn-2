@@ -294,6 +294,153 @@ class SingBoxEngine(
         return false
     }
 
+    /** sing-box's `mixed` inbound relays UDP, so this engine can forward it. */
+    override val supportsUdp: Boolean get() = true
+
+    /**
+     * RFC 1928 UDP ASSOCIATE against the core's loopback inbound.
+     *
+     * A TCP control connection is held open for the lifetime of the channel (the
+     * association dies when it closes), and datagrams travel over a separate UDP
+     * socket to the relay address the server returned.
+     */
+    override fun openUdp(host: String, port: Int): VpnEngine.UdpChannel {
+        if (!ready) throw IllegalStateException("sing-box core is not ready")
+        val control = Socket()
+        var udp: java.net.DatagramSocket? = null
+        try {
+            control.soTimeout = UDP_SETUP_TIMEOUT_MS
+            control.tcpNoDelay = true
+            control.connect(InetSocketAddress("127.0.0.1", inboundPort), UDP_SETUP_TIMEOUT_MS)
+            val out = control.getOutputStream()
+            val dis = DataInputStream(control.getInputStream())
+
+            // Greeting: SOCKS5, one method, no-auth.
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+            if (dis.readUnsignedByte() != 0x05) throw IOException("SOCKS5 UDP: bad greeting version")
+            if (dis.readUnsignedByte() != 0x00) throw IOException("SOCKS5 UDP: no-auth method refused")
+
+            // UDP ASSOCIATE with an all-zero address: the client lets the proxy
+            // choose the relay address, per RFC 1928 section 7.
+            out.write(byteArrayOf(0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
+            out.flush()
+            if (dis.readUnsignedByte() != 0x05) throw IOException("SOCKS5 UDP: bad reply version")
+            val rep = dis.readUnsignedByte()
+            if (rep != 0x00) throw IOException("SOCKS5 UDP ASSOCIATE rejected (code $rep)")
+            dis.readUnsignedByte() // reserved
+            val atyp = dis.readUnsignedByte()
+            val relayHost = when (atyp) {
+                0x01 -> ByteArray(4).also { dis.readFully(it) }.let { InetAddress.getByAddress(it).hostAddress }
+                0x04 -> ByteArray(16).also { dis.readFully(it) }.let { InetAddress.getByAddress(it).hostAddress }
+                0x03 -> ByteArray(dis.readUnsignedByte().toInt()).also { dis.readFully(it) }
+                    .toString(Charsets.US_ASCII)
+                else -> throw IOException("SOCKS5 UDP: unknown relay address type $atyp")
+            }
+            val relayPort = dis.readUnsignedShort()
+
+            val target = resolveUdpTarget(host, port)
+
+            udp = java.net.DatagramSocket().apply {
+                soTimeout = UDP_READ_TIMEOUT_MS
+                connect(InetAddress.getByName(relayHost), relayPort)
+            }
+            return Socks5UdpChannel(control, udp, target)
+        } catch (e: Exception) {
+            runCatching { udp?.close() }
+            runCatching { control.close() }
+            throw e
+        }
+    }
+
+    private data class UdpTarget(val address: ByteArray, val port: Int)
+
+    /** Numeric destinations are sent as-is; hostnames are resolved once here. */
+    private fun resolveUdpTarget(host: String, port: Int): UdpTarget {
+        val clean = host.trim().removePrefix("[").removeSuffix("]")
+        val literal = runCatching {
+            if (Formatters.isIpv4Literal(clean) || Formatters.isIpv6Literal(clean)) {
+                InetAddress.getByName(clean).address
+            } else {
+                null
+            }
+        }.getOrNull()
+        val address = literal ?: runCatching { InetAddress.getByName(clean).address }.getOrElse {
+            throw IOException("Cannot resolve UDP destination \"$host\"")
+        }
+        return UdpTarget(address, port)
+    }
+
+    private class Socks5UdpChannel(
+        private val control: Socket,
+        private val udp: java.net.DatagramSocket,
+        private val target: UdpTarget,
+    ) : VpnEngine.UdpChannel {
+        override fun send(payload: ByteArray, offset: Int, length: Int) {
+            // RSV(2) FRAG(1) ATYP(1) DST.ADDR DST.PORT DATA
+            val atyp = if (target.address.size == 4) 0x01 else 0x04
+            val header = ByteArray(4 + target.address.size + 2)
+            header[0] = 0x00
+            header[1] = 0x00
+            header[2] = 0x00
+            header[3] = atyp.toByte()
+            System.arraycopy(target.address, 0, header, 4, target.address.size)
+            header[4 + target.address.size] = ((target.port ushr 8) and 0xFF).toByte()
+            header[5 + target.address.size] = (target.port and 0xFF).toByte()
+            val packet = ByteArray(header.size + length)
+            System.arraycopy(header, 0, packet, 0, header.size)
+            System.arraycopy(payload, offset, packet, header.size, length)
+            udp.send(java.net.DatagramPacket(packet, packet.size))
+        }
+
+        override fun receive(buffer: ByteArray, timeoutMs: Int): Int? {
+            val scratch = ByteArray(buffer.size + 32)
+            while (true) {
+                udp.soTimeout = timeoutMs
+                val pkt = java.net.DatagramPacket(scratch, scratch.size)
+                try {
+                    udp.receive(pkt)
+                } catch (e: java.net.SocketTimeoutException) {
+                    return null
+                }
+                val payload = stripHeader(scratch, pkt.offset, pkt.length) ?: continue
+                val len = minOf(payload.size, buffer.size)
+                System.arraycopy(payload, 0, buffer, 0, len)
+                return len
+            }
+        }
+
+        /**
+         * Removes the SOCKS5 UDP header (RSV/FRAG/ATYP/ADDR/PORT).
+         * Returns null when the frame is malformed or fragmented (FRAG != 0).
+         */
+        private fun stripHeader(data: ByteArray, offset: Int, length: Int): ByteArray? {
+            val end = offset + length
+            var i = offset
+            if (end - i < 4) return null
+            i += 2 // RSV
+            if ((data[i++].toInt() and 0xFF) != 0) return null // fragmentation unsupported
+            val atyp = data[i++].toInt() and 0xFF
+            val addrLen = when (atyp) {
+                0x01 -> 4
+                0x04 -> 16
+                0x03 -> {
+                    if (i >= end) return null
+                    1 + (data[i].toInt() and 0xFF)
+                }
+                else -> return null
+            }
+            i += addrLen + 2 // address + port
+            if (i >= end) return null
+            return data.copyOfRange(i, end)
+        }
+
+        override fun close() {
+            runCatching { udp.close() }
+            runCatching { control.close() }
+        }
+    }
+
     override fun openStream(host: String, port: Int): TunnelStream {
         if (!ready) throw IllegalStateException("sing-box core is not ready")
         return openViaSocks5(inboundPort, host, port, 20_000)
@@ -454,6 +601,12 @@ class SingBoxEngine(
 
         /** Grace period before a stuck core is force-destroyed (API 23 safe). */
         private const val PROCESS_STOP_GRACE_MS = 400L
+
+        /** How long the UDP ASSOCIATE control connection may take to set up. */
+        private const val UDP_SETUP_TIMEOUT_MS = 10_000
+
+        /** Fallback read timeout for a datagram when the caller passes 0. */
+        private const val UDP_READ_TIMEOUT_MS = 2_000
 
         /** Protocols that must be routed through this engine. */
         fun handles(protocol: VpnProtocol): Boolean = protocol.usesSingBox

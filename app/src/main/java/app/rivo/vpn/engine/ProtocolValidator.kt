@@ -56,6 +56,17 @@ object ProtocolValidator {
         return errors
     }
 
+    /** REALITY public keys are X25519: 32 bytes as base64url (43 chars) or hex (64). */
+    private fun isValidX25519PublicKey(raw: String): Boolean {
+        val key = raw.trim().removePrefix("[").removeSuffix("]").removePrefix("\"").removeSuffix("\"")
+        if (key.length == 64 && key.all { it.isHexDigit() }) return true
+        val b64 = key.replace('-', '+').replace('_', '/')
+        return key.length == 43 && b64.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+    }
+
+    private fun Char.isHexDigit(): Boolean =
+        this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
     fun validateSingBoxProtocol(config: VpnConfig): List<String> {
         val errors = mutableListOf<String>()
         when (config.protocol) {
@@ -68,9 +79,16 @@ object ProtocolValidator {
                 if (config.security.lowercase() == "reality") {
                     if (config.realityPublicKey.isBlank()) {
                         errors += "Reality public key must not be empty"
+                    } else if (!isValidX25519PublicKey(config.realityPublicKey)) {
+                        errors += "Reality public key must be 43 base64url characters (or 64 hex digits)"
                     }
                     if (config.sni.isBlank()) {
                         errors += "Reality requires a server name (SNI)"
+                    }
+                    // REALITY short IDs are at most 8 bytes, i.e. up to 16 hex digits.
+                    val shortId = config.realityShortId.trim()
+                    if (shortId.length > 16 || (shortId.isNotEmpty() && !shortId.all { it.isHexDigit() })) {
+                        errors += "Reality short ID must be at most 16 hex digits"
                     }
                 }
                 if (config.transport.lowercase() !in setOf("tcp", "ws", "grpc", "httpupgrade", "http", "quic")) {
@@ -86,8 +104,18 @@ object ProtocolValidator {
                 } else if (!uuidRegex.matches(config.uuid.trim())) {
                     errors += "User ID must be in 8-4-4-4-12 hexadecimal format"
                 }
-                val alterId = config.alterId.toIntOrNull()
-                if (alterId == null || alterId < 0) errors += "Alter ID must be 0 or greater"
+                val rawAlterId = config.data(VpnConfig.KEY_ALTER_ID).trim()
+                val alterId = if (rawAlterId.isEmpty()) 0 else rawAlterId.toIntOrNull()
+                if (alterId == null) {
+                    errors += "Alter ID must be a number (\"$rawAlterId\" is not)"
+                } else if (alterId < 0) {
+                    errors += "Alter ID must be 0 or greater"
+                } else if (alterId > 0) {
+                    // The bundled core is AEAD-only: it ignores legacy Alter ID.
+                    // Saying so beats letting the user believe it took effect.
+                    errors += "Alter ID $alterId requires legacy VMess authentication, " +
+                        "which the bundled core does not support; use 0 (AEAD)"
+                }
                 if (config.encryptMethod.lowercase() !in
                     setOf("auto", "aes-128-gcm", "chacha20-poly1305", "none")
                 ) {
@@ -96,6 +124,11 @@ object ProtocolValidator {
             }
             VpnProtocol.TROJAN -> {
                 if (config.password.isBlank()) errors += "Password must not be empty"
+                val header = config.data(VpnConfig.KEY_HEADER_TYPE).trim()
+                if (header.isNotEmpty() && !header.equals("none", ignoreCase = true)) {
+                    errors += "Header type \"$header\" is Trojan-Go obfuscation, which the " +
+                        "bundled core does not support; use none"
+                }
             }
             VpnProtocol.SHADOWSOCKS -> {
                 if (config.password.isBlank()) errors += "Password must not be empty"
@@ -127,6 +160,8 @@ object ProtocolValidator {
                 if (config.password.isBlank()) errors += "Password must not be empty"
             }
             VpnProtocol.WIREGUARD -> {
+                // The editor's "Private key" field is stored in `password`; an
+                // imported config may instead carry extras[privateKey].
                 if (config.password.isBlank() && config.privateKey.isBlank()) {
                     errors += "Private key must not be empty"
                 }

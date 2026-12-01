@@ -253,19 +253,28 @@ object SingBoxConfigBuilder {
         }
     }
 
-    private fun base(config: VpnConfig, type: String): JsonNode.Obj = obj(
-        "type" to str(type),
-        "tag" to str(OUTBOUND_TAG),
-        "server" to str(config.host.trim()),
-        "server_port" to SimpleJson.num(config.port.coerceIn(1, 65535)),
-    )
+    private fun base(config: VpnConfig, type: String): JsonNode.Obj {
+        // coerceIn used to turn 0 or 70000 into a different port without saying so.
+        if (config.port !in 1..65535) {
+            throw IllegalArgumentException("Port must be 1-65535 (got ${config.port})")
+        }
+        return obj(
+            "type" to str(type),
+            "tag" to str(OUTBOUND_TAG),
+            "server" to str(config.host.trim()),
+            "server_port" to SimpleJson.num(config.port),
+        )
+    }
 
     private fun tls(config: VpnConfig, requireTls: Boolean = false): JsonNode.Obj? {
         val security = config.security.lowercase()
         val tlsType = config.tlsType.lowercase()
+        // An HTTPS proxy negotiates TLS with the proxy itself, whatever the generic
+        // security field says.
+        val required = requireTls || config.effectiveSubtype().proxyUsesTls
         // TLS is on when the protocol mandates it (Trojan/Hysteria2/TUIC), when
         // the user picked TLS/Reality, or when the VMess TLS type says so.
-        val enabled = security == "reality" || security == "tls" || tlsType == "tls" || requireTls
+        val enabled = security == "reality" || security == "tls" || tlsType == "tls" || required
         if (!enabled) return null
 
         var node = obj("enabled" to SimpleJson.bool(true))
@@ -276,8 +285,11 @@ object SingBoxConfigBuilder {
                 SimpleJson.arrOf(config.alpn.split(',').map { str(it.trim()) }.filter { it.value.isNotBlank() }),
             )
         }
-        val insecure = config.data("insecure").lowercase()
-        if (insecure == "1" || insecure == "true") {
+        // Certificate verification may only be relaxed when the user explicitly
+        // asked for it through the visible setting. It used to be read from a raw
+        // `insecure` key that no field in the app wrote, so an imported document
+        // could silently disable verification with nothing shown on screen.
+        if (config.tlsInsecureAllowed) {
             node = node.with("insecure", SimpleJson.bool(true))
         }
         val fp = config.fingerprint.trim().ifBlank {
@@ -349,12 +361,35 @@ object SingBoxConfigBuilder {
         return node
     }
 
+    private val VMESS_CIPHERS = setOf("auto", "aes-128-gcm", "chacha20-poly1305", "none", "zero")
+
     private fun vmess(config: VpnConfig): JsonNode.Obj {
         if (config.uuid.isBlank()) throw IllegalArgumentException("VMess requires a user ID")
+        // Two different things share the word "security" here: `encryptMethod` is
+        // VMess's own cipher (auto/aes-128-gcm/...), while `security` is the TLS
+        // mode (none/tls) that tls() reads. Passing a TLS value such as "tls" as
+        // the cipher made sing-box reject the config, and an empty value could
+        // silently change the cipher, so the cipher is validated explicitly.
+        val cipher = config.encryptMethod.lowercase().ifBlank { "auto" }
+        if (cipher !in VMESS_CIPHERS) {
+            throw IllegalArgumentException(
+                "VMess encrypt method must be one of ${VMESS_CIPHERS.joinToString()}, not \"$cipher\""
+            )
+        }
         var node = base(config, "vmess")
             .with("uuid", str(config.uuid))
-            .with("security", str(config.encryptMethod))
-            .with("alter_id", SimpleJson.num(config.alterId.toIntOrNull() ?: 0))
+            .with("security", str(cipher))
+            // Never coerce a bad Alter ID to 0: that silently changed the user's
+            // setting. The validator reports it; here we refuse to guess.
+            .with(
+                "alter_id",
+                SimpleJson.num(
+                    config.alterId.toIntOrNull()
+                        ?: throw IllegalArgumentException(
+                            "VMess Alter ID must be a number (\"${config.alterId}\" is not)"
+                        ),
+                ),
+            )
         transport(config)?.let { node = node.with("transport", it) }
         tls(config)?.let { node = node.with("tls", it) }
         return node
@@ -362,8 +397,20 @@ object SingBoxConfigBuilder {
 
     private fun trojan(config: VpnConfig): JsonNode.Obj {
         if (config.password.isBlank()) throw IllegalArgumentException("Trojan requires a password")
+        // Trojan-Go's HTTP obfuscation ("Header type") is not part of the Trojan
+        // protocol sing-box implements. It used to be ignored in silence, so the
+        // user believed it was applied; refuse instead of pretending.
+        val headerType = config.data(VpnConfig.KEY_HEADER_TYPE).trim().lowercase()
+        if (headerType.isNotEmpty() && headerType != "none") {
+            throw IllegalArgumentException(
+                "Header type \"$headerType\" is Trojan-Go obfuscation, which the bundled core " +
+                    "does not support; use none"
+            )
+        }
         var node = base(config, "trojan").with("password", str(config.password))
         transport(config)?.let { node = node.with("transport", it) }
+        // TLS stays on unless the user explicitly chose "none", which the validator
+        // already warns about: Trojan without TLS sends the password in clear text.
         val explicitDisableTls = config.data(VpnConfig.KEY_TLS_TYPE).equals("none", ignoreCase = true) ||
             config.data(VpnConfig.KEY_SECURITY).equals("none", ignoreCase = true)
         tls(config, requireTls = !explicitDisableTls)?.let { node = node.with("tls", it) }
@@ -421,45 +468,96 @@ object SingBoxConfigBuilder {
      * 1.13), so it is emitted under `endpoints` and referenced by the route.
      */
     private fun wireguardEndpoint(config: VpnConfig): JsonNode.Obj {
-        val privateKey = config.password.ifBlank { config.privateKey }.trim()
-        if (privateKey.isBlank()) throw IllegalArgumentException("WireGuard requires a private key")
+        // The WireGuard editor labels the secret field "Private key" but stores it
+        // in `password`, so that is the primary source. `extras[privateKey]` is
+        // accepted as an import fallback, in that documented order.
+        val privateKey = config.password.trim().ifBlank { config.privateKey.trim() }
+        if (privateKey.isBlank()) {
+            throw IllegalArgumentException(
+                "WireGuard requires a private key (the editor's Private key field)"
+            )
+        }
         if (config.peerPublicKey.isBlank()) throw IllegalArgumentException("WireGuard requires a peer public key")
         val (host, port) = resolveEndpoint(config)
+        // base() is not used for endpoints, so the port range is checked here too:
+        // an out-of-range port must never be forwarded to the core.
+        if (port !in 1..65535) {
+            throw IllegalArgumentException("Port must be 1-65535 (got $port)")
+        }
         val peer = obj(
             "address" to str(host),
             "port" to SimpleJson.num(port),
             "public_key" to str(config.peerPublicKey.trim()),
         ).putIfNotBlank("pre_shared_key", config.presharedKey.trim())
-            .with("allowed_ips", SimpleJson.arr(str("0.0.0.0/0"), str("::/0")))
-            .with("persistent_keepalive_interval", SimpleJson.num(25))
+
+        // AllowedIPs and keepalive come from the configuration, not from a
+        // hardcoded full-tunnel/25s pair: split-tunnel routing was impossible and
+        // an invented keepalive was sent even when the user wanted none.
+        val allowedIps = config.wireGuardAllowedIps
+        val peerRoutes = if (allowedIps.isEmpty()) {
+            // WireGuard's own default is "route everything"; keep that only as an
+            // explicit, reported default rather than a hidden one.
+            listOf("0.0.0.0/0", "::/0")
+        } else {
+            allowedIps
+        }
+        var peerNode = peer.with("allowed_ips", SimpleJson.arrOf(peerRoutes.map { str(it) }))
+        config.wireGuardKeepAlive?.let { interval ->
+            if (interval > 0) {
+                peerNode = peerNode.with("persistent_keepalive_interval", SimpleJson.num(interval))
+            }
+        }
 
         val addresses = config.localAddress.split(',')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .ifEmpty { listOf("10.7.0.2/32") }
-            .map { str(it) }
+        // No fabricated fallback: an empty address used to become 10.7.0.2/32,
+        // which both hid the mistake and collided with Rivo's own TUN address.
+        if (addresses.isEmpty()) {
+            throw IllegalArgumentException(
+                "WireGuard requires a tunnel address (e.g. 10.7.0.2/32 or fd00::2/128)"
+            )
+        }
+        val addressNodes = addresses.map { str(it) }
 
         return obj(
             "type" to str("wireguard"),
             "tag" to str(OUTBOUND_TAG),
             "system" to SimpleJson.bool(false),
-            "address" to SimpleJson.arrOf(addresses),
+            "address" to SimpleJson.arrOf(addressNodes),
             "private_key" to str(privateKey),
             "mtu" to SimpleJson.num(config.wireGuardMtu),
-            "peers" to SimpleJson.arr(peer),
+            "peers" to SimpleJson.arr(peerNode),
         )
     }
 
     private fun proxy(config: VpnConfig): JsonNode.Obj {
         val subtype = config.effectiveSubtype()
-        val type = if (subtype == ConfigSubtype.HTTP) "http" else "socks"
+        if (subtype !in ConfigSubtype.PROXY_VARIANTS) {
+            throw IllegalArgumentException(
+                "Proxy type must be one of ${ConfigSubtype.PROXY_VARIANTS.joinToString { it.displayName }}"
+            )
+        }
+        val type = if (subtype == ConfigSubtype.HTTP || subtype == ConfigSubtype.HTTPS) "http" else "socks"
         var node = base(config, type)
-        if (type == "socks") node = node.with("version", str("5"))
-        if (config.username.isNotBlank()) {
+        if (type == "socks") {
+            node = node.with("version", str(subtype.proxySocksVersion))
+            // SOCKS4 has no username/password authentication at all, so sending
+            // them would be advertising a capability the protocol lacks.
+            if (subtype == ConfigSubtype.SOCKS4 && config.username.isNotBlank()) {
+                throw IllegalArgumentException(
+                    "SOCKS4 has no username/password authentication; use SOCKS5 or clear the username"
+                )
+            }
+        }
+        if (subtype != ConfigSubtype.SOCKS4 && config.username.isNotBlank()) {
             node = node.with("username", str(config.username))
             node = node.with("password", str(config.password))
         }
-        if (type == "http" && config.security == "tls") {
+        // HTTP and HTTPS differ only in whether TLS is established to the proxy
+        // itself; HTTPS always does, HTTP only when the user asked for it.
+        val proxyTls = subtype.proxyUsesTls || config.security.equals("tls", ignoreCase = true)
+        if (type == "http" && proxyTls) {
             tls(config, requireTls = true)?.let { node = node.with("tls", it) }
         }
         return node
@@ -475,7 +573,9 @@ object SingBoxConfigBuilder {
             val (host, port) = Formatters.parseHostAndOptionalPort(raw, config.port)
             if (host.isNotBlank()) return host to (port ?: config.port)
         }
-        return config.host.trim() to config.port.coerceIn(1, 65535)
+        // No clamping: a port outside 1..65535 is reported by the caller rather
+        // than silently becoming a different port.
+        return config.host.trim() to config.port
     }
 
     private fun rawReadinessTargetFromConfig(config: VpnConfig): Pair<String, Int>? {
