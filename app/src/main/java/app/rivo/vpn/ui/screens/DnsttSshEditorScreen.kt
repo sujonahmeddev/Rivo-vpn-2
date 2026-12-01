@@ -190,7 +190,8 @@ fun DnsttSshEditorScreen(
                         listOf(RivoColors.SoftPurple, RivoColors.Background)
                     )
                 )
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("editor_header"),
         ) {
             Column {
                 Row(
@@ -216,6 +217,7 @@ fun DnsttSshEditorScreen(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp,
                             color = RivoColors.PrimaryText,
+                            modifier = Modifier.testTag("editor_header_title"),
                         )
                         Text(
                             text = "Configuration",

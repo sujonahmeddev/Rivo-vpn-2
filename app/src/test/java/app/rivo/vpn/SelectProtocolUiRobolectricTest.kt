@@ -1,12 +1,14 @@
 package app.rivo.vpn
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,6 +76,27 @@ class SelectProtocolUiRobolectricTest {
         // The protocol-specific fields live below the fold on a phone, so they
         // are scrolled into view before being asserted as displayed.
         composeRule.onNodeWithTag("field_${VpnConfig.KEY_UUID}").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `every protocol editor shows the shared header band`() {
+        // The DNSTT editor always had a gradient header band with the protocol name;
+        // the other editors were built later without it. This pins the fix: the band
+        // exists and is labelled with that protocol's own name, not "DNSTT + SSH".
+        openSelectProtocol()
+        composeRule.onNodeWithTag("protocol_card_vless").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("editor_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_back").assertIsDisplayed()
+        // "VLESS" also appears in the Select Protocol back-stack screen and in the
+        // info card inside the same header box, so assert the title node itself.
+        composeRule.onNodeWithTag("editor_header_title")
+            .assertTextEquals(VpnProtocol.VLESS.displayName)
+            .assertIsDisplayed()
+        // DNSTT's DNS-only help must not leak into other protocols (option "k": no "?").
+        composeRule.onNodeWithTag("editor_help").assertDoesNotExist()
     }
 
     @Test

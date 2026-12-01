@@ -64,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -300,7 +301,13 @@ fun ProtocolEditorScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .background(
+                    Brush.verticalGradient(
+                        listOf(RivoColors.SoftPurple, RivoColors.Background)
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("editor_header"),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -325,6 +332,7 @@ fun ProtocolEditorScreen(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp,
                         color = RivoColors.PrimaryText,
+                        modifier = Modifier.testTag("editor_header_title"),
                     )
                     Text(
                         text = "Configuration",
