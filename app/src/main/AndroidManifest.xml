@@ -46,18 +46,41 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!--
+                .rivo files opened from a file manager, messenger or browser.
+
+                The old filter also listed mimeType="*/*" next to the path patterns,
+                which made Rivo a candidate for *every* file on the device while the
+                patterns were still ANDed in, so tapping a .rivo file often produced
+                no matching activity at all. The filter is now split in two:
+
+                  1. content:// and file:// URIs ending in .rivo - the common case, and
+                     independent of the provider's mime type (many report
+                     application/octet-stream or */*).
+                  2. The shared RIVO mime types, so anything Rivo itself exports is
+                     offered to Rivo regardless of filename.
+            -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="file" />
                 <data android:scheme="content" />
+                <data android:scheme="file" />
                 <data android:host="*" />
-                <data android:mimeType="*/*" />
-                <data android:mimeType="application/octet-stream" />
                 <data android:pathPattern=".*\\.rivo" />
                 <data android:pathPattern=".*\\..*\\.rivo" />
                 <data android:pathPattern=".*\\..*\\..*\\.rivo" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.rivo" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-rivo" />
+                <data android:mimeType="application/vnd.rivo.vpn" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
             <intent-filter>

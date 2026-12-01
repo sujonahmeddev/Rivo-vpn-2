@@ -78,6 +78,43 @@ class LockedExportTest {
     }
 
     @Test
+    fun `a locked file carries no readable metadata in its header`() {
+        // Title, collection name, config count and expiry used to sit in the header
+        // as plain JSON: any other app, or `strings`, could read them without the key.
+        val file = RivoFileFormat.write(
+            listOf(config()),
+            RivoExportOptions(
+                title = "Office Secret Tunnel",
+                collectionName = "Work Collection",
+                expiresAt = System.currentTimeMillis() + 86_400_000L,
+                locked = true,
+            ),
+        )
+        val asText = String(file, Charsets.ISO_8859_1)
+        assertTrue(
+            "The title must not be readable in the file",
+            !asText.contains("Office Secret Tunnel"),
+        )
+        assertTrue(
+            "The collection name must not be readable in the file",
+            !asText.contains("Work Collection"),
+        )
+        // And the reader substitutes a neutral title.
+        val result = read(file)
+        assertEquals(RivoFileFormat.LOCKED_TITLE, (result as RivoReadResult.Success).title)
+    }
+
+    @Test
+    fun `an unlocked file still keeps its title`() {
+        val file = RivoFileFormat.write(
+            listOf(config()),
+            RivoExportOptions(title = "Team Pack", locked = false),
+        )
+        val cfg = (read(file) as RivoReadResult.Success)
+        assertEquals("Team Pack", cfg.title)
+    }
+
+    @Test
     fun `the source message and link are not carried into the file`() {
         val file = RivoFileFormat.write(
             listOf(config().copy(sourceMessage = "from @someone", sourceLink = "https://x")),

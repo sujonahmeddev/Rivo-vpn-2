@@ -66,6 +66,28 @@ private sealed class ImportDialogState {
     ) : ImportDialogState()
 }
 
+/** Reads at most [limit] bytes, so a huge shared file cannot exhaust memory. */
+private fun readBounded(stream: java.io.InputStream, limit: Int): ByteArray {
+    val buffer = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(16 * 1024)
+    var total = 0
+    while (true) {
+        val read = stream.read(chunk)
+        if (read <= 0) break
+        total += read
+        if (total > limit) {
+            throw java.io.IOException("File exceeds the $limit byte limit")
+        }
+        buffer.write(chunk, 0, read)
+    }
+    return buffer.toByteArray()
+}
+
+/** Cheap check so an unrelated file is rejected before any parsing. */
+private fun startsWithRivoMagic(bytes: ByteArray): Boolean =
+    bytes.size >= 4 && bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
+        bytes[2] == 'V'.code.toByte() && bytes[3] == 'O'.code.toByte()
+
 @Composable
 fun ImportDialogHost(graph: AppGraph) {
     val context = LocalContext.current
@@ -216,15 +238,28 @@ fun ImportDialogHost(graph: AppGraph) {
             headUri != null -> {
                 activeFromBytes = false
                 dialogState = ImportDialogState.Reading
+                // A tapped file is read defensively: this code path is reachable
+                // from any file manager, so an oversized or unrelated file must
+                // produce a clear message instead of an OutOfMemoryError.
                 val readBytes = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(headUri)?.use { it.readBytes() }
+                        context.contentResolver.openInputStream(headUri)?.use { stream ->
+                            readBounded(stream, RivoFileFormat.MAX_FILE_SIZE_BYTES)
+                        }
                     }.getOrNull()
                 }
                 if (readBytes == null) {
                     dialogState = ImportDialogState.Failure(
                         dialogTitle = "Import failed",
                         primaryMessage = "Could not read the selected file.",
+                        secondaryMessage = "RIVO files up to " +
+                            "${RivoFileFormat.MAX_FILE_SIZE_BYTES / (1024 * 1024)} MB are supported.",
+                    )
+                } else if (readBytes.size < 4 || !startsWithRivoMagic(readBytes)) {
+                    dialogState = ImportDialogState.Failure(
+                        dialogTitle = "Not a RIVO file",
+                        primaryMessage = "This file was not exported by Rivo.",
+                        secondaryMessage = "Pick a .rivo file, or use Import inside the app.",
                     )
                 } else {
                     processFileBytes(readBytes, password = null)

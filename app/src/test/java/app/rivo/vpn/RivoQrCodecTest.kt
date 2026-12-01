@@ -90,7 +90,9 @@ class RivoQrCodecTest {
         // Read reassembled bytes through RivoFileFormat preserving password, recipient check, lock, and message/link
         assertEquals(RivoReadResult.PasswordRequired, RivoFileFormat.read(assembled, deviceToken = tokenB, password = null))
         val okA = RivoFileFormat.read(assembled, deviceToken = tokenA, password = null) as RivoReadResult.Success
-        assertEquals("Multi QR Pack", okA.title)
+        // A locked file deliberately reveals no title, including through QR: its
+        // title would otherwise be scannable off a shared screen.
+        assertEquals(RivoFileFormat.LOCKED_TITLE, okA.title)
         assertEquals("Join channel", okA.message)
         assertEquals("https://t.me/rivovpn", okA.link)
         assertEquals(3, okA.configs.size)
