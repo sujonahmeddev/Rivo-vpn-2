@@ -62,6 +62,10 @@ class RivoVpnService : VpnService() {
     @Volatile
     private var activeUnderlyingNetwork: Network? = null
     private val reconnectInProgress = AtomicBoolean(false)
+
+    /** Reason for the most recent failed reconnect attempt, surfaced once retries stop. */
+    @Volatile
+    private var lastReconnectError: String? = null
     private val tunnelMutex = Mutex()
 
     override fun onCreate() {
@@ -221,6 +225,18 @@ class RivoVpnService : VpnService() {
                             safeMsg, config.id, config.name, safeHost, config.protocol,
                         )
                         recordFailureHistory(config, safeMsg)
+                    } else {
+                        // A reconnect that fails used to be swallowed: the UI kept
+                        // showing "Reconnecting… / RELINKING" with no reason, and the
+                        // retry loop ran again with no visible cause. Record every
+                        // attempt's reason so the failure is diagnosable.
+                        val safeMsg = if (config.locked) {
+                            Redactor.redactForLocked(connectResult.message, config)
+                        } else {
+                            connectResult.message
+                        }
+                        graph.logRepository.error(TAG, "Reconnect attempt failed: $safeMsg")
+                        lastReconnectError = safeMsg
                     }
                     false
                 }
@@ -245,7 +261,14 @@ class RivoVpnService : VpnService() {
             ) {
                 delay(1000L)
                 if (activeEngine?.isConnected() != true) {
-                    if (!userInitiatedStop.get()) {
+                    // Only report a drop while the session claims to be up. During
+                    // a reconnect/CONNECTING phase this ticker can still be alive
+                    // and would otherwise schedule a second reconnect, stacking
+                    // retry loops on top of each other.
+                    val statusNow = graph.connectionStateHolder.state.value.status
+                    if (!userInitiatedStop.get() &&
+                        (statusNow == ConnectionStatus.CONNECTED || statusNow == ConnectionStatus.RECONNECTING)
+                    ) {
                         serviceScope.launch {
                             handleUnexpectedTunnelDrop("Tunnel process or SSH session disconnected")
                         }
@@ -321,27 +344,51 @@ class RivoVpnService : VpnService() {
             val safeReason = if (config.locked) Redactor.redactForLocked(reason, config) else reason
             statsJob?.cancel()
 
-            if (settings.autoReconnect) {
+            val recovered = if (settings.autoReconnect) {
                 graph.connectionStateHolder.setReconnecting(config.id, config.name, safeHost, config.protocol)
                 if (settings.notifyConnection) {
                     updateNotification("Reconnecting…", settings)
                 }
+                var ok = false
                 for (attempt in 1..3) {
                     if (userInitiatedStop.get()) return
                     graph.logRepository.warn(TAG, "Network change detected — reconnecting (attempt $attempt/3)")
                     delay(1200L * attempt)
                     if (establishAndStartTunnel(config, settings, isReconnect = true)) {
-                        return
+                        ok = true
+                        break
                     }
                 }
-                graph.logRepository.error(TAG, "Auto-reconnect gave up after 3 attempts")
+                ok
+            } else {
+                false
             }
 
+            if (recovered) return
+
+            // Retries are exhausted (or auto-reconnect is off): show why instead of
+            // leaving the screen on "Reconnecting…" with no reason forever.
+            val lastError = lastReconnectError
+            val gaveUpReason = if (settings.autoReconnect) {
+                if (lastError != null) {
+                    "Auto-reconnect gave up after 3 attempts — last error: $lastError"
+                } else {
+                    "Auto-reconnect gave up after 3 attempts"
+                }
+            } else {
+                safeReason
+            }
+            if (settings.autoReconnect) graph.logRepository.error(TAG, gaveUpReason)
+
             if (settings.killSwitchEnabled) {
-                activateKillSwitch(config, settings, safeReason)
+                activateKillSwitch(config, settings, gaveUpReason)
             } else {
                 cleanupTunnelResources()
-                val err = "Tunnel dropped: $safeReason"
+                val err = if (settings.autoReconnect) {
+                    "Tunnel dropped: $safeReason ($gaveUpReason)"
+                } else {
+                    "Tunnel dropped: $safeReason"
+                }
                 graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost)
                 recordFailureHistory(config, err)
                 if (settings.notifyError) {
@@ -484,12 +531,39 @@ class RivoVpnService : VpnService() {
         Redactor.clearActiveLockedSecrets()
     }
 
+    /**
+     * True when [network] is our own TUN (or any VPN). Establishing the tunnel
+     * makes the phone's default network become Rivo's VPN network, so without
+     * this filter the service reads its own interface as "the network changed",
+     * tears the fresh tunnel down and reconnects — an endless
+     * CONNECTED -> relink -> CONNECTED loop that never stays up.
+     */
+    private fun isVpnNetwork(cm: ConnectivityManager, network: Network): Boolean {
+        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: return false
+        return UnderlyingNetworkPolicy.isTunnelNetwork(
+            hasVpnTransport = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+            hasNotVpnCapability = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN),
+        )
+    }
+
+    /** The real internet connection underneath us, ignoring our own VPN. */
+    private fun currentUnderlyingNetwork(cm: ConnectivityManager): Network? {
+        val active = runCatching { cm.activeNetwork }.getOrNull()
+        if (active != null && !isVpnNetwork(cm, active)) return active
+        return runCatching {
+            cm.allNetworks.firstOrNull { !isVpnNetwork(cm, it) }
+        }.getOrNull()
+    }
+
     private fun registerNetworkObserver() {
         if (networkCallback != null) return
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        activeUnderlyingNetwork = cm.activeNetwork
+        activeUnderlyingNetwork = currentUnderlyingNetwork(cm)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                // Our own VPN coming up is not a network change we should react
+                // to; reacting to it caused the permanent RELINKING loop.
+                if (isVpnNetwork(cm, network)) return
                 val prev = activeUnderlyingNetwork
                 activeUnderlyingNetwork = network
                 val status = graph.connectionStateHolder.state.value.status
@@ -504,7 +578,9 @@ class RivoVpnService : VpnService() {
                             activateKillSwitch(cfg, settings, "Recovery reconnect failed")
                         }
                     }
-                } else if (status == ConnectionStatus.CONNECTED && prev != null && prev != network && !userInitiatedStop.get()) {
+                } else if (status == ConnectionStatus.CONNECTED && !userInitiatedStop.get() &&
+                    UnderlyingNetworkPolicy.isRealUnderlyingNetworkChange(prev, network, nextIsTunnel = false)
+                ) {
                     serviceScope.launch {
                         handleUnexpectedTunnelDrop("Default network changed")
                     }
@@ -512,6 +588,7 @@ class RivoVpnService : VpnService() {
             }
 
             override fun onLost(network: Network) {
+                if (isVpnNetwork(cm, network)) return
                 if (activeUnderlyingNetwork == network) {
                     activeUnderlyingNetwork = null
                     val status = graph.connectionStateHolder.state.value.status
