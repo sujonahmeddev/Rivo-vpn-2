@@ -46,7 +46,24 @@ Prebuilt binaries are **not** committed.
 4. Builds the universal debug APK, verifies that **both** cores are present, deflated and
    non-empty for all four ABIs, then builds **per-ABI split APKs** (`-PsplitApks=true`) and
    prints every APK size.
-5. On `v*` tags: signed release APK, release verification (both cores), GitHub release upload.
+5. On `v*` tags: **one signed APK per device family**, not a zip. `assembleRelease` runs with
+   `-PsplitApks=true`, and `.github/scripts/release-apks.py` verifies every APK (both cores
+   deflated for its ABI, valid signature, not the debug certificate, all APKs sharing one
+   signing identity), renames it after the devices it runs on, and writes a
+   `sha256sum`-compatible checksum beside it:
+
+   | Release asset | Runs on |
+   |---|---|
+   | `rivo-vpn-<tag>-arm64-v8a-most-phones.apk` | 64-bit ARM phones — effectively every phone since ~2017 (Galaxy S8+, all Pixels, Xiaomi/Realme/Oppo/Vivo/OnePlus…) |
+   | `rivo-vpn-<tag>-armeabi-v7a-older-32bit-phones.apk` | older 32-bit ARM phones and low-end entry-level handsets |
+   | `rivo-vpn-<tag>-x86_64-emulators-and-x86-tablets.apk` | Android Studio / BlueStacks emulators, rare Intel/AMD tablets |
+   | `rivo-vpn-<tag>-x86-old-32bit-emulators.apk` | old 32-bit x86 emulators only |
+   | `rivo-vpn-<tag>-universal-any-device-bigger-download.apk` | any device, ≈150 MiB — only if the ABI is unknown |
+
+   The release body is generated from `docs/release-devices.md` (Bengali + English), so the
+   download page itself explains which file belongs to which device, how to verify the
+   checksum, and the signer fingerprint. Nothing is ever delivered as a zip: a zip cannot be
+   installed by opening it on the phone.
 
 To re-pin sing-box, run the workflow manually (`workflow_dispatch`) — the
 `Compute pinned sing-box SHA-256 digests` step downloads the four archives and prints their

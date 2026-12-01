@@ -18,3 +18,7 @@ local.properties
 debug.keystore
 *.jks
 *.keystore
+
+# Python bytecode from .github/scripts helpers
+__pycache__/
+*.pyc

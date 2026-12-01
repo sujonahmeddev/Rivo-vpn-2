@@ -377,77 +377,44 @@ jobs:
           printf '%s' "$RIVO_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/rivo-release.jks"
           test -s "${{ runner.temp }}/rivo-release.jks"
 
-      - name: Assemble signed release APK
+      - name: Assemble signed release APKs (universal + one per ABI)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/rivo-release.jks
           STORE_PASSWORD: ${{ secrets.RIVO_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RIVO_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --stacktrace
+        # -PsplitApks=true also emits one signed APK per ABI, so each device type
+        # gets its own file instead of everyone downloading a 150 MiB universal
+        # APK. Both the universal and the per-ABI APKs are published as separate
+        # release assets - never zipped.
+        run: gradle :app:assembleRelease -PsplitApks=true --stacktrace
 
-      - name: Verify release APK binaries and signature
+      - name: Verify and name per-device release APKs
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
-          python3 - <<'PY'
-          import sys, zipfile
-          apk = "app/build/outputs/apk/release/app-release.apk"
-          abis = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
-          with zipfile.ZipFile(apk, "r") as zf:
-              for abi in abis:
-                  for core in ["libdnsttclient.so", "libsingbox-core.so"]:
-                      entry = f"lib/{abi}/{core}"
-                      try:
-                          info = zf.getinfo(entry)
-                      except KeyError:
-                          sys.exit(f"Missing {entry} in {apk}")
-                      if info.compress_type != zipfile.ZIP_DEFLATED or info.file_size <= 0:
-                          sys.exit(f"Invalid {entry} packaging in {apk}")
-          PY
-          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK_PATH")"
-          echo "$VERIFY_OUT"
-          if echo "$VERIFY_OUT" | grep -qi "Android Debug"; then
-            echo "::error::Release APK signed with debug certificate; aborting."
-            exit 1
-          fi
-          # Surface the certificate identity of the published APK. The signed
-          # artifact is the app's permanent identity, so its SHA-256 fingerprint
-          # must be on the release itself, not buried in a job log.
-          CERT_SHA256="$(printf '%s\n' "$VERIFY_OUT" | grep -i "certificate SHA-256 digest" | head -n1 | awk '{print $NF}')"
-          if [ -z "$CERT_SHA256" ]; then
-            echo "::error::Could not extract the signer certificate SHA-256 fingerprint."
-            exit 1
-          fi
-          echo "::notice::Release APK signer certificate SHA-256: ${CERT_SHA256}"
-          VERSION_TAG="${GITHUB_REF_NAME}"
-          OUT_APK="app/build/outputs/apk/release/rivo-vpn-${VERSION_TAG}-universal.apk"
-          cp "$APK_PATH" "$OUT_APK"
-          # sha256sum's default "<hash>  <path>" format breaks verification for
-          # anyone who downloads the file next to the release (.apk not .apk's
-          # dir). Emit the bare digest plus a filename-only companion, the way
-          # release checksums are normally published.
-          APK_SHA256="$(sha256sum "$OUT_APK" | cut -d' ' -f1)"
-          printf '%s\n' "$APK_SHA256" > "${OUT_APK}.sha256"
-          printf '%s  %s\n' "$APK_SHA256" "$(basename "$OUT_APK")" > "${OUT_APK}.sha256sum"
-          echo "::notice::Release APK ${VERSION_TAG} sha256 ${APK_SHA256}"
-          echo "RELEASE_APK=${OUT_APK}" >> "$GITHUB_ENV"
-          echo "RELEASE_SHA=${OUT_APK}.sha256" >> "$GITHUB_ENV"
-          echo "RELEASE_SHA2=${OUT_APK}.sha256sum" >> "$GITHUB_ENV"
+          # Path to apksigner; the script checks every APK, refuses debug signing,
+          # requires one shared signing identity, and emits one installable APK
+          # per device family with a sha256sum-compatible checksum beside it.
+          echo "APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)" >> "$GITHUB_ENV"
+          test -n "$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | head -n 1)"
+
+      - name: Build per-device release assets and notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 .github/scripts/release-apks.py docs/release-devices.md
 
       - name: Clean up temporary keystore
         if: always()
         run: rm -f "${{ runner.temp }}/rivo-release.jks"
 
-      - name: Attach release APK to GitHub Release
+      - name: Attach per-device APKs to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          # The device guide is curated, not generated: it is the only place a
+          # user can learn which of the APKs their phone needs.
+          body_path: release-body.md
           draft: false
           prerelease: false
           files: |
-            ${{ env.RELEASE_APK }}
-            ${{ env.RELEASE_SHA }}
-            ${{ env.RELEASE_SHA2 }}
+            release-assets/*.apk
+            release-assets/*.sha256sum
