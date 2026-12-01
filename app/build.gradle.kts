@@ -17,8 +17,8 @@ android {
     applicationId = "app.rivo.vpn"
     minSdk = 23
     targetSdk = 34
-    versionCode = 10107
-    versionName = "1.1.7"
+    versionCode = 10110
+    versionName = "1.1.10"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
