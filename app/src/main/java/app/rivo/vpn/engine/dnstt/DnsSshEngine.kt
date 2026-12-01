@@ -77,10 +77,15 @@ class DnsSshEngine(
         val localPort = allocateLocalPort()
             ?: return@withContext EngineConnectResult.Failure("Could not allocate a local TCP port for dnstt")
 
-        // dnstt-client has to reach the public resolver before any tunnel exists.
-        // Verify the resolver host cleanly before launching dnstt-client.
+        // dnstt-client has to reach the public resolver before any tunnel exists,
+        // and its own sockets cannot be VpnService.protect()-ed, so a wildcard
+        // resolver hostname is worth catching early. The tunnel nameserver is NOT
+        // resolved here: it is answered inside the tunnel and usually has no
+        // public A record (see DnsttPreflight).
         reportStage("Connecting to DNS resolver")
-        val reachabilityError = preflightDnsCheck(config)
+        val reachabilityError = DnsttPreflight.check(config) { host ->
+            runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
+        }
         if (reachabilityError != null) {
             val msg = if (config.locked) Redactor.redactForLocked(reachabilityError, config) else reachabilityError
             logRepository.error(TAG, msg)
@@ -262,30 +267,14 @@ class DnsSshEngine(
     }
 
     /**
-     * Resolves what dnstt-client will directly dial (a hostname DNS resolver
-     * when transport is UDP/DoT). Note that the tunnel [config.nameserver]
-     * only needs an NS delegation in real DNSTT setups and frequently has no
-     * A/AAAA record of its own, so we must NOT fail if it does not resolve to
-     * an IP literal.
+     * Resolver-only preflight, kept as the testable entry point that main's
+     * ProtocolEngineFixesTest calls. The logic lives in DnsttPreflight so there is
+     * exactly one implementation; a DNSTT nameserver is never resolved here.
      */
-    internal fun preflightDnsCheck(config: VpnConfig): String? {
-        val transport = config.dnsTransport.lowercase()
-        if (transport != "doh") {
-            val defaultDnsPort = if (transport == "dot") 853 else 53
-            val (hostOnly, _) = Formatters.parseHostAndOptionalPort(config.host, defaultDnsPort)
-            if (hostOnly.isNotBlank() &&
-                !Formatters.isIpv4Literal(hostOnly) &&
-                !Formatters.isIpv6Literal(hostOnly)
-            ) {
-                val failure = runCatching { InetAddress.getAllByName(hostOnly) }.exceptionOrNull()
-                if (failure != null) {
-                    return "Cannot resolve the DNS address \"$hostOnly\" (${failure.javaClass.simpleName}). " +
-                        "Use an IP address such as 8.8.8.8, or check your connection."
-                }
-            }
+    internal fun preflightDnsCheck(config: VpnConfig): String? =
+        DnsttPreflight.resolverProblem(config) { host ->
+            runCatching { InetAddress.getAllByName(host).isNotEmpty() }.getOrDefault(false)
         }
-        return null
-    }
 
     private fun diagnoseDnsttFailure(process: Process, recentOutput: List<String>): String? {
         val exited = !isProcessAlive(process)

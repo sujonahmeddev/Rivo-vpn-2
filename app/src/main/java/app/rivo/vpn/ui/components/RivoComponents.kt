@@ -689,17 +689,29 @@ fun DnsHelpDialog(onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Recursive DNS resolver (default 8.8.8.8).",
+                    text = "The recursive DNS resolver the tunnel talks to, for example 8.8.8.8 " +
+                        "or 1.1.1.1. Your server's nameserver does NOT go here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.PrimaryText,
                 )
                 Text(
-                    text = "Use DoT or DoH if UDP/53 is blocked.",
+                    text = "Some carriers block UDP port 53. If connecting fails, switch the " +
+                        "DNS transport to DoH in this editor and try 1.1.1.1:53 again.",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.SecondaryText,
                 )
                 Text(
-                    text = "Enter your dnstt NS domain and 64-hex public key.",
+                    text = "Nameserver is your dnstt domain (like ns.yourserver.com) and the " +
+                        "public key is the 64 hex characters printed by 'dnstt-server -gen-key'.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RivoColors.SecondaryText,
+                )
+                // This editor is DNSTT only, so a Paste-link button would have nothing to
+                // paste: DNSTT has no share-link format. Saying so is better than leaving
+                // people wondering why the other protocols have one and this screen does not.
+                Text(
+                    text = "There is no paste-link option here because dnstt has no share-link " +
+                        "format. Fill the fields manually, or import a .rivo file.",
                     style = MaterialTheme.typography.bodySmall,
                     color = RivoColors.SecondaryText,
                 )

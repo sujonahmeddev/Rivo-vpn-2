@@ -150,7 +150,10 @@ class TunPacketRelay(
         val payloadLen = (udpLen - 8).coerceAtMost(totalLen - payloadOffset)
         if (payloadLen <= 0) return
 
-        if (dstPort == 53) {
+        // DNS-over-TLS (RFC 7858) is TCP, so it belongs to the TCP relay. Sending
+        // it through the UDP DNS path corrupted it: the first bytes of a TLS
+        // ClientHello were read as a 2-byte DNS message length.
+        if (dstPort == 53 || dstPort == 853) {
             val query = pkt.copyOfRange(payloadOffset, payloadOffset + payloadLen)
             scope.launch {
                 relayDnsOverTunnelTcp(srcIp, srcPort, dstIp, dstPort, query)
@@ -172,6 +175,10 @@ class TunPacketRelay(
         serverPort: Int,
         query: ByteArray,
     ) {
+        // Try the configured resolver first, then a public fallback. Kept from
+        // main's DNS failover, but the stream now uses the port the query was
+        // actually addressed to rather than assuming 53, so DoT (853) is not
+        // silently downgraded.
         val candidates = if (effectiveDnsServer == "1.1.1.1") {
             listOf("1.1.1.1")
         } else {
@@ -180,7 +187,7 @@ class TunPacketRelay(
         for (targetDns in candidates) {
             var stream: TunnelStream? = null
             try {
-                stream = engine.openStream(targetDns, 53)
+                stream = engine.openStream(targetDns, serverPort)
                 val lenPrefix = byteArrayOf(
                     ((query.size ushr 8) and 0xFF).toByte(),
                     (query.size and 0xFF).toByte(),

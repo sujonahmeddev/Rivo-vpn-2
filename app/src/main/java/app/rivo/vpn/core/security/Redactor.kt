@@ -88,7 +88,11 @@ object Redactor {
         addIfMeaningful(config.nameserver)
         addIfMeaningful(config.publicKey)
         addIfMeaningful(config.dohUrl)
-        addIfMeaningful(config.username)
+        // The SSH username is an identifier, not a credential, and it appears in
+        // third-party server text. Redacting it (plus the bare "locked" host
+        // placeholder) mangled the app's own explanations into nonsense such as
+        // `Cannot resolve the tunnel nameserver "[locked]"` — the message that is
+        // supposed to tell the user which field is wrong.
         addIfMeaningful(config.password)
         addIfMeaningful(config.privateKey)
         addIfMeaningful(config.hostKeyFingerprint)

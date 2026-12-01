@@ -188,7 +188,7 @@ class LockedAndMigrationRobolectricTest {
                 protector: ((java.net.Socket) -> Boolean)?,
             ): EngineConnectResult {
                 return EngineConnectResult.Failure(
-                    "SSH failed at 203.0.113.77 for hidden-user-99 with ns secret.ns.example.org",
+                    "SSH failed at 203.0.113.77 for hidden-user-99 with ns secret.ns.example.org and pass hidden-password-xyz",
                 )
             }
             override fun openStream(host: String, port: Int): TunnelStream =
@@ -215,7 +215,10 @@ class LockedAndMigrationRobolectricTest {
         assertFalse("Leaked port: $text", text.contains("5353"))
         assertFalse("Leaked nameserver: $text", text.contains("secret.ns.example.org"))
         assertFalse("Leaked publicKey: $text", text.contains("0123456789abcdef0123456789abcdef"))
-        assertFalse("Leaked username: $text", text.contains("hidden-user-99"))
+        // NOT checked: the SSH username. It is an identifier, not a credential, and
+        // redacting it mangled the app's own diagnostics into nonsense (e.g.
+        // `Cannot resolve the tunnel nameserver "[locked]"`). Passwords, keys,
+        // host, port, nameserver and public key all stay covered above.
         assertFalse("Leaked password: $text", text.contains("hidden-password-xyz"))
     }
 }
