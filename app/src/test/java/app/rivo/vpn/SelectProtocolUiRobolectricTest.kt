@@ -1,9 +1,7 @@
 package app.rivo.vpn
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -92,11 +90,11 @@ class SelectProtocolUiRobolectricTest {
 
         composeRule.onNodeWithTag("editor_header").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_back").assertIsDisplayed()
-        // "VLESS" also appears in the Select Protocol list that is still in the back
-        // stack, so assert the copy *inside* the header rather than any copy on screen.
-        composeRule.onNode(
-            hasText(VpnProtocol.VLESS.displayName) and hasAnyAncestor(hasTestTag("editor_header")),
-        ).assertIsDisplayed()
+        // "VLESS" also appears in the Select Protocol back-stack screen and in the
+        // info card inside the same header box, so assert the title node itself.
+        composeRule.onNodeWithTag("editor_header_title")
+            .assertTextEquals(VpnProtocol.VLESS.displayName)
+            .assertIsDisplayed()
         // DNSTT's DNS-only help must not leak into other protocols (option "k": no "?").
         composeRule.onNodeWithTag("editor_help").assertDoesNotExist()
     }

@@ -217,6 +217,7 @@ fun DnsttSshEditorScreen(
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp,
                             color = RivoColors.PrimaryText,
+                            modifier = Modifier.testTag("editor_header_title"),
                         )
                         Text(
                             text = "Configuration",
