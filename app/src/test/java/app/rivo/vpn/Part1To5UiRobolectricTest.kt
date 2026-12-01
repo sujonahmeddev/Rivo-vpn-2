@@ -159,6 +159,24 @@ class Part1To5UiRobolectricTest {
         assertTrue(composeRule.onAllNodesWithText("secret-lock-user").fetchSemanticsNodes().isEmpty())
     }
 
+    /**
+     * Waits for the Settings screen's coroutine writes to reach DataStore.
+     * `waitUntil` runs on the Compose test clock, so the launched edit() gets
+     * a chance to complete before the snapshot is asserted.
+     */
+    private fun waitForSettings(
+        graph: app.rivo.vpn.AppGraph,
+        predicate: (app.rivo.vpn.core.model.AppSettings) -> Boolean,
+    ): app.rivo.vpn.core.model.AppSettings {
+        var latest: app.rivo.vpn.core.model.AppSettings? = null
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            latest = runBlocking { graph.settingsDataStore.getSnapshot() }
+            predicate(latest!!)
+        }
+        composeRule.waitForIdle()
+        return latest!!
+    }
+
     @Test
     fun `Part 4 and Part 5 - Settings persists export message, Export prefills and opens QrShareScreen, Home shows message bar only when connected`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
@@ -209,11 +227,19 @@ class Part1To5UiRobolectricTest {
         // Settings Export message persists to DataStore
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_export_message_input").performScrollTo().performTextInput("Default Channel Note")
-        composeRule.onNodeWithTag("settings_export_link_input").performScrollTo().performTextInput("https://rivo.example")
+        // Both fields start empty in this test, so typing is enough; keeping the
+        // chain to the stable actions avoids version-specific text-clearance APIs.
+        composeRule.onNodeWithTag("settings_export_message_input")
+            .performScrollTo()
+            .performTextInput("Default Channel Note")
+        composeRule.onNodeWithTag("settings_export_link_input")
+            .performScrollTo()
+            .performTextInput("https://rivo.example")
         composeRule.waitForIdle()
 
-        val snap = runBlocking { graph.settingsDataStore.getSnapshot() }
+        // The screen persists each keystroke through a coroutine on the test
+        // dispatcher, so wait for the write to land instead of assuming it has.
+        val snap = waitForSettings(graph) { it.exportMessage == "Default Channel Note" }
         assertEquals("Default Channel Note", snap.exportMessage)
         assertEquals("https://rivo.example", snap.exportLink)
 

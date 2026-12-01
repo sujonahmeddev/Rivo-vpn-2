@@ -38,7 +38,18 @@ android {
       keyPassword = System.getenv("KEY_PASSWORD")
     }
     create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
+      // The AI Studio keystore is gitignored and absent on CI runners. When it
+      // is missing, fall back to the standard Android debug keystore
+      // (~/.android/debug.keystore) so `assembleDebug` works on a clean
+      // checkout without weakening anything: this key only ever signs debug
+      // builds. Release signing is untouched and still requires the real
+      // keystore via KEYSTORE_PATH/secrets.
+      val projectDebugKeystore = file("${rootDir}/debug.keystore")
+      storeFile = if (projectDebugKeystore.exists()) {
+        projectDebugKeystore
+      } else {
+        file("${System.getProperty("user.home")}/.android/debug.keystore")
+      }
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"
@@ -89,7 +100,29 @@ android {
     }
   }
 
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      // Robolectric boots a full graphics stack per sandbox; a Compose UI
+      // suite with eleven-card screens needs more than the default heap.
+      all {
+        it.maxHeapSize = "2g"
+        // Surface test stdout in the CI step log; the suite prints ::error::
+        // annotations when it wants to explain a failure (see PlusFlow test).
+        it.testLogging {
+          showStandardStreams = true
+          events("failed", "skipped")
+        }
+        // Robolectric resolves its android-all jar itself at test runtime. CI
+        // pre-downloads it (with retries) into this directory so a flaky
+        // Maven Central connection cannot fail the whole job.
+        val robolectricDeps = System.getenv("ROBOLECTRIC_DEPS_DIR")
+        if (!robolectricDeps.isNullOrBlank()) {
+          it.systemProperty("robolectric.dependency.dir", robolectricDeps)
+        }
+      }
+    }
+  }
 
   dependenciesInfo {
     includeInApk = false

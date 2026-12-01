@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
@@ -27,6 +28,9 @@ class AutoConnectObserver(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var registered = false
 
+    /** Registered callback (default-network on 24+, per-network on Android 6). */
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     fun start() {
         if (registered) return
         registered = true
@@ -44,7 +48,24 @@ class AutoConnectObserver(
                 }
             }
         }
-        runCatching { cm.registerDefaultNetworkCallback(callback) }
+        val registeredDefault = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess
+        } else {
+            false
+        }
+        if (registeredDefault) {
+            networkCallback = callback
+        } else {
+            // Android 6 has no default-network callback; allNetworks +
+            // registerNetworkCallback reports the same capabilities changes.
+            networkCallback = callback
+            runCatching {
+                @Suppress("DEPRECATION")
+                cm.allNetworks.forEach {
+                    runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), callback) }
+                }
+            }
+        }
     }
 
     private fun evaluateNetworkRules(capabilities: NetworkCapabilities) {

@@ -24,7 +24,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
-import java.util.concurrent.TimeUnit
 
 /**
  * VpnEngine backed by the pinned sing-box core (packaged as
@@ -363,14 +362,46 @@ class SingBoxEngine(
         if (p != null) {
             runCatching { p.destroy() }
             runCatching {
-                if (!p.waitFor(400L, TimeUnit.MILLISECONDS)) {
-                    p.destroyForcibly()
+                // Process.waitFor(timeout) and destroyForcibly() are API 26+,
+                // but this app supports Android 6: poll exitValue() instead and
+                // fall back to destroy() (already called) on the same grace
+                // period the DNSTT engine uses.
+                val deadline = System.currentTimeMillis() + PROCESS_STOP_GRACE_MS
+                var exited = false
+                while (System.currentTimeMillis() < deadline) {
+                    try {
+                        p.exitValue()
+                        exited = true
+                        break
+                    } catch (_: IllegalThreadStateException) {
+                        try {
+                            Thread.sleep(50L)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
+                    }
+                }
+                if (!exited) {
+                    runCatching { p.destroy() }
                 }
             }
         }
     }
 
-    private fun isAlive(p: Process): Boolean = runCatching { p.isAlive }.getOrDefault(true)
+    private fun isAlive(p: Process): Boolean = runCatching {
+        // Process.isAlive is API 26+; exitValue() throws while still running.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            p.isAlive
+        } else {
+            try {
+                p.exitValue()
+                false
+            } catch (_: IllegalThreadStateException) {
+                true
+            }
+        }
+    }.getOrDefault(true)
 
     private fun allocateLocalPort(): Int? = runCatching { ServerSocket(0).use { it.localPort } }.getOrNull()
 
@@ -379,6 +410,9 @@ class SingBoxEngine(
 
     companion object {
         private const val TAG = "sing-box"
+
+        /** Grace period before a stuck core is force-destroyed (API 23 safe). */
+        private const val PROCESS_STOP_GRACE_MS = 400L
 
         /** Protocols that must be routed through this engine. */
         fun handles(protocol: VpnProtocol): Boolean = protocol.usesSingBox

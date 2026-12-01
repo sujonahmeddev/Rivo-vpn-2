@@ -12,6 +12,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,30 +51,33 @@ import app.rivo.vpn.ui.screens.SettingsScreen
 import app.rivo.vpn.ui.screens.SplitTunnelingScreen
 import app.rivo.vpn.ui.screens.ToolDetailScreen
 import app.rivo.vpn.ui.screens.ToolsScreen
+import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.launch
 
 /**
- * Opens the right editor for a saved config: the existing DNSTT + SSH editor
- * for DNSTT rows, the protocol editor for everything else.
+ * Single editor destination for every saved config. The route only carries the
+ * id; the screen itself loads the row and renders the editor that matches its
+ * protocol. Nothing is looked up asynchronously here, so tapping a config always
+ * navigates immediately (no race with a background query, no navigation work
+ * landing outside a frame).
+ */
+private val EDITOR_PATTERN = "editor/{configId}"
+
+private fun editorRoute(configId: String): String = "editor/${Uri.encode(configId)}"
+
+/**
+ * Opens a saved config in the editor that matches its protocol. Navigation is
+ * immediate and synchronous; the protocol lookup happens inside the destination
+ * (see [EDITOR_PATTERN]) where Compose owns the coroutine, so a tap can never
+ * race the NavHost's own composition.
  */
 private fun openEditorForId(
     navController: androidx.navigation.NavHostController,
-    graph: AppGraph,
-    scope: kotlinx.coroutines.CoroutineScope,
     id: String,
 ) {
-    scope.launch {
-        val config = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            graph.configRepository.getConfigById(id)
-        }
-        if (config == null) {
-            navController.navigate(Routes.dnsttSshEdit(id))
-        } else {
-            navController.navigate(Routes.editorFor(config))
-        }
-    }
+    navController.navigate(editorRoute(id))
 }
 
 @Composable
@@ -107,13 +111,17 @@ fun RivoAppShell(graph: AppGraph) {
     val openImportPicker: () -> Unit = {
         if (!launchingImportPicker && pendingImports.isEmpty() && pendingByteImports.isEmpty()) {
             launchingImportPicker = true
-            runCatching {
-                importPickerLauncher.launch(arrayOf("*/*"))
-            }.onFailure { err ->
-                launchingImportPicker = false
-                scope.launch {
+            // launch() is called straight from a menu click, outside composition:
+            // confine it to the main thread so it can never interleave with a
+            // frame's measure/layout pass, and always release the guard so the
+            // picker can be opened again after a cancel.
+            scope.launch {
+                runCatching {
+                    importPickerLauncher.launch(arrayOf("*/*"))
+                }.onFailure { err ->
                     snackbarHostState.showSnackbar("Unable to open file picker: ${err.message ?: "unavailable"}")
                 }
+                launchingImportPicker = false
             }
         }
     }
@@ -170,7 +178,7 @@ fun RivoAppShell(graph: AppGraph) {
                     onOpenAddVpn = { navController.navigate(Routes.ADD_VPN) },
                     onOpenImportPicker = openImportPicker,
                     onOpenExport = { target -> navController.navigate(Routes.export(target)) },
-                    onEditConfig = { id -> openEditorForId(navController, graph, scope, id) },
+                    onEditConfig = { id -> openEditorForId(navController, id) },
                     onOpenQrScanner = { navigateSingleTop(Routes.QR_SCAN) },
                     onImportLink = { link ->
                         graph.enqueueImportLink(link)
@@ -241,6 +249,65 @@ fun RivoAppShell(graph: AppGraph) {
                         }
                     },
                 )
+            }
+
+            // One entry point for "edit this saved config": resolves the protocol
+            // and shows the DNSTT + SSH editor or the protocol editor. The lookup
+            // runs in a Composables-owned effect, so navigation is synchronous.
+            composable(
+                route = EDITOR_PATTERN,
+                arguments = listOf(navArgument("configId") { type = NavType.StringType }),
+            ) { entry ->
+                val configId = Uri.decode(entry.arguments?.getString("configId").orEmpty())
+                var resolved by remember(configId) { mutableStateOf<VpnConfig?>(null) }
+                var loaded by remember(configId) { mutableStateOf(false) }
+                LaunchedEffect(configId) {
+                    resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        graph.configRepository.getConfigById(configId)
+                    }
+                    loaded = true
+                }
+                val config = resolved
+                when {
+                    !loaded -> Unit
+                    config == null -> {
+                        // Row vanished (deleted elsewhere): fall back to the
+                        // original DNSTT editor, which shows an empty form.
+                        DnsttSshEditorScreen(
+                            graph = graph,
+                            configId = configId,
+                            onBack = { navController.popBackStack() },
+                            onSaved = { navController.popBackStack() },
+                        )
+                    }
+                    config.protocol == VpnProtocol.DNSTT -> {
+                        DnsttSshEditorScreen(
+                            graph = graph,
+                            configId = configId,
+                            onBack = { navController.popBackStack() },
+                            onSaved = {
+                                navController.popBackStack(Routes.CONFIGS, inclusive = false)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("DNSTT + SSH configuration saved")
+                                }
+                            },
+                        )
+                    }
+                    else -> {
+                        ProtocolEditorScreen(
+                            graph = graph,
+                            protocol = config.protocol,
+                            configId = configId,
+                            onBack = { navController.popBackStack() },
+                            onSaved = {
+                                navController.popBackStack(Routes.CONFIGS, inclusive = false)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("${config.protocol.displayName} configuration saved")
+                                }
+                            },
+                        )
+                    }
+                }
             }
 
             composable(

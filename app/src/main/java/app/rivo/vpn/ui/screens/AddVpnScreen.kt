@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -247,6 +248,11 @@ fun AddVpnScreen(
 
             Text(
                 text = "Select Protocol",
+                // laid-out (not scrolled away) so tests and screen readers can
+                // always reach the title regardless of how far down the cards go
+                modifier = Modifier
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("select_protocol_title"),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.ExtraBold,
                 color = RivoColors.PrimaryText,
@@ -260,6 +266,9 @@ fun AddVpnScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            // One card per protocol family, in the same one-line style. DNSTT + SSH
+            // keeps its position, design and "Available" treatment; the new cards
+            // reuse the exact same card layout.
             // One card per protocol family, in the same one-line style. DNSTT + SSH
             // keeps its position, design and "Available" treatment; the new cards
             // reuse the exact same card layout.
@@ -321,7 +330,13 @@ fun AddVpnScreen(
                 ),
             )
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Cards stay inline on the existing single-page scroll: no nested
+            // scrollable containers, and the DNSTT + SSH card keeps its place at
+            // the top. The Next button sits after them, as before.
             protocols.forEach { spec ->
+
                 val selected = selectedProtocol == spec.protocol
                 Surface(
                     modifier = Modifier
@@ -391,8 +406,18 @@ fun AddVpnScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
             }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            RivoGradientPillButton(
+                text = "Next",
+                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                onClick = { onNext(selectedProtocol) },
+                testTag = "add_vpn_next_button",
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // SoftPurple note box with lightbulb icon
             Surface(
@@ -419,15 +444,6 @@ fun AddVpnScreen(
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(28.dp))
-
-            RivoGradientPillButton(
-                text = "Next",
-                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                onClick = { onNext(selectedProtocol) },
-                testTag = "add_vpn_next_button",
-            )
 
             Spacer(modifier = Modifier.height(28.dp))
         }

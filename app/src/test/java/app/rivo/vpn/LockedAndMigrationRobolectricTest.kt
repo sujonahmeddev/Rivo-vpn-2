@@ -135,7 +135,8 @@ class LockedAndMigrationRobolectricTest {
         sqlDb.close()
 
         val roomDb = Room.databaseBuilder(context, RivoDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(RivoDatabase.MIGRATION_3_4)
+            // The chain is walked from v3 through every later additive migration.
+            .addMigrations(RivoDatabase.MIGRATION_3_4, RivoDatabase.MIGRATION_4_5)
             .allowMainThreadQueries()
             .build()
         try {

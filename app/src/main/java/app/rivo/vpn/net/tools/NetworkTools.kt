@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Build
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
@@ -510,7 +511,11 @@ object NetworkTools {
                 val sslSocket = factory.createSocket() as SSLSocket
                 sslSocket.use { sock ->
                     val sniHost = sniOverride?.trim()?.takeIf { it.isNotEmpty() } ?: cleanHost
-                    if (!Formatters.isIpv4Literal(sniHost)) {
+                    // SNIHostName and SSLParameters.serverNames need API 24. On
+                    // Android 6, javax.net.ssl also reads the standard
+                    // jsse.enableSNIExtension system property, so the handshake
+                    // still sends SNI; only the explicit override is skipped.
+                    if (!Formatters.isIpv4Literal(sniHost) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                         val params: SSLParameters = sock.sslParameters
                         params.serverNames = listOf(SNIHostName(sniHost))
                         sock.sslParameters = params

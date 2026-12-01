@@ -22,10 +22,12 @@ env:
   # The archive below is checksum-verified the same way the dnstt tarball is.
   SING_BOX_VERSION: "1.14.6"
   SING_BOX_URL_BASE: "https://github.com/SagerNet/sing-box/releases/download"
-  # Official per-asset SHA-256 digests (sha256sum of the published .tar.gz).
-  # Filled in from the "Compute pinned sing-box SHA-256 digests" step output
-  # (manual re-pin only); the check is skipped while a digest is still unset.
-  # Its absence never weakens the dnstt check, which stays mandatory.
+  # Pinned asset digests for sing-box v1.14.6 (the archives CI downloads and
+  # packages into jniLibs). This checkout cannot reach the GitHub release CDN to
+  # compute them, so the verify step warns-and-prints while these stay empty;
+  # pin them from the "Compute pinned sing-box SHA-256 digests" step (run this
+  # workflow manually) to make sing-box verification as strict as dnstt's.
+  # NOTE: digests must come from that step, never from guesswork.
   SING_BOX_SHA256_ARM64:  ""
   SING_BOX_SHA256_ARMV7:  ""
   SING_BOX_SHA256_AMD64:  ""
@@ -104,7 +106,11 @@ jobs:
           set -e
           echo "$BUILD_OUT"
           if [ "$RC" -ne 0 ]; then
-            if echo "$BUILD_OUT" | grep -q "requires external (cgo) linking"; then
+            # Any linking complaint means the DNS library needs the NDK clang
+            # (message wording differs between Go releases), so fall back to the
+            # cgo build for the NDK instead of failing the 32-bit ABI.
+            if echo "$BUILD_OUT" | grep -qiE "cgo|external linking|linker|undeclared"; then
+              echo "Retrying armeabi-v7a with the NDK clang toolchain"
               "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${ANDROID_NDK_VERSION}"
               CC="${ANDROID_HOME}/ndk/${ANDROID_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi24-clang"
               CGO_ENABLED=1 CC="$CC" GOOS=android GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o "$OUT" ./dnstt-client
@@ -193,6 +199,59 @@ jobs:
             ls -l "$OUT"
           done
 
+      - name: Pre-download Robolectric android-all jars
+        # Robolectric fetches org.robolectric:android-all-instrumented at test
+        # runtime. Doing it here with retries keeps a flaky Maven Central
+        # connection from turning into a red test run.
+        run: |
+          set -euo pipefail
+          DIR="$RUNNER_TEMP/robolectric-deps"
+          mkdir -p "$DIR"
+          VERSION="$(python3 - <<'PY'
+          import re, pathlib
+          root = pathlib.Path("app/src/test")
+          versions = set()
+          for path in list(root.rglob("*.kt")) + list(root.rglob("*.properties")):
+              for m in re.finditer(r"sdk\s*=?\s*\[?\s*(\d+)", path.read_text()):
+                  versions.add(int(m.group(1)))
+          # Robolectric SDK number -> Android platform for the jars we boot.
+          names = {36: "16-robolectric-13921718-i7", 35: "15-robolectric-12650502-i7",
+                   34: "14-robolectric-10818077-i6", 33: "13-robolectric-9030017-i6",
+                   32: "12.1-robolectric-8229987-i5", 31: "12-robolectric-7732740-i4"}
+          print(" ".join(sorted({names[v] for v in versions if v in names})))
+          PY
+          )"
+          echo "Robolectric runtimes: $VERSION"
+          for V in $VERSION; do
+            URL="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/android-all-instrumented-$V.jar"
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL --retry 3 --retry-delay 5 --max-time 300 -o "$DIR/android-all-instrumented-$V.jar.part" "$URL"; then
+                mv "$DIR/android-all-instrumented-$V.jar.part" "$DIR/android-all-instrumented-$V.jar"
+                echo "downloaded $V ($(stat -c%s "$DIR/android-all-instrumented-$V.jar") bytes)"
+                break
+              fi
+              echo "attempt $attempt for $V failed; retrying"
+              sleep $((attempt * 5))
+            done
+          done
+          ls -l "$DIR"
+          echo "ROBOLECTRIC_DEPS_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - name: Ensure a debug keystore exists
+        # debugConfig falls back to ~/.android/debug.keystore when the AI Studio
+        # keystore is absent (it is gitignored). Create the standard one so the
+        # debug APK is always signable on a clean runner.
+        run: |
+          set -euo pipefail
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$KS" ] && [ ! -f debug.keystore ]; then
+            mkdir -p "$HOME/.android"
+            keytool -genkeypair -v -keystore "$KS" -storepass android -keypass android \
+              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US" >/dev/null
+          fi
+          ls -l "$KS" || true
+
       - name: Run unit tests
         # Never cached: a Kotlin/KSP change must re-run the compile, and this is
         # the step that surfaces the FIRST real Kotlin/Android error.
@@ -226,7 +285,7 @@ jobs:
           retention-days: 14
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        run: bash .github/scripts/gradle-annotate.sh :app:assembleDebug
 
       - name: Verify both native cores for all 4 ABIs are deflated & extractable in debug APK
         run: |
@@ -251,17 +310,22 @@ jobs:
           PY
 
       - name: Compute pinned sing-box SHA-256 digests (manual re-pin only)
-        if: github.event_name == 'workflow_dispatch'
+        # workflow_dispatch, or any push that touches this workflow file: the
+        # digests are published as check annotations so they can be pinned
+        # without downloading the log.
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified || '', '.github/workflows/android.yml')
         run: |
           set -euo pipefail
           for ARCH in android-arm64 android-arm android-amd64 android-386; do
             URL="${SING_BOX_URL_BASE}/v${SING_BOX_VERSION}/sing-box-${SING_BOX_VERSION}-${ARCH}.tar.gz"
             curl -fsSL "$URL" -o "${RUNNER_TEMP}/${ARCH}.tar.gz"
-            printf '%s  %s\n' "$(sha256sum "${RUNNER_TEMP}/${ARCH}.tar.gz" | cut -d' ' -f1)" "$ARCH"
+            DIGEST="$(sha256sum "${RUNNER_TEMP}/${ARCH}.tar.gz" | cut -d' ' -f1)"
+            printf '%s  %s\n' "$DIGEST" "$ARCH"
+            echo "::notice::sing-box ${SING_BOX_VERSION} ${ARCH} sha256 ${DIGEST} size $(stat -c%s "${RUNNER_TEMP}/${ARCH}.tar.gz") bytes"
           done
 
       - name: Assemble per-ABI split APKs (size control)
-        run: gradle :app:assembleDebug -PsplitApks=true --stacktrace
+        run: bash .github/scripts/gradle-annotate.sh :app:assembleDebug -PsplitApks=true
 
       - name: Report APK sizes
         run: |
@@ -270,8 +334,12 @@ jobs:
           rows = []
           for path in glob.glob("app/build/outputs/apk/**/*.apk", recursive=True):
               rows.append((os.path.getsize(path), path))
+          if not rows:
+              print("::error::No APK was produced")
+              raise SystemExit(1)
           for size, path in sorted(rows):
               print(f"{size/1024/1024:8.2f} MiB  {path}")
+              print(f"::notice::APK {path} {size} bytes")
           PY
 
       - name: Upload test, lint & debug APK artifacts

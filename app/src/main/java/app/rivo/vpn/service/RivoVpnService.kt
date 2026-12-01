@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -57,6 +58,7 @@ class RivoVpnService : VpnService() {
     private var wasConnectedThisSession: Boolean = false
     private val userInitiatedStop = AtomicBoolean(false)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var registeredLegacyNetworks: Boolean = false
     @Volatile
     private var activeUnderlyingNetwork: Network? = null
     private val reconnectInProgress = AtomicBoolean(false)
@@ -521,8 +523,40 @@ class RivoVpnService : VpnService() {
                 }
             }
         }
-        networkCallback = cb
-        runCatching { cm.registerDefaultNetworkCallback(cb) }
+        val registered = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { cm.registerDefaultNetworkCallback(cb) }.isSuccess
+        } else {
+            false
+        }
+        if (registered) {
+            networkCallback = cb
+        } else {
+            // Android 6.0/6.0.1 has no default-network callback: observe the
+            // networks that exist instead (same handlers, same state machine).
+            val legacyCb = LegacyNetworkCallback(cb)
+            registeredLegacyNetworks = runCatching {
+                @Suppress("DEPRECATION")
+                cm.allNetworks.forEach { network ->
+                    runCatching { cm.registerNetworkCallback(NetworkRequest.Builder().build(), legacyCb) }
+                }
+                true
+            }.getOrDefault(false)
+            if (registeredLegacyNetworks) {
+                networkCallback = legacyCb
+            }
+        }
+    }
+
+    /**
+     * Adapts the pre-24 network callback API to the default-network callbacks
+     * used above, so kill-switch recovery and drop detection behave the same on
+     * Android 6 as on current releases.
+     */
+    private class LegacyNetworkCallback(
+        private val delegate: ConnectivityManager.NetworkCallback,
+    ) : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = delegate.onAvailable(network)
+        override fun onLost(network: Network) = delegate.onLost(network)
     }
 
     private fun unregisterNetworkObserver() {
@@ -530,6 +564,7 @@ class RivoVpnService : VpnService() {
         networkCallback = null
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         runCatching { cm.unregisterNetworkCallback(cb) }
+        registeredLegacyNetworks = false
     }
 
     private fun ensureNotificationChannels() {
@@ -614,7 +649,14 @@ class RivoVpnService : VpnService() {
     }
 
     private fun stopForegroundCompat() {
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        // STOP_FOREGROUND_REMOVE is API 24+; on Android 6/7 remove the
+        // notification explicitly and detach the service from the foreground.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
     }
 
     companion object {
