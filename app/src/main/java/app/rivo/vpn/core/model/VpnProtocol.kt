@@ -162,6 +162,14 @@ enum class ConfigSubtype(
     HTTP("HTTP"),
     HTTPS("HTTPS");
 
+    /** SOCKS protocol version sing-box must speak for this subtype. */
+    val proxySocksVersion: String
+        get() = if (this == SOCKS4) "4" else "5"
+
+    /** True when the subtype negotiates TLS with the proxy itself. */
+    val proxyUsesTls: Boolean
+        get() = this == HTTPS
+
     companion object {
         fun fromStored(raw: String?): ConfigSubtype {
             if (raw.isNullOrBlank()) return NONE
@@ -172,14 +180,6 @@ enum class ConfigSubtype(
         }
 
         val SHADOWSOCKS_VARIANTS: List<ConfigSubtype> = listOf(SS, SSR, SS2022)
-        /** SOCKS protocol version sing-box must speak for this subtype. */
-    val proxySocksVersion: String
-        get() = if (this == SOCKS4) "4" else "5"
-
-    /** True when the subtype negotiates TLS with the proxy itself. */
-    val proxyUsesTls: Boolean
-        get() = this == HTTPS
-
-    val PROXY_VARIANTS: List<ConfigSubtype> = listOf(SOCKS, SOCKS4, HTTP, HTTPS)
+        val PROXY_VARIANTS: List<ConfigSubtype> = listOf(SOCKS, SOCKS4, HTTP, HTTPS)
     }
 }
