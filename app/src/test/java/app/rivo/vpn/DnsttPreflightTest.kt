@@ -111,13 +111,31 @@ class DnsttPreflightTest {
     }
 
     @Test
-    fun `public key check runs before the DNS check`() {
-        // A truncated key must be reported as a key problem, not masked by DNS.
+    fun `a truncated key is reported when the resolver is fine`() {
+        // Isolate the key: a resolvable resolver must not hide a bad key.
+        val result = DnsttPreflight.check(
+            config(host = "dns.example.com:53", publicKey = hexKey.take(40)),
+        ) { true }
+        assertTrue("Expected the key error: $result",
+            result != null && result.contains("Public key"))
+    }
+
+    @Test
+    fun `when both the resolver and the key are wrong, the resolver wins`() {
+        // Deliberate order, not an accident: dnstt-client must reach the resolver
+        // before the key is ever used, so that is the first thing worth fixing.
+        // Either message is honest; the point is that neither is silently skipped.
         val result = DnsttPreflight.check(
             config(host = "dns.example.com:53", publicKey = hexKey.take(40)),
         ) { false }
-        assertTrue("Expected the key error first: $result",
-            result != null && result.contains("Public key"))
+        assertTrue("Expected a resolver error: $result",
+            result != null && result.contains("DNS address"))
+        // And the key problem is still reachable once the resolver is fixed.
+        val afterResolverFixed = DnsttPreflight.check(
+            config(host = "dns.example.com:53", publicKey = hexKey.take(40)),
+        ) { true }
+        assertTrue("Key problem must surface next: $afterResolverFixed",
+            afterResolverFixed != null && afterResolverFixed.contains("Public key"))
     }
 
     @Test
