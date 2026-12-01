@@ -31,7 +31,7 @@ class SingBoxConfigBuilderTest {
             VpnConfig.KEY_SECURITY to "reality",
             VpnConfig.KEY_SNI to "edge.example.com",
             VpnConfig.KEY_FINGERPRINT to "chrome",
-            VpnConfig.KEY_REALITY_PUBLIC_KEY to "PUBKEY",
+            VpnConfig.KEY_REALITY_PUBLIC_KEY to "jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0",
             VpnConfig.KEY_REALITY_SHORT_ID to "ab12",
         ),
     )

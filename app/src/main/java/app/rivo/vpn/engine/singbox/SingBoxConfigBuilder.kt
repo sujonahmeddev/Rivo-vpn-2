@@ -269,9 +269,12 @@ object SingBoxConfigBuilder {
     private fun tls(config: VpnConfig, requireTls: Boolean = false): JsonNode.Obj? {
         val security = config.security.lowercase()
         val tlsType = config.tlsType.lowercase()
+        // An HTTPS proxy negotiates TLS with the proxy itself, whatever the generic
+        // security field says.
+        val required = requireTls || config.effectiveSubtype().proxyUsesTls
         // TLS is on when the protocol mandates it (Trojan/Hysteria2/TUIC), when
         // the user picked TLS/Reality, or when the VMess TLS type says so.
-        val enabled = security == "reality" || security == "tls" || tlsType == "tls" || requireTls
+        val enabled = security == "reality" || security == "tls" || tlsType == "tls" || required
         if (!enabled) return null
 
         var node = obj("enabled" to SimpleJson.bool(true))
@@ -476,6 +479,11 @@ object SingBoxConfigBuilder {
         }
         if (config.peerPublicKey.isBlank()) throw IllegalArgumentException("WireGuard requires a peer public key")
         val (host, port) = resolveEndpoint(config)
+        // base() is not used for endpoints, so the port range is checked here too:
+        // an out-of-range port must never be forwarded to the core.
+        if (port !in 1..65535) {
+            throw IllegalArgumentException("Port must be 1-65535 (got $port)")
+        }
         val peer = obj(
             "address" to str(host),
             "port" to SimpleJson.num(port),

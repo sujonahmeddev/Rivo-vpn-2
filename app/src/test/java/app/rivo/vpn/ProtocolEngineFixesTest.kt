@@ -164,7 +164,7 @@ class ProtocolEngineFixesTest {
     }
 
     @Test
-    fun `wireguard endpoint uses privateKey fallback, system false, split addresses, and keepalive 25`() {
+    fun `wireguard endpoint uses privateKey fallback, system false, split addresses, and configured keepalive`() {
         val cfg = VpnConfig(
             id = "wg-1",
             name = "WG Dual",
@@ -177,6 +177,8 @@ class ProtocolEngineFixesTest {
                 VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER_KEY",
                 VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32, fd00::2/128",
                 VpnConfig.KEY_WIREGUARD_MTU to "1380",
+                // Keepalive is no longer invented as 25s: it must be configured.
+                VpnConfig.KEY_WG_KEEPALIVE to "25",
             ),
         )
         assertEquals(emptyList<String>(), ProtocolValidator.validate(cfg))
