@@ -240,6 +240,17 @@ class RivoVpnService : VpnService() {
                     if (settings.notifyConnection) {
                         updateNotification("Connected · ${config.name}", settings)
                     }
+
+                    // Say it plainly, once, when the protocol genuinely cannot
+                    // carry UDP: otherwise calls and games break with no reason
+                    // shown and the user blames their network.
+                    if (!engine.supportsUdp) {
+                        graph.logRepository.warn(
+                            TAG,
+                            "${config.protocol.displayName} carries TCP only — " +
+                                "UDP apps (voice/video calls, games, QUIC) cannot pass",
+                        )
+                    }
                     startStatsTicker(config, relay, settings)
                     fetchPublicIpOnce()
                     true
@@ -274,6 +285,9 @@ class RivoVpnService : VpnService() {
     }
 
     private fun startStatsTicker(config: VpnConfig, relay: TunPacketRelay, settings: AppSettings) {
+        // Report dropped UDP once per session so the limitation is visible in the
+        // log rather than looking like silent packet loss.
+        var reportedUdpDrop = false
         statsJob?.cancel()
         statsJob = serviceScope.launch {
             var prevDown = relay.bytesDown.get()
@@ -301,6 +315,15 @@ class RivoVpnService : VpnService() {
                 graph.connectionStateHolder.state.value.status == ConnectionStatus.CONNECTED
             ) {
                 delay(1000L)
+
+                if (!reportedUdpDrop && relay.unsupportedUdpPackets.get() > 0) {
+                    reportedUdpDrop = true
+                    graph.logRepository.warn(
+                        TAG,
+                        "Dropped UDP traffic (${relay.unsupportedUdpPackets.get()} datagrams): " +
+                            "${config.protocol.displayName} forwards TCP only",
+                    )
+                }
                 if (activeEngine?.isConnected() != true) {
                     // Only report a drop while the session claims to be up. During
                     // a reconnect/CONNECTING phase this ticker can still be alive

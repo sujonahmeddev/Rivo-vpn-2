@@ -39,6 +39,13 @@ class TunPacketRelay(
     private val running = AtomicBoolean(false)
     private val writeLock = Any()
     private val tcpFlows = ConcurrentHashMap<FlowKey, TcpFlow>()
+    private val udpFlows = ConcurrentHashMap<FlowKey, UdpFlow>()
+
+    /** UDP datagrams dropped because the tunnel is TCP-only (reported to the user). */
+    val unsupportedUdpPackets = AtomicLong(0L)
+
+    /** UDP flows that failed to open or broke mid-flight. */
+    val failedUdpFlows = AtomicLong(0L)
 
     private val effectiveDnsServer = dnsServer.trim().ifBlank { "1.1.1.1" }
     private val tunInput = FileInputStream(tunFd.fileDescriptor)
@@ -77,6 +84,10 @@ class TunPacketRelay(
         running.set(false)
         tcpFlows.values.forEach { it.close() }
         tcpFlows.clear()
+        // UDP channels hold a control socket plus a datagram socket each: close
+        // them explicitly or the association leaks after disconnect.
+        udpFlows.values.forEach { flow -> runCatching { flow.channel?.close() } }
+        udpFlows.clear()
         scope.cancel()
         runCatching { tunInput.close() }
         runCatching { tunOutput.close() }
@@ -158,6 +169,13 @@ class TunPacketRelay(
             scope.launch {
                 relayDnsOverTunnelTcp(srcIp, srcPort, dstIp, dstPort, query)
             }
+        } else if (engine.supportsUdp) {
+            // Real datagram forwarding: only engines that can express UDP get
+            // here. A TCP-only tunnel must answer ICMP instead of pretending.
+            val payload = pkt.copyOfRange(payloadOffset, payloadOffset + payloadLen)
+            scope.launch {
+                relayUdpDatagram(srcIp, srcPort, dstIp, dstPort, payload)
+            }
         } else {
             val icmp = if (srcIp.size == 16) {
                 buildIcmpv6PortUnreachable(srcIp, dstIp, pkt, totalLen)
@@ -165,8 +183,101 @@ class TunPacketRelay(
                 buildIcmpPortUnreachable(srcIp, dstIp, pkt, ihl, totalLen)
             }
             writeTunPacket(icmp)
+            unsupportedUdpPackets.incrementAndGet()
         }
     }
+
+    /**
+     * Forwards one UDP datagram through the engine and writes the reply back to
+     * the TUN. A per-destination channel is reused for the flow's lifetime so
+     * that NAT-style replies land on the right socket.
+     */
+    /** Builds the UDP header + payload an ICMP error quotes back to the sender. */
+    private fun udpHeaderPlus(clientPort: Int, serverPort: Int, payload: ByteArray): ByteArray {
+        val datagram = ByteArray(8 + payload.size)
+        datagram[0] = ((clientPort ushr 8) and 0xFF).toByte()
+        datagram[1] = (clientPort and 0xFF).toByte()
+        datagram[2] = ((serverPort ushr 8) and 0xFF).toByte()
+        datagram[3] = (serverPort and 0xFF).toByte()
+        datagram[4] = (((8 + payload.size) ushr 8) and 0xFF).toByte()
+        datagram[5] = ((8 + payload.size) and 0xFF).toByte()
+        System.arraycopy(payload, 0, datagram, 8, payload.size)
+        return datagram
+    }
+
+    /** IPv4-only variant; IPv6 callers use [buildIcmpv6PortUnreachable]. */
+    private fun buildIcmpPortUnreachableForIpv4(
+        origSrcIp: ByteArray,
+        origDstIp: ByteArray,
+        udpDatagram: ByteArray,
+    ): ByteArray {
+        val quotedLen = minOf(udpDatagram.size, 8)
+        val icmpLen = 8 + quotedLen
+        val buf = ByteBuffer.allocate(20 + icmpLen)
+        writeIpv4Header(buf, 20 + icmpLen, PROTO_ICMP, origDstIp, origSrcIp)
+        buf.put(3.toByte()) // Destination Unreachable
+        buf.put(3.toByte()) // Port Unreachable
+        buf.putShort(0) // checksum placeholder
+        buf.putInt(0)
+        buf.put(udpDatagram, 0, quotedLen)
+        val pkt = buf.array()
+        val csum = internetChecksum(pkt, 20, icmpLen)
+        pkt[22] = ((csum ushr 8) and 0xFF).toByte()
+        pkt[23] = (csum and 0xFF).toByte()
+        return pkt
+    }
+
+    private fun relayUdpDatagram(
+        clientIp: ByteArray,
+        clientPort: Int,
+        serverIp: ByteArray,
+        serverPort: Int,
+        payload: ByteArray,
+    ) {
+        val flowKey = FlowKey(clientIp, clientPort, serverIp, serverPort, PROTO_UDP)
+        val flow = udpFlows.computeIfAbsent(flowKey) {
+            UdpFlow(lastUsedAt = System.currentTimeMillis())
+        }
+        flow.lastUsedAt = System.currentTimeMillis()
+        val channel = flow.channel ?: try {
+            engine.openUdp(hostOf(serverIp), serverPort).also { flow.channel = it }
+        } catch (e: Exception) {
+            logRepository.debug(TAG, "UDP channel unavailable for ${hostOf(serverIp)}:$serverPort: ${e.message}")
+            failedUdpFlows.incrementAndGet()
+            udpFlows.remove(flowKey)
+            val quote = udpHeaderPlus(clientPort, serverPort, payload)
+            val icmp = if (clientIp.size == 16) {
+                // buildIcmpv6PortUnreachable quotes a raw packet, so hand it the
+                // synthesised UDP datagram (header + payload) it expects.
+                buildIcmpv6PortUnreachable(clientIp, serverIp, quote, quote.size)
+            } else {
+                buildIcmpPortUnreachableForIpv4(clientIp, serverIp, quote)
+            }
+            writeTunPacket(icmp)
+            return
+        }
+
+        try {
+            channel.send(payload, 0, payload.size)
+            val buffer = ByteArray(MAX_UDP_REPLY)
+            val read = channel.receive(buffer, UDP_FLOW_TIMEOUT_MS) ?: return
+            if (read <= 0) return
+            val reply = buildUdpPacket(serverIp, serverPort, clientIp, clientPort, buffer.copyOf(read))
+            writeTunPacket(reply)
+            bytesDown.addAndGet(read.toLong())
+            packetsDown.incrementAndGet()
+        } catch (e: Exception) {
+            logRepository.debug(TAG, "UDP relay error: ${e.message}")
+            failedUdpFlows.incrementAndGet()
+            runCatching { flow.channel?.close() }
+            udpFlows.remove(flowKey)
+        }
+    }
+
+    /** Numeric host string for a 4- or 16-byte address, without a reverse lookup. */
+    private fun hostOf(address: ByteArray): String =
+        runCatching { java.net.InetAddress.getByAddress(address).hostAddress ?: "" }
+            .getOrDefault("")
 
     private fun relayDnsOverTunnelTcp(
         clientIp: ByteArray,
@@ -512,7 +623,13 @@ class TunPacketRelay(
         val srcPort: Int,
         val dstIp: IpKey,
         val dstPort: Int,
+        val proto: Int = PROTO_TCP,
     )
+
+    /** One tunneled UDP destination, reused while it stays busy. */
+    private class UdpFlow(var channel: VpnEngine.UdpChannel? = null) {
+        @Volatile var lastUsedAt: Long = System.currentTimeMillis()
+    }
 
     companion object {
         private const val TAG = "TunRelay"
@@ -520,6 +637,12 @@ class TunPacketRelay(
         private const val PROTO_TCP = 6
         private const val PROTO_UDP = 17
         private const val PROTO_ICMPV6 = 58
+
+        /** Idle lifetime of a tunneled UDP flow before its channel is dropped. */
+        private const val UDP_FLOW_TIMEOUT_MS = 30_000
+
+        /** Largest datagram reply written back to the TUN. */
+        private const val MAX_UDP_REPLY = 65_507
 
         private const val TCP_FIN = 0x01
         private const val TCP_SYN = 0x02

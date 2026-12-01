@@ -160,7 +160,14 @@ data class VpnConfig(
 
     val presharedKey: String get() = data(KEY_PRESHARED_KEY)
 
-    val localAddress: String get() = data(KEY_LOCAL_ADDRESS).ifBlank { "10.7.0.2/32" }
+    /**
+     * Raw tunnel address. Deliberately has **no** fallback: the previous
+     * `ifBlank { "10.7.0.2/32" }` injected a made-up address and, worse, made
+     * ProtocolValidator's blank check unreachable, so an empty field silently
+     * shipped a fabricated interface address (and collided with the Rivo TUN
+     * address). Callers must validate and report instead.
+     */
+    val localAddress: String get() = data(KEY_LOCAL_ADDRESS)
 
     /** WireGuard MTU (tunnel interface, not the Android TUN MTU setting). */
     val wireGuardMtu: Int get() = dataInt(KEY_WIREGUARD_MTU, 1280).coerceIn(576, 9000)

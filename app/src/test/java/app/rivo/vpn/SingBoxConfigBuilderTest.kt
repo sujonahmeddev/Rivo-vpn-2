@@ -256,7 +256,9 @@ class SingBoxConfigBuilderTest {
             protocol = VpnProtocol.WIREGUARD,
             host = "wg.example.com",
             port = 51820,
-            password = "PRIVKEY",
+            // The key now lives only in the private-key field; a password must
+            // never be accepted as key material (see the dedicated test below).
+            extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIVKEY"),
             protocolData = mapOf(
                 VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY",
                 VpnConfig.KEY_PRESHARED_KEY to "PSK",
@@ -281,6 +283,50 @@ class SingBoxConfigBuilderTest {
         assertEquals("PEERKEY", peer.str("public_key"))
         assertEquals("PSK", peer.str("pre_shared_key"))
         assertTrue(json.contains("\"endpoints\""))
+    }
+
+    @Test
+    fun `wireguard refuses to use a password as the private key`() {
+        // Regression: the builder used to read `password` before `privateKey`, so
+        // anything typed in the Password box became the WireGuard key.
+        val cfg = VpnConfig(
+            name = "WG",
+            protocol = VpnProtocol.WIREGUARD,
+            host = "wg.example.com",
+            port = 51820,
+            password = "not-a-key",
+            protocolData = mapOf(
+                VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY",
+                VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
+            ),
+        )
+        val error = runCatching { buildParsed(cfg) }.exceptionOrNull()
+        assertNotNull("Password must not satisfy the private-key requirement", error)
+        assertTrue(
+            "Error should name the private key field: ${error?.message}",
+            error!!.message!!.contains("private key", ignoreCase = true),
+        )
+    }
+
+    @Test
+    fun `wireguard never fabricates a tunnel address`() {
+        // Regression: an empty address silently became 10.7.0.2/32, which also
+        // collided with Rivo's own TUN address.
+        val cfg = VpnConfig(
+            name = "WG",
+            protocol = VpnProtocol.WIREGUARD,
+            host = "wg.example.com",
+            port = 51820,
+            extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIVKEY"),
+            protocolData = mapOf(VpnConfig.KEY_PEER_PUBLIC_KEY to "PEERKEY"),
+        )
+        assertEquals("", cfg.localAddress)
+        val error = runCatching { buildParsed(cfg) }.exceptionOrNull()
+        assertNotNull("An empty address must fail loudly, not default", error)
+        assertTrue(
+            "Error should name the tunnel address: ${error?.message}",
+            error!!.message!!.contains("tunnel address", ignoreCase = true),
+        )
     }
 
     @Test
@@ -394,7 +440,13 @@ class SingBoxConfigBuilderTest {
             ),
             VpnConfig(
                 name = "WG", protocol = VpnProtocol.WIREGUARD, host = "wg.example.com", port = 51820,
-                password = "PRIV", protocolData = mapOf(VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER"),
+                // Key from the private-key field only, and an explicit tunnel
+                // address: neither is allowed to be fabricated any more.
+                extras = mapOf(VpnConfig.EXTRA_PRIVATE_KEY to "PRIV"),
+                protocolData = mapOf(
+                    VpnConfig.KEY_PEER_PUBLIC_KEY to "PEER",
+                    VpnConfig.KEY_LOCAL_ADDRESS to "10.7.0.2/32",
+                ),
             ),
             VpnConfig(
                 name = "PX", protocol = VpnProtocol.PROXY, host = "px.example.com", port = 1080,

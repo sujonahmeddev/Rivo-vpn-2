@@ -39,6 +39,35 @@ interface VpnEngine {
 
     fun openStream(host: String, port: Int): TunnelStream
 
+    /**
+     * True when this engine forwards arbitrary UDP payloads through the tunnel.
+     *
+     * Engine-gated on purpose. The DNSTT + SSH and plain SSH engines carry a
+     * single TCP byte stream and cannot express UDP, so they leave this false and
+     * the relay keeps answering non-DNS UDP with ICMP port-unreachable. Claiming
+     * otherwise would be a fake capability.
+     */
+    val supportsUdp: Boolean get() = false
+
+    /**
+     * One UDP datagram tunnel. [send] writes a single datagram to the fixed
+     * destination; [receive] blocks for one reply (null on timeout/closed).
+     * Only call when [supportsUdp] is true.
+     */
+    interface UdpChannel : Closeable {
+        fun send(payload: ByteArray, offset: Int, length: Int)
+        fun receive(buffer: ByteArray, timeoutMs: Int): Int?
+    }
+
+    /**
+     * Opens a datagram channel to [host]:[port]. Default implementation refuses
+     * explicitly rather than pretending to support UDP.
+     */
+    fun openUdp(host: String, port: Int): UdpChannel =
+        throw UnsupportedOperationException(
+            "This protocol cannot carry UDP traffic (TCP-only tunnel)"
+        )
+
     fun disconnect()
 
     fun isConnected(): Boolean

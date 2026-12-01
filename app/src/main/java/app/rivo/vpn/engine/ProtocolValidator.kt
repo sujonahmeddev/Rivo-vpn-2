@@ -127,7 +127,9 @@ object ProtocolValidator {
                 if (config.password.isBlank()) errors += "Password must not be empty"
             }
             VpnProtocol.WIREGUARD -> {
-                if (config.password.isBlank() && config.privateKey.isBlank()) {
+                // The private key field is the only source; a password must never
+                // stand in for key material.
+                if (config.privateKey.isBlank()) {
                     errors += "Private key must not be empty"
                 }
                 if (config.peerPublicKey.isBlank()) errors += "Peer public key must not be empty"

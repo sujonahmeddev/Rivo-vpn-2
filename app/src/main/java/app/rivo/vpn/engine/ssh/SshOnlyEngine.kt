@@ -30,6 +30,13 @@ class SshOnlyEngine(
     private val logRepository: LogRepository,
 ) : VpnEngine {
 
+    /**
+     * This tunnel carries a single TCP byte stream, so it cannot express UDP.
+     * Left false on purpose: the relay then answers non-DNS UDP with ICMP
+     * port-unreachable instead of silently dropping it, and the UI can say so.
+     */
+    override val supportsUdp: Boolean get() = false
+
     private val sshEngine = SshTunnelEngine(SshHostKeyStore(context.filesDir))
 
     /**

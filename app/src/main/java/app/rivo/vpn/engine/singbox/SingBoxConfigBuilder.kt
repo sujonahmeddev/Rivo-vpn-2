@@ -421,8 +421,15 @@ object SingBoxConfigBuilder {
      * 1.13), so it is emitted under `endpoints` and referenced by the route.
      */
     private fun wireguardEndpoint(config: VpnConfig): JsonNode.Obj {
-        val privateKey = config.password.ifBlank { config.privateKey }.trim()
-        if (privateKey.isBlank()) throw IllegalArgumentException("WireGuard requires a private key")
+        // The private key must come from the private-key field only. It used to
+        // read `password` first, so anything typed in the Password box was sent
+        // as the WireGuard private key - a security and correctness bug.
+        val privateKey = config.privateKey.trim()
+        if (privateKey.isBlank()) {
+            throw IllegalArgumentException(
+                "WireGuard requires a private key in the Private key field (not Password)"
+            )
+        }
         if (config.peerPublicKey.isBlank()) throw IllegalArgumentException("WireGuard requires a peer public key")
         val (host, port) = resolveEndpoint(config)
         val peer = obj(
@@ -436,14 +443,20 @@ object SingBoxConfigBuilder {
         val addresses = config.localAddress.split(',')
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .ifEmpty { listOf("10.7.0.2/32") }
-            .map { str(it) }
+        // No fabricated fallback: an empty address used to become 10.7.0.2/32,
+        // which both hid the mistake and collided with Rivo's own TUN address.
+        if (addresses.isEmpty()) {
+            throw IllegalArgumentException(
+                "WireGuard requires a tunnel address (e.g. 10.7.0.2/32 or fd00::2/128)"
+            )
+        }
+        val addressNodes = addresses.map { str(it) }
 
         return obj(
             "type" to str("wireguard"),
             "tag" to str(OUTBOUND_TAG),
             "system" to SimpleJson.bool(false),
-            "address" to SimpleJson.arrOf(addresses),
+            "address" to SimpleJson.arrOf(addressNodes),
             "private_key" to str(privateKey),
             "mtu" to SimpleJson.num(config.wireGuardMtu),
             "peers" to SimpleJson.arr(peer),
