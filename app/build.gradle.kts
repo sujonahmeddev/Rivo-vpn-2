@@ -13,6 +13,25 @@ android {
   namespace = "app.rivo.vpn"
   compileSdk = 34
 
+  // Two deliberately separate release passes:
+  //
+  //  -PsplitApks=true            one APK per ABI (plus AGP's own universal one,
+  //                              which is discarded)
+  //  -PuniversalAbis=<abi,abi>   ONE plain APK, narrowed to those ABIs
+  //
+  // The second pass is how the "any device" download becomes ARM-only. It must
+  // have splits DISABLED: ndk.abiFilters and ABI splits conflict, and enabling
+  // both failed the assembly outright. With splits off there is no conflict and
+  // Gradle does all the packaging itself - which matters more than size, because
+  // anything that repacks or re-signs the zip by hand loses the 4-byte alignment
+  // and the original signature block, and Android answers that with
+  // "App not installed."
+  val splitApksEnabled = (project.findProperty("splitApks") as String?)?.toBoolean() ?: false
+  val universalAbis: List<String>? = (project.findProperty("universalAbis") as String?)
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+
   defaultConfig {
     applicationId = "app.rivo.vpn"
     // Android 5.0. Nothing in this app needs a newer platform: every API 23+
@@ -25,10 +44,18 @@ android {
     // install" report this bump fixes.
     minSdk = 21
     targetSdk = 34
-    versionCode = 10114
-    versionName = "1.1.14"
+    versionCode = 10115
+    versionName = "1.1.15"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    if (!splitApksEnabled && universalAbis != null) {
+      ndk {
+        // Gradle packages exactly these ABIs, still aligned and signed by AGP.
+        abiFilters.clear()
+        abiFilters.addAll(universalAbis)
+      }
+    }
 
     // Pinned sing-box release bundled as libsingbox-core.so (verified in CI).
     // Surfaced in About → open source licenses.
@@ -91,17 +118,13 @@ android {
   }
 
   // Per-ABI split APKs for size control. -PsplitApks=true emits one APK per ABI
-  // plus a universal APK that contains all four.
-  //
-  // The universal APK is deliberately NOT used as a download: it is 131 MiB,
-  // which is what fails to install on older phones (the package parser runs out
-  // of memory) and what arrives truncated over mobile data. CI narrows it down
-  // to the two ARM ABIs with .github/scripts/shrink-universal-apk.py after
-  // assembly, which verifies the result (ABI list, signature, cores) before the
-  // release gate sees it.
+  // plus a universal APK containing all four ABIs; that universal file is not
+  // published (it is 131 MiB and is what fails to install on older phones). The
+  // published "any device" file comes from the -PuniversalAbis pass above, where
+  // these splits are off.
   splits {
     abi {
-      isEnable = (project.findProperty("splitApks") as String?)?.toBoolean() ?: false
+      isEnable = splitApksEnabled
       reset()
       include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
       isUniversalApk = true

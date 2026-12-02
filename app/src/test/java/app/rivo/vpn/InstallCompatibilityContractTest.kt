@@ -60,26 +60,67 @@ class InstallCompatibilityContractTest {
     }
 
     @Test
-    fun `the universal APK is narrowed to the two ARM ABIs after assembly`() {
-        // Four ABIs in one APK meant eight native cores and a 131 MiB file, which
-        // old phones fail to parse and mobile downloads arrive truncated.
+    fun `every published APK is packaged and signed by Gradle`() {
+        // v1.1.14 shipped an APK that Android refused to install ("App not
+        // installed."). The cause was my own doing: the universal APK was
+        // rewritten with Python's zipfile to drop lib/x86* and then re-signed by
+        // hand, which loses the 4-byte alignment Android requires for
+        // resources.arsc and invalidates the v2 signature block.
         //
-        // Neither Gradle knob does this: splits.include only picks which *split*
-        // APKs are generated (the universal one keeps every ABI), and
-        // ndk.abiFilters collides with ABI splits and failed the assembly. CI
-        // therefore repackages the universal APK with
-        // .github/scripts/shrink-universal-apk.py, which must exist and must be
-        // wired into the release step - otherwise the 131 MiB file ships again.
+        // Every published APK must therefore come straight out of Gradle:
+        //  * the per-ABI files from -PsplitApks=true,
+        //  * the "any device" file from -PuniversalAbis=<abis>, where splits are
+        //    off so ndk.abiFilters does not conflict with them.
         val workflow = workflowFile().readText()
+        val gradle = gradleText()
+
         assertTrue(
-            "shrink-universal-apk.py is not invoked by the release workflow; the " +
-                "universal APK would carry all four ABIs again",
-            "shrink-universal-apk.py" in workflow,
+            "the release workflow must build the any-device APK with -PuniversalAbis",
+            "-PuniversalAbis=" in workflow,
         )
         assertTrue(
-            "the universal APK must not be published without being shrunk first",
-            Regex("shrink-universal-apk\\.py[^\\n]*app-universal-release\\.apk")
-                .containsMatchIn(workflow),
+            "the universal APK must be narrowed to the two ARM ABIs",
+            Regex("-PuniversalAbis=arm64-v8a,armeabi-v7a").containsMatchIn(workflow),
+        )
+        assertTrue(
+            "ndk.abiFilters must be applied only when splits are off, or the " +
+                "assembly fails (ndk filters conflict with ABI splits)",
+            Regex("if \\(!splitApksEnabled && universalAbis != null\\)").containsMatchIn(gradle) &&
+                "abiFilters.addAll(universalAbis)" in gradle,
+        )
+        assertTrue(
+            "Splits must be driven by the splitApks property, not always on",
+            "isEnable = splitApksEnabled" in gradle,
+        )
+    }
+
+    @Test
+    fun `the release never repackages an APK by hand`() {
+        // Pins the actual cause of the v1.1.14 install failure. If any script
+        // ever rewrites a zip and re-signs it, alignment is lost again and the
+        // APK silently stops installing while still verifying as "signed".
+        val scripts = File(".github/scripts").takeIf { it.isDirectory }
+            ?: File("../.github/scripts")
+        assertTrue("scripts dir not found", scripts.isDirectory)
+
+        val offenders = mutableListOf<String>()
+        scripts.listFiles { file -> file.isFile && file.extension in setOf("py", "sh") }
+            .orEmpty()
+            .sortedBy { it.name }
+            .forEach { file ->
+                val text = file.readText()
+                // Rewriting an APK with zipfile and re-signing it is the pattern.
+                val rewritesZip = Regex("zipfile\\.ZipFile\\([^)]*,\\s*\"w\"").containsMatchIn(text)
+                val resigns = Regex("apksigner\", *\\s*\"sign\"").containsMatchIn(text) ||
+                    text.contains("\"sign\",")
+                if (rewritesZip && resigns) {
+                    offenders += file.name
+                }
+            }
+        assertTrue(
+            "these scripts rebuild an APK and re-sign it, which breaks alignment " +
+                "and makes Android report 'App not installed.': " + offenders.joinToString(),
+            offenders.isEmpty(),
         )
     }
 

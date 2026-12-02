@@ -126,7 +126,7 @@ def _min_sdk_from_xmltree(aapt: str, apk: str) -> tuple[int | None, str]:
     return (int(match.group(1), 16) if match else None), out
 
 
-def verify_manifest(apk: str, expected_min_sdk: int, aapt: str, abi: str) -> None:
+def verify_manifest(apk: str, expected_min_sdk: int, aapt: str, abi: str) -> tuple[int, list[str]]:
     """minSdkVersion and the native ABI list must match what this APK claims.
 
     A "cannot install on any device" report is nearly always one of these two
@@ -158,6 +158,42 @@ def verify_manifest(apk: str, expected_min_sdk: int, aapt: str, abi: str) -> Non
             f"ndk.abiFilters in app/build.gradle.kts, not by splits.include."
         )
     print(f"minSdkVersion {min_sdk}, native ABIs: {', '.join(sorted(declared))}")
+    return min_sdk, sorted(declared)
+
+
+def verify_installable(apk: str, zipalign: str) -> None:
+    """Catch what Android answers with "App not installed.".
+
+    Signature verification alone is not enough: a correctly signed APK still
+    refuses to install when
+      * the zip is not 4-byte aligned where required (resources.arsc must be
+        STORED and aligned on Android 11+; any hand repackaging breaks this),
+      * resources.arsc is compressed,
+      * or the v2 signature block does not sit where the zip ends.
+
+    `zipalign -c -p -v 4` checks the alignment rules the platform enforces, so a
+    repackaged or truncated APK cannot pass this step.
+    """
+    if not zipalign:
+        fail("ZIPALIGN is not set; cannot prove the APK is installable")
+    result = subprocess.run(
+        [zipalign, "-c", "-p", "-v", "4", apk], capture_output=True, text=True
+    )
+    out = result.stdout + result.stderr
+    if result.returncode != 0:
+        tail = "\n".join(out.splitlines()[-15:])
+        fail(f"{apk} is not 4-byte aligned; Android will refuse to install it:\n{tail}")
+
+    with zipfile.ZipFile(apk) as zf:
+        try:
+            arsc = zf.getinfo("resources.arsc")
+        except KeyError:
+            fail(f"{apk} has no resources.arsc")
+        if arsc.compress_type != zipfile.ZIP_STORED:
+            fail(
+                f"{apk}: resources.arsc is compressed "
+                f"(compress_type={arsc.compress_type}); Android 11+ refuses to install"
+            )
 
 
 def verify_signature(apk: str, apksigner: str) -> str:
@@ -219,11 +255,15 @@ def main() -> int:
     aapt = os.environ.get("AAPT2", "")
     if not aapt:
         fail("AAPT2 is not set")
+    zipalign = os.environ.get("ZIPALIGN", "")
+    if not zipalign:
+        fail("ZIPALIGN is not set")
 
     for apk in sources:
         abi = abi_of(apk)
         verify_archive(apk)
-        verify_manifest(apk, expected_min_sdk, aapt, abi)
+        verify_installable(apk, zipalign)
+        min_sdk, declared = verify_manifest(apk, expected_min_sdk, aapt, abi)
         verify_cores(apk, abi)
         fingerprint = verify_signature(apk, apksigner)
         identities.setdefault(fingerprint, os.path.basename(apk))
@@ -242,7 +282,10 @@ def main() -> int:
                 f"{name} is {human(size)}: the universal APK must stay well under "
                 f"100 MiB or older phones fail to install it"
             )
-        print(f"::notice::Release asset {name} {size} bytes sha256 {digest}")
+        print(
+            f"::notice::Release asset {name} {size} bytes sha256 {digest} "
+            f"(minSdk {min_sdk}, ABIs {declared or ['none']}, zipalign OK, signed)"
+        )
 
     if len(identities) != 1:
         fail(
