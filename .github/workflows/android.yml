@@ -464,15 +464,22 @@ jobs:
         if: always()
         run: rm -f "${{ runner.temp }}/rivo-release.jks"
 
+      # gh rather than softprops/action-gh-release: the release is created by
+      # the tag push itself, so this step only fills it in. `--clobber` makes a
+      # re-run overwrite its own assets instead of failing on already-there
+      # files, and `--latest` keeps "Latest" pointing at the newest version.
       - name: Attach per-device APKs to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
           # The device guide is curated, not generated: it is the only place a
           # user can learn which of the APKs their phone needs.
-          body_path: release-body.md
-          draft: false
-          prerelease: false
-          files: |
-            release-assets/*.apk
-            release-assets/*.sha256sum
+          gh release upload "$GITHUB_REF_NAME" \
+            release-assets/*.apk release-assets/*.sha256sum \
+            --clobber
+          gh release edit "$GITHUB_REF_NAME" \
+            --notes-file release-body.md \
+            --title "Rivo VPN $GITHUB_REF_NAME" \
+            --latest
