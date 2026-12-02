@@ -675,7 +675,13 @@ object NetworkTools {
         checks += DiagnosticCheckItem(
             name = "Selected configuration",
             passed = true,
-            detail = "${selectedConfig.name} (${selectedConfig.safeSummary})",
+            // For a locked file only its name may be shown; appending an empty
+            // "()" would look broken, so the parenthetical is conditional.
+            detail = if (selectedConfig.safeSummary.isBlank()) {
+                selectedConfig.name
+            } else {
+                "${selectedConfig.name} (${selectedConfig.safeSummary})"
+            },
         )
 
         // 5. Tunnel engine

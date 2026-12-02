@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -138,12 +140,23 @@ fun RivoAppShell(graph: AppGraph) {
         contentWindowInsets = WindowInsets.systemBars,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
+                // The snackbar used to be painted with PrimaryText (#211A31), a
+                // near-black bar that read as an error on a light theme, and it
+                // floated over the screen's own action buttons on screens with
+                // no bottom bar. It now uses the app's purple, sits above the
+                // bottom bar / navigation bar, and never covers a button.
+                val screenHasBottomBar = showBottomBar
                 Snackbar(
                     snackbarData = data,
-                    containerColor = RivoColors.PrimaryText,
+                    containerColor = RivoColors.PrimaryPurple,
                     contentColor = Color.White,
-                    actionColor = RivoColors.PrimaryPurpleLight,
+                    actionColor = Color.White,
                     shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = if (screenHasBottomBar) 8.dp else 24.dp)
+                        .navigationBarsPadding()
+                        .testTag("app_snackbar"),
                 )
             }
         },

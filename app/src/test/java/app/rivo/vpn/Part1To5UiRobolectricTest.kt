@@ -128,7 +128,12 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Protected connection").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("198.51.100.42", substring = true).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("Locked configuration").fetchSemanticsNodes().isNotEmpty())
+        // Neither the endpoint nor the words "Locked configuration" may appear:
+        // the second told anyone holding the phone that this is a locked file.
+        assertTrue(composeRule.onAllNodesWithText("Locked configuration").fetchSemanticsNodes().isEmpty())
+        assertTrue(
+            composeRule.onAllNodesWithText("DNSTT + SSH", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
         graph.connectionStateHolder.setDisconnected()
         composeRule.waitForIdle()
 

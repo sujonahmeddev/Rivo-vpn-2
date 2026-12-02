@@ -332,14 +332,16 @@ private fun ExportSelectableConfigCard(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = config.safeSummary,
-                    fontSize = 12.sp,
-                    color = RivoColors.SecondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (config.safeSummary.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = config.safeSummary,
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(8.dp))
             ProtocolBadge(config.badgeLabel)

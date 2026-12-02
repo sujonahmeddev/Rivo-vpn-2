@@ -6,45 +6,105 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-class CredentialCipher(seed: ByteArray) {
-    private val secretKey: SecretKeySpec = run {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("RIVO-CREDENTIAL-KEY:".toByteArray(Charsets.UTF_8) + seed)
-        SecretKeySpec(digest, "AES")
-    }
+/**
+ * Encrypts stored credentials (passwords, private keys, UUIDs, raw configs).
+ *
+ * Two eras exist and both must keep working:
+ *
+ *  * **Legacy** — key = SHA-256("RIVO-CREDENTIAL-KEY:" + seed file). This is what
+ *    every database written before 1.1.17 contains. It must always be readable,
+ *    or upgrading would lose the user's configurations.
+ *  * **Keystore** — key = SHA-256("RIVO-CREDENTIAL-KEY:" + seed file + Keystore
+ *    secret). The Keystore secret cannot be copied out of the device, so copying
+ *    the data folder alone is no longer enough to read the database.
+ *
+ * New writes always use the Keystore era when the device supports it; reads try
+ * the Keystore era and fall back to legacy. [CredentialMigrator] rewrites the old
+ * rows once, atomically.
+ */
+class CredentialCipher(
+    seed: ByteArray,
+    private val keystoreSecret: ByteArray? = null,
+) {
+    private val legacyKey: SecretKeySpec = deriveKey(seed)
+    private val keystoreKey: SecretKeySpec? = keystoreSecret?.let { deriveKey(seed + it) }
     private val random = SecureRandom()
+
+    /** Prefix marking a Keystore-era value. Values without it are legacy. */
+    private val activeKey: SecretKeySpec? get() = keystoreKey ?: legacyKey
+
+    val usesKeystore: Boolean get() = keystoreKey != null
 
     fun encrypt(plaintext: String): String {
         if (plaintext.isEmpty()) return ""
+        val key = activeKey ?: return ""
         val iv = ByteArray(IV_LEN)
         random.nextBytes(iv)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, secretKey, GCMParameterSpec(TAG_BITS, iv))
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
         val combined = ByteArray(iv.size + ct.size)
         System.arraycopy(iv, 0, combined, 0, iv.size)
         System.arraycopy(ct, 0, combined, iv.size, ct.size)
-        return Base64Compat.encode(combined)
+        val encoded = Base64Compat.encode(combined)
+        // Only tag Keystore-era values: a legacy build must still read anything
+        // it wrote, and an untagged value must stay untagged.
+        return if (keystoreKey != null) KEYSTORE_PREFIX + encoded else encoded
     }
 
     fun decrypt(encoded: String): String {
         if (encoded.isEmpty()) return ""
+        val isKeystoreEra = encoded.startsWith(KEYSTORE_PREFIX)
+        val body = if (isKeystoreEra) encoded.substring(KEYSTORE_PREFIX.length) else encoded
+        val ordered = when {
+            isKeystoreEra -> listOfNotNull(keystoreKey, legacyKey)
+            // Untagged values are legacy, but trying the Keystore key first costs
+            // one failed AES init and keeps a half-migrated database readable.
+            else -> listOfNotNull(keystoreKey, legacyKey)
+        }
+        for (key in ordered) {
+            decryptWith(body, key)?.let { return it }
+        }
+        return ""
+    }
+
+    /** True when [stored] is still encrypted with the legacy key. */
+    fun needsMigration(stored: String): Boolean {
+        if (stored.isEmpty() || keystoreKey == null) return false
+        return !stored.startsWith(KEYSTORE_PREFIX)
+    }
+
+    fun canMigrate(): Boolean = keystoreKey != null
+
+    private fun decryptWith(body: String, key: SecretKeySpec): String? {
         return runCatching {
-            val raw = Base64Compat.decode(encoded)
-            if (raw.size <= IV_LEN + 16) return@runCatching ""
+            val raw = Base64Compat.decode(body)
+            if (raw.size <= IV_LEN + 16) return@runCatching null
             val iv = raw.copyOfRange(0, IV_LEN)
             val ct = raw.copyOfRange(IV_LEN, raw.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(TAG_BITS, iv))
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(ct), Charsets.UTF_8)
-        }.getOrDefault("")
+        }.getOrNull()
+    }
+
+    private fun deriveKey(material: ByteArray): SecretKeySpec {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("RIVO-CREDENTIAL-KEY:".toByteArray(Charsets.UTF_8) + material)
+        return SecretKeySpec(digest, "AES")
     }
 
     companion object {
         private const val IV_LEN = 12
         private const val TAG_BITS = 128
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val SEED_FILE_NAME = "rivo_device_seed.bin"
+        private const val WRAP_FILE_NAME = "rivo_keystore_secret.bin"
 
+        /** Marks a value encrypted with the Keystore-backed key. */
+        const val KEYSTORE_PREFIX = "v2:"
+
+        /** Legacy seed file. Never deleted: it is half of the new key. */
         @Synchronized
         fun loadOrCreateDeviceSeed(context: android.content.Context): ByteArray {
             val file = java.io.File(context.filesDir, SEED_FILE_NAME)
@@ -58,6 +118,44 @@ class CredentialCipher(seed: ByteArray) {
             SecureRandom().nextBytes(seed)
             file.writeBytes(seed)
             return seed
+        }
+
+        /**
+         * The random half of the key that the Keystore wraps.
+         *
+         * Storing it wrapped means the plaintext never touches the filesystem:
+         * the file is useless without the chip. Returns `null` when the Keystore
+         * is unavailable, in which case the legacy scheme is used unchanged.
+         */
+        @Synchronized
+        fun loadOrCreateKeystoreSecret(context: android.content.Context): ByteArray? {
+            if (!KeystoreSecret.isSupported) return null
+            val file = java.io.File(context.filesDir, WRAP_FILE_NAME)
+
+            if (file.exists()) {
+                val wrapped = runCatching { file.readBytes() }.getOrNull()
+                if (wrapped != null) {
+                    KeystoreSecret.unwrap(wrapped)?.let { return it }
+                }
+                // Unreadable (Keystore wiped, or restored from another device).
+                // Falling back keeps the app usable; the caller reports it.
+                return null
+            }
+
+            val secret = ByteArray(32)
+            SecureRandom().nextBytes(secret)
+            val wrapped = KeystoreSecret.wrap(secret) ?: return null
+            file.writeBytes(wrapped)
+            return secret
+        }
+
+        /** True when the Keystore half of the key is present and usable. */
+        fun isKeystoreBacked(context: android.content.Context): Boolean {
+            if (!KeystoreSecret.isSupported) return false
+            val file = java.io.File(context.filesDir, WRAP_FILE_NAME)
+            if (!file.exists()) return false
+            val wrapped = runCatching { file.readBytes() }.getOrNull() ?: return false
+            return KeystoreSecret.unwrap(wrapped) != null
         }
     }
 }

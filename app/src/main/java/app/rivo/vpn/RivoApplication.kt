@@ -2,6 +2,7 @@ package app.rivo.vpn
 
 import android.app.Application
 import android.net.VpnService
+import app.rivo.vpn.data.repository.CredentialMigration
 import app.rivo.vpn.service.RivoVpnService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,19 @@ class RivoApplication : Application() {
         super.onCreate()
         appGraph = AppGraph(this)
         appGraph.autoConnectObserver.start()
+
+        // Move stored credentials onto the Keystore-backed key before anything
+        // else reads them. All-or-nothing: if it aborts, every row stays exactly
+        // as it was and the legacy path keeps decrypting.
+        appScope.launch {
+            when (val migration = appGraph.configRepository.migrateCredentialsToKeystore()) {
+                is CredentialMigration.Migrated ->
+                    appGraph.logRepository.info("Security", "Credentials moved to Keystore (${migration.count})")
+                CredentialMigration.Aborted ->
+                    appGraph.logRepository.warn("Security", "Keystore migration skipped — stored data left unchanged")
+                else -> Unit
+            }
+        }
 
         appScope.launch {
             val settings = appGraph.settingsDataStore.getSnapshot()

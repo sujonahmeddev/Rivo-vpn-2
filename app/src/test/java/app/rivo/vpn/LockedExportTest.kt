@@ -71,8 +71,10 @@ class LockedExportTest {
         val file = RivoFileFormat.write(listOf(config()), options(locked = true))
         val cfg = (read(file) as RivoReadResult.Success).configs.single()
 
-        // The summary the list and sheet show never contains host:port or username.
-        assertEquals("Locked configuration", cfg.safeSummary)
+        // The summary the list and sheet show never contains host:port or username,
+        // and it no longer says "Locked configuration" either: that phrase told
+        // anyone holding the phone that this is a locked file.
+        assertEquals("", cfg.safeSummary)
         assertTrue(!cfg.safeSummary.contains("secret.example.com"))
         assertNotNull(cfg.protocol) // needed to run, must not be shown by the UI
     }
@@ -99,9 +101,11 @@ class LockedExportTest {
             "The collection name must not be readable in the file",
             !asText.contains("Work Collection"),
         )
-        // And the reader substitutes a neutral title.
+        // The title the sender typed still reaches the recipient — it travels in
+        // the encrypted payload, not the plaintext header — but the header text
+        // above is what a file manager or `strings` would see.
         val result = read(file)
-        assertEquals(RivoFileFormat.LOCKED_TITLE, (result as RivoReadResult.Success).title)
+        assertEquals("Office Secret Tunnel", (result as RivoReadResult.Success).title)
     }
 
     @Test

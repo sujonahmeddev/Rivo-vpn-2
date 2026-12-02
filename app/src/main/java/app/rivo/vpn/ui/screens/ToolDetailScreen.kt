@@ -1004,7 +1004,12 @@ private fun ConfigTesterTool(graph: AppGraph) {
                         }
                     }
                     Text(
-                        text = "${cfg.protocol.displayName} · ${cfg.safeSummary}",
+                        // A locked config must not be labelled with its protocol.
+                        text = if (cfg.locked) {
+                            "Locked file"
+                        } else {
+                            "${cfg.protocol.displayName} · ${cfg.safeSummary}"
+                        },
                         fontSize = 11.sp,
                         color = RivoColors.SecondaryText,
                     )

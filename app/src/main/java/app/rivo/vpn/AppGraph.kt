@@ -35,9 +35,34 @@ class AppGraph(val appContext: Context) {
         DeviceTokenCodec.deriveToken(deviceSeed)
     }
 
-    val credentialCipher: CredentialCipher by lazy {
-        CredentialCipher(deviceSeed)
+    /**
+     * The Keystore-wrapped half of the credential key. `null` when this device
+     * cannot use the Keystore (API 21/22) or when its key was lost — in both
+     * cases the legacy scheme keeps the user's data readable.
+     */
+    private val keystoreSecret: ByteArray? by lazy {
+        CredentialCipher.loadOrCreateKeystoreSecret(appContext)
     }
+
+    /** True when stored credentials are protected by the device's Keystore. */
+    val isKeystoreBacked: Boolean by lazy {
+        CredentialCipher.isKeystoreBacked(appContext)
+    }
+
+    val credentialCipher: CredentialCipher by lazy {
+        CredentialCipher(deviceSeed, keystoreSecret)
+    }
+
+    /**
+     * The locked configuration whose secrets must never appear in a log.
+     *
+     * Set as soon as a locked config is known to be in play — not only while an
+     * engine is running — so process output produced before/after a connect is
+     * scrubbed too. This is what stops the engine tag ("DNSTT+SSH") and the
+     * tunnel transport from being readable in Logs for a locked file.
+     */
+    @Volatile
+    var activeLockedConfig: VpnConfig? = null
 
     val database: RivoDatabase by lazy {
         RivoDatabase.build(appContext)

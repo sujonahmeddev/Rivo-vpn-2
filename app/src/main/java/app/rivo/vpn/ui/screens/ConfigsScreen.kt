@@ -761,11 +761,13 @@ fun ConfigsScreen(
                                 )
                             }
                         }
-                        Text(
-                            text = cfg.safeSummary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = RivoColors.SecondaryText,
-                        )
+                        if (cfg.safeSummary.isNotBlank()) {
+                            Text(
+                                text = cfg.safeSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RivoColors.SecondaryText,
+                            )
+                        }
                     }
                     ProtocolBadge(cfg.badgeLabel)
                 }
@@ -814,12 +816,12 @@ fun ConfigsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Lock,
-                                contentDescription = "Locked configuration",
+                                contentDescription = "Locked file",
                                 tint = RivoColors.PrimaryPurpleDark,
                                 modifier = Modifier.size(18.dp),
                             )
                             Text(
-                                text = "Locked configuration — details cannot be viewed or edited.",
+                                text = "This file is locked — it connects, but its details cannot be viewed or edited.",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = RivoColors.PrimaryPurpleDark,
@@ -1345,14 +1347,16 @@ private fun ConfigItemCard(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = config.safeSummary,
-                    fontSize = 12.sp,
-                    color = RivoColors.SecondaryText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (config.safeSummary.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = config.safeSummary,
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
@@ -56,8 +59,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,7 +84,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.AppSettings
+import app.rivo.vpn.core.model.Formatters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.rivo.vpn.ui.components.RivoSectionLabel
+import app.rivo.vpn.ui.components.RivoSwitch
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -129,13 +135,52 @@ fun SettingsScreen(
         }.getOrNull() ?: "unknown"
     }
 
-    var showLanguageDialog by remember { mutableStateOf(false) }
     var showDnsDialog by remember { mutableStateOf(false) }
     var showMtuDialog by remember { mutableStateOf(false) }
     var showTimeoutDialog by remember { mutableStateOf(false) }
     var showSsidsDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     var showClearLogsDialog by remember { mutableStateOf(false) }
+    var showEncryptionDetails by remember { mutableStateOf(false) }
+    var showTransportDetails by remember { mutableStateOf(false) }
+    var showStorageDetails by remember { mutableStateOf(false) }
+    // "Preparing…" while the report is built, then a short "done" note that
+    // clears itself so the row goes back to its normal subtitle.
+    var sharing by remember { mutableStateOf<String?>(null) }
+    var shareBusy by remember { mutableStateOf(false) }
+
+    // Facts, not claims: read from the app's real state so the rows can never
+    // drift away from what the code actually does.
+    val isKeystoreBacked = remember(graph) { graph.isKeystoreBacked }
+    val storageFacts = remember(context) { DiagnosticReport.storageFacts(context) }
+    val savedConfigs by graph.configRepository.configsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val insecureConfigCount = remember(savedConfigs) {
+        savedConfigs.count { it.tlsInsecureAllowed }
+    }
+
+    LaunchedEffect(sharing) {
+        if (sharing != null && !shareBusy) {
+            kotlinx.coroutines.delay(4_000)
+            sharing = null
+        }
+    }
+
+    fun shareReport() {
+        if (shareBusy) return
+        shareBusy = true
+        sharing = "Preparing…"
+        scope.launch {
+            val result = runCatching {
+                val report = DiagnosticReport.build(context, graph)
+                withContext(Dispatchers.IO) { DiagnosticReport.share(context, report) }
+            }
+            sharing = result.fold(
+                onSuccess = { "Report prepared — choose an app" },
+                onFailure = { "Could not prepare the report: ${it.message ?: "unknown error"}" },
+            )
+            shareBusy = false
+        }
+    }
 
     Column(
         modifier = modifier
@@ -153,19 +198,33 @@ fun SettingsScreen(
             fontWeight = FontWeight.ExtraBold,
             color = RivoColors.PrimaryText,
         )
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // One section open at a time, so the screen is a short list of headings
+        // instead of ~24 rows of scrolling. The open section survives leaving
+        // and returning to the tab.
+        var openSection by rememberSaveable { mutableStateOf(SettingsSection.GENERAL) }
+
+        fun toggle(section: SettingsSection) {
+            openSection = if (openSection == section) SettingsSection.NONE else section
+        }
+
+        SettingsSectionHeader(
+            label = "Working",
+            section = null,
+            hint = "Every option below changes something immediately.",
+            onToggle = {},
+        )
 
         // GENERAL
-        RivoSectionLabel("General")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
-            SettingsNavRow(
-                icon = Icons.Filled.Language,
-                title = "Language",
-                subtitle = "English",
-                onClick = { showLanguageDialog = true },
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
+        SettingsAccordion(
+            section = SettingsSection.GENERAL,
+            title = "General",
+            summary = buildGeneralSummary(settings),
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_general",
+        ) {
             SettingsSwitchRow(
                 icon = Icons.Filled.Animation,
                 title = "Animations",
@@ -183,12 +242,17 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // CONNECTION
-        RivoSectionLabel("Connection")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        SettingsAccordion(
+            section = SettingsSection.CONNECTION,
+            title = "Connection",
+            summary = buildConnectionSummary(settings),
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_connection",
+        ) {
             SettingsSwitchRow(
                 icon = Icons.Filled.PowerSettingsNew,
                 title = "Auto connect",
@@ -260,12 +324,22 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // AUTO-CONNECT RULES
-        RivoSectionLabel("Auto-connect rules")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        SettingsAccordion(
+            section = SettingsSection.AUTO_CONNECT,
+            title = "Auto-connect rules",
+            summary = when {
+                !settings.autoConnectWifi && !settings.autoConnectMobile -> "Off"
+                settings.autoConnectWifi && settings.autoConnectMobile -> "Wi-Fi & mobile data"
+                settings.autoConnectWifi -> "Wi-Fi only"
+                else -> "Mobile data only"
+            },
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_auto_connect",
+        ) {
             SettingsSwitchRow(
                 icon = Icons.Filled.Wifi,
                 title = "On Wi-Fi",
@@ -295,12 +369,17 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // ACCESS TOKEN MANAGER
-        RivoSectionLabel("Access Token Manager")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        SettingsAccordion(
+            section = SettingsSection.ACCESS_TOKEN,
+            title = "Access token",
+            summary = "This device's token",
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_access_token",
+        ) {
             SettingsNavRow(
                 icon = Icons.Filled.Fingerprint,
                 title = "Access token",
@@ -310,12 +389,17 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // EXPORT MESSAGE
-        RivoSectionLabel("Export message")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        SettingsAccordion(
+            section = SettingsSection.EXPORT_MESSAGE,
+            title = "Export message",
+            summary = if (exportMessage.isBlank() && exportLink.isBlank()) "Not set" else "Set",
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_export_message",
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -357,34 +441,30 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .testTag("settings_export_link_input"),
                 )
+                Text(
+                    text = "Sent inside every .rivo file you export. The recipient sees it " +
+                        "right after importing and again on Home once connected.",
+                    fontSize = 11.sp,
+                    color = RivoColors.SecondaryText,
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // SECURITY
-        RivoSectionLabel("Security")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
-            SettingsInfoRow(
-                icon = Icons.Filled.EnhancedEncryption,
-                title = "Encrypted storage",
-                subtitle = "On-device AES-256-GCM",
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            SettingsInfoRow(
-                icon = Icons.Filled.VerifiedUser,
-                title = "Transport verification",
-                subtitle = "Host key & TLS verification",
-            )
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // NOTIFICATIONS
-        RivoSectionLabel("Notifications")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        SettingsAccordion(
+            section = SettingsSection.NOTIFICATIONS,
+            title = "Notifications",
+            summary = listOfNotNull(
+                "Connection".takeIf { settings.notifyConnection },
+                "Traffic".takeIf { settings.notifyTraffic },
+                "Errors".takeIf { settings.notifyError },
+            ).joinToString(", ").ifBlank { "All off" },
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_notifications",
+        ) {
             SettingsSwitchRow(
                 icon = Icons.Filled.Notifications,
                 title = "Connection notifications",
@@ -410,16 +490,45 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // PRIVACY
-        RivoSectionLabel("Privacy")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
-            SettingsInfoRow(
+        // SECURITY & PRIVACY — claims that are checked, plus the destructive actions
+        SettingsAccordion(
+            section = SettingsSection.SECURITY,
+            title = "Security & privacy",
+            summary = "Encryption, storage, logs",
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_security",
+        ) {
+            SettingsNavRow(
+                icon = Icons.Filled.EnhancedEncryption,
+                title = if (isKeystoreBacked) "Keystore-backed encryption" else "On-device encryption",
+                subtitle = if (isKeystoreBacked) {
+                    "AES-256-GCM · key in the device's Keystore"
+                } else {
+                    "AES-256-GCM · key file on this device"
+                },
+                onClick = { showEncryptionDetails = true },
+                testTag = "settings_encryption_row",
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            SettingsNavRow(
+                icon = Icons.Filled.VerifiedUser,
+                title = "Transport verification",
+                subtitle = insecureConfigCount?.let { count ->
+                    if (count == 0) "On for every saved config" else "$count config(s) allow insecure TLS"
+                } ?: "Checking saved configs…",
+                onClick = { showTransportDetails = true },
+                testTag = "settings_transport_row",
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            SettingsNavRow(
                 icon = Icons.Filled.PrivacyTip,
-                title = "Local data only",
-                subtitle = "No analytics or tracking",
+                title = "Where my data lives",
+                subtitle = "On this device only",
+                onClick = { showStorageDetails = true },
+                testTag = "settings_storage_row",
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsNavRow(
@@ -444,12 +553,18 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        // DEBUG & DIAGNOSTICS
-        RivoSectionLabel("Debug & diagnostics")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        // DEBUG & DIAGNOSTICS — the report row used to just reopen the log
+        // viewer, i.e. it did nothing its neighbour did not already do.
+        SettingsAccordion(
+            section = SettingsSection.DIAGNOSTICS,
+            title = "Debug & diagnostics",
+            summary = "Logs, diagnostic report",
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_diagnostics",
+        ) {
             SettingsNavRow(
                 icon = Icons.Filled.BugReport,
                 title = "Debug logs",
@@ -460,17 +575,23 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "Export diagnostic report",
-                subtitle = "Open logs for diagnostics",
-                onClick = onOpenLogs,
+                subtitle = sharing ?: "Device info, settings and logs — no credentials",
+                onClick = { shareReport() },
+                testTag = "settings_diagnostic_report",
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         // ABOUT
-        RivoSectionLabel("About")
-        Spacer(modifier = Modifier.height(6.dp))
-        SettingsCard {
+        SettingsAccordion(
+            section = SettingsSection.ABOUT,
+            title = "About Rivo VPN",
+            summary = "v$installedVersionName · Apache-2.0",
+            openSection = openSection,
+            onToggle = ::toggle,
+            testTag = "settings_section_about",
+        ) {
             SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "About Rivo VPN",
@@ -481,8 +602,23 @@ fun SettingsScreen(
         }
 
         Spacer(modifier = Modifier.height(20.dp))
+
+        // Kept at the bottom on purpose: it is honest about being unfinished,
+        // instead of hiding behind a tap that does nothing.
+        RivoSectionLabel("Not working yet")
+        Spacer(modifier = Modifier.height(6.dp))
+        SettingsCard {
+            SettingsInfoRow(
+                icon = Icons.Filled.Language,
+                title = "Language",
+                subtitle = "English only for now — Bangla is planned",
+                testTag = "settings_language_pending",
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = "No analytics. No accounts. No cloud.",
+            text = "No analytics. No accounts. No tracker SDK.",
             style = MaterialTheme.typography.bodySmall,
             color = RivoColors.SecondaryText,
             textAlign = TextAlign.Center,
@@ -491,18 +627,128 @@ fun SettingsScreen(
         Spacer(modifier = Modifier.height(28.dp))
     }
 
-    // Language dialog
-    if (showLanguageDialog) {
+    // Encryption details: what is true on THIS device, not a marketing line.
+    if (showEncryptionDetails) {
         AlertDialog(
-            onDismissRequest = { showLanguageDialog = false },
+            onDismissRequest = { showEncryptionDetails = false },
             containerColor = RivoColors.Card,
-            title = { Text("Language", fontWeight = FontWeight.Bold) },
+            title = { Text("Stored credential encryption", fontWeight = FontWeight.Bold) },
             text = {
-                Text("English only in this build.")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DetailFact("Algorithm", "AES-256-GCM, 128-bit tag")
+                    DetailFact(
+                        "Key protection",
+                        if (isKeystoreBacked) {
+                            "Android Keystore — the key cannot be copied out of this device"
+                        } else {
+                            "Key file on this device — this Android version (or this device's Keystore) has no AES support, so the older scheme is used"
+                        },
+                    )
+                    DetailFact("What is encrypted", "Passwords, private keys, UUIDs, protocol settings")
+                    DetailFact("Backups", "Disabled — the app's data is not copied to Google backups")
+                    Text(
+                        text = if (isKeystoreBacked) {
+                            "Copying this app's data folder no longer exposes your credentials, because the key stays in the device's Keystore."
+                        } else {
+                            "On this device the key is a file. Someone with root access or a full data copy could read it. Moving to the Keystore needs Android 6.0 or newer."
+                        },
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                }
             },
             confirmButton = {
-                TextButton(onClick = { showLanguageDialog = false }) {
-                    Text("OK", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { showEncryptionDetails = false }) {
+                    Text("Close", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
+    // Transport verification: the real guarantee per protocol, including the
+    // cases where the user turned verification off.
+    if (showTransportDetails) {
+        AlertDialog(
+            onDismissRequest = { showTransportDetails = false },
+            containerColor = RivoColors.Card,
+            title = { Text("Transport verification", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .imePadding()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DetailFact("DNSTT + SSH", "SSH host key is pinned; a changed key is rejected")
+                    DetailFact("SSH", "Host key pinning, same check as above")
+                    DetailFact(
+                        "VLESS · VMess · Trojan · Hysteria2 · TUIC",
+                        "TLS certificate verified; REALITY uses the server's public key",
+                    )
+                    DetailFact("WireGuard", "Peer public key must match the configured key")
+                    DetailFact(
+                        "Insecure TLS",
+                        if (insecureConfigCount == null) {
+                            "Checking…"
+                        } else if (insecureConfigCount == 0) {
+                            "Off for every saved config"
+                        } else {
+                            "$insecureConfigCount saved config(s) have certificate checking turned off"
+                        },
+                    )
+                    if ((insecureConfigCount ?: 0) > 0) {
+                        Text(
+                            text = "Those configurations are less safe: an attacker on the network could impersonate the server. Turn the option off in the config's editor when you do not need it.",
+                            fontSize = 12.sp,
+                            color = RivoColors.Warning,
+                        )
+                    }
+                    Text(
+                        text = "Verification cannot be checked for the currently running tunnel from here; for that, use Test connection on the configuration.",
+                        fontSize = 11.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTransportDetails = false }) {
+                    Text("Close", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+                }
+            },
+        )
+    }
+
+    // Where the data lives: the actual paths and sizes of this install.
+    if (showStorageDetails) {
+        AlertDialog(
+            onDismissRequest = { showStorageDetails = false },
+            containerColor = RivoColors.Card,
+            title = { Text("Where my data lives", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DetailFact("App storage", storageFacts.filesDir)
+                    DetailFact("Database", Formatters.formatBytes(storageFacts.databaseBytes))
+                    DetailFact(
+                        "Device key",
+                        if (storageFacts.keystoreBacked) {
+                            "Android Keystore (not a file)"
+                        } else if (storageFacts.seedPresent) {
+                            "Key file, encrypted with this device's Keystore where available"
+                        } else {
+                            "Not created yet"
+                        },
+                    )
+                    DetailFact("Cloud", "Nothing is uploaded; there is no account and no analytics or tracker SDK in this app")
+                    Text(
+                        text = "Your .rivo files and your VPN traffic still leave the device when you choose to share them or connect — that is the point of a VPN. Nothing else does.",
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showStorageDetails = false }) {
+                    Text("Close", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -832,6 +1078,119 @@ fun SettingsScreen(
     }
 }
 
+/** Sections on the Settings screen; exactly one may be open at a time. */
+private enum class SettingsSection {
+    NONE, GENERAL, CONNECTION, AUTO_CONNECT, ACCESS_TOKEN,
+    EXPORT_MESSAGE, NOTIFICATIONS, SECURITY, DIAGNOSTICS, ABOUT,
+}
+
+private fun buildGeneralSummary(settings: AppSettings): String {
+    val parts = buildList {
+        if (settings.animationsEnabled) add("Animations on") else add("Animations off")
+        if (settings.hapticFeedback) add("haptics on") else add("haptics off")
+    }
+    return parts.joinToString(" · ")
+}
+
+private fun buildConnectionSummary(settings: AppSettings): String {
+    val parts = buildList {
+        add(if (settings.killSwitchEnabled) "Kill switch on" else "Kill switch off")
+        add("DNS ${settings.dns.ifBlank { "default" }}")
+        if (settings.autoConnect) add("auto connect")
+    }
+    return parts.joinToString(" · ")
+}
+
+/**
+ * A heading row that expands to its content. Closed sections are a single line,
+ * so the whole screen is short; the summary line keeps the current value visible
+ * without opening anything.
+ */
+@Composable
+private fun SettingsAccordion(
+    section: SettingsSection,
+    title: String,
+    summary: String,
+    openSection: SettingsSection,
+    onToggle: (SettingsSection) -> Unit,
+    testTag: String,
+    content: @Composable () -> Unit,
+) {
+    val open = openSection == section
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { onToggle(section) }
+                .testTag(testTag),
+            shape = RoundedCornerShape(18.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, RivoColors.Border),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = RivoColors.PrimaryText,
+                        )
+                        if (summary.isNotBlank()) {
+                            Text(
+                                text = summary,
+                                fontSize = 12.sp,
+                                color = RivoColors.SecondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = if (open) {
+                            Icons.Filled.ExpandLess
+                        } else {
+                            Icons.Filled.ExpandMore
+                        },
+                        contentDescription = if (open) "$title collapsed" else "$title expanded",
+                        tint = RivoColors.SecondaryText,
+                    )
+                }
+                if (open) {
+                    content()
+                    Spacer(modifier = Modifier.height(4.dp))
+                }
+            }
+        }
+    }
+}
+
+/** A plain label used to group the sections; carries no interactive behaviour. */
+@Composable
+private fun SettingsSectionHeader(
+    label: String,
+    section: SettingsSection?,
+    hint: String,
+    onToggle: (SettingsSection) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        RivoSectionLabel(label)
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = hint,
+            fontSize = 11.sp,
+            color = RivoColors.SecondaryText,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+    }
+}
+
 @Composable
 private fun SettingsCard(content: @Composable () -> Unit) {
     Surface(
@@ -881,14 +1240,27 @@ private fun SettingsSwitchRow(
             }
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Switch(
+        RivoSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = RivoColors.PrimaryPurple,
-            ),
             modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+        )
+    }
+}
+
+@Composable
+private fun DetailFact(label: String, value: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = RivoColors.PrimaryText,
+        )
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            color = RivoColors.SecondaryText,
         )
     }
 }
@@ -942,10 +1314,12 @@ private fun SettingsInfoRow(
     icon: ImageVector,
     title: String,
     subtitle: String?,
+    testTag: String? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

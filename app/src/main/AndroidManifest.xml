@@ -33,6 +33,20 @@
         android:theme="@style/Theme.RivoVpn"
         tools:targetApi="34">
 
+        <!--
+            Shares the diagnostic report written to cacheDir. Read access is
+            granted per-URI by the chooser, so no other app can browse the folder.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
