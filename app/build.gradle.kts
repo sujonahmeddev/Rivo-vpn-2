@@ -13,6 +13,19 @@ android {
   namespace = "app.rivo.vpn"
   compileSdk = 34
 
+  // Which ABIs this build packages. -PabiSet=... narrows it (CI uses two passes:
+  // the ARM pass with the universal APK, then the x86 pass for emulators).
+  //
+  // ndk.abiFilters is what actually decides the native libraries inside an APK,
+  // including the universal one. splits.include only decides which *split*
+  // APKs are generated - a universal APK still packs every ABI in the project,
+  // which is how it grew to 131 MiB and stopped installing on older phones.
+  val abiSet: List<String> = (project.findProperty("abiSet") as String?)
+    ?.split(',')
+    ?.map { it.trim() }
+    ?.filter { it.isNotEmpty() }
+    ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+
   defaultConfig {
     applicationId = "app.rivo.vpn"
     // Android 5.0. Nothing in this app needs a newer platform: every API 23+
@@ -29,6 +42,12 @@ android {
     versionName = "1.1.14"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    ndk {
+      // Keeps the universal APK down to the ABIs this pass actually needs.
+      abiFilters.clear()
+      abiFilters.addAll(abiSet)
+    }
 
     // Pinned sing-box release bundled as libsingbox-core.so (verified in CI).
     // Surfaced in About → open source licenses.
@@ -108,12 +127,11 @@ android {
     abi {
       isEnable = (project.findProperty("splitApks") as String?)?.toBoolean() ?: false
       reset()
-      val abiSet = (project.findProperty("abiSet") as String?)
-        ?.split(',')
-        ?.map { it.trim() }
-        ?.filter { it.isNotEmpty() }
-        ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
       include(*abiSet.toTypedArray())
+      // Only the ARM pass emits a universal APK: that is the file people
+      // download when they do not know their CPU, and it must install on any
+      // phone. arm64-v8a + armeabi-v7a covers every phone (a 64-bit phone runs
+      // the 32-bit libraries, not the reverse).
       isUniversalApk = abiSet.contains("arm64-v8a") && abiSet.contains("armeabi-v7a")
     }
   }

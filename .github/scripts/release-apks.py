@@ -154,7 +154,8 @@ def verify_manifest(apk: str, expected_min_sdk: int, aapt: str, abi: str) -> Non
     if declared != expected:
         fail(
             f"{apk}: manifest declares ABIs {sorted(declared) or ['none']}, "
-            f"expected {sorted(expected)}"
+            f"expected {sorted(expected)}. The universal APK is kept small by "
+            f"ndk.abiFilters in app/build.gradle.kts, not by splits.include."
         )
     print(f"minSdkVersion {min_sdk}, native ABIs: {', '.join(sorted(declared))}")
 
@@ -236,6 +237,11 @@ def main() -> int:
 
         size = os.path.getsize(target)
         assets.append((name, abi, size, digest))
+        if abi == "universal" and size > 100 * 1024 * 1024:
+            fail(
+                f"{name} is {human(size)}: the universal APK must stay well under "
+                f"100 MiB or older phones fail to install it"
+            )
         print(f"::notice::Release asset {name} {size} bytes sha256 {digest}")
 
     if len(identities) != 1:
