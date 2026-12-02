@@ -35,6 +35,16 @@ class InstallCompatibilityContractTest {
 
     private fun gradleText(): String = buildFile().readText()
 
+    /** The release workflow, which is where the universal APK's ABIs are chosen. */
+    private fun workflowFile(): File {
+        val candidates = listOf(
+            File("../.github/workflows/android.yml"),
+            File(".github/workflows/android.yml"),
+        )
+        return candidates.firstOrNull { it.exists() }
+            ?: error(".github/workflows/android.yml not found from ${File(".").absolutePath}")
+    }
+
     @Test
     fun `minSdk stays low enough to install on old phones`() {
         val match = Regex("minSdk\\s*=\\s*(\\d+)").find(gradleText())
