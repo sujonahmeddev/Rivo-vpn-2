@@ -17,6 +17,7 @@ import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.rivo.vpn.AppGraph
+import app.rivo.vpn.core.util.ActiveNetworkCompat
 import app.rivo.vpn.MainActivity
 import app.rivo.vpn.R
 import app.rivo.vpn.core.model.AppSettings
@@ -620,7 +621,7 @@ class RivoVpnService : VpnService() {
 
     /** The real internet connection underneath us, ignoring our own VPN. */
     private fun currentUnderlyingNetwork(cm: ConnectivityManager): Network? {
-        val active = runCatching { cm.activeNetwork }.getOrNull()
+        val active = runCatching { ActiveNetworkCompat.get(cm) }.getOrNull()
         if (active != null && !isVpnNetwork(cm, active)) return active
         return runCatching {
             cm.allNetworks.firstOrNull { !isVpnNetwork(cm, it) }

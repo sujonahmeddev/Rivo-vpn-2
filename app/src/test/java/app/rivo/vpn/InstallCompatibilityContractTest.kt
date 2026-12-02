@@ -15,7 +15,9 @@ import java.util.zip.ZipFile
  *
  *  1. `minSdk` being raised, which makes every older phone refuse the APK;
  *  2. the universal APK growing back to four ABIs, which made it 131 MiB and
- *     made old phones fail to parse it (and downloads arrive truncated).
+ *     made old phones fail to parse it (and downloads arrive truncated);
+ *  3. a framework call newer than `minSdk` slipping in without a version guard,
+ *     which does not fail the build - it crashes on the older phone.
  *
  * These tests read the real Gradle file and the real packaged APK where
  * available, so a future change to either fails here instead of in the field.
@@ -107,5 +109,43 @@ class InstallCompatibilityContractTest {
                     names.any { it.endsWith("libsingbox-core.so") },
             )
         }
+    }
+
+    @Test
+    fun `no API 23 or newer call reaches the app without a version guard`() {
+        // minSdk 21 is only safe if every newer framework call is guarded. This
+        // scans the real sources for the APIs that were used unguarded when the
+        // floor moved from 23 to 21 (lint caught getActiveNetwork; these are the
+        // rest of the same family). Only Android 5.0 users are exposed, and they
+        // would see a NoSuchMethodError crash, not a build error - so it is
+        // pinned here. Each allowlisted file must name the compat helper it uses.
+        val sources = File("src/main/java").takeIf { it.isDirectory }
+            ?: File("app/src/main/java")
+        assertTrue("sources not found from ${File(".").absolutePath}", sources.isDirectory)
+
+        val guardedFiles = setOf(
+            "core/util/ActiveNetworkCompat.kt",      // the compat helper itself
+            "service/RivoVpnService.kt",             // ContextCompat + ActiveNetworkCompat
+            "net/tools/NetworkTools.kt",             // ActiveNetworkCompat
+            "ui/screens/PerAppRoutingScreen.kt",     // explicit SDK_INT branch
+        )
+        val forbidden = listOf(
+            Regex("\bcm\\.activeNetwork\\b(?!\\.)"),
+            Regex("\bgetSystemService\\(\\s*[A-Za-z]+::class\\.java\\s*\\)"),
+            Regex("\\bPackageManager\\.MATCH_ALL\\b(?!\\s*$)"),
+        )
+
+        val offenders = mutableListOf<String>()
+        sources.walk().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+            val relative = file.relativeTo(sources).invariantSeparatorsPath
+            if (relative in guardedFiles) return@forEach
+            val text = file.readText()
+            forbidden.forEach { pattern ->
+                if (pattern.containsMatchIn(text)) {
+                    offenders += "$relative matches ${pattern.pattern}"
+                }
+            }
+        }
+        assertTrue("unguarded API 23+ call(s):\n" + offenders.joinToString("\n"), offenders.isEmpty())
     }
 }

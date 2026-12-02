@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.util.ActiveNetworkCompat
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.engine.ProtocolValidator
@@ -598,7 +599,7 @@ object NetworkTools {
 
     fun getNetworkInfo(context: Context): NetworkInfoSnapshot {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = cm.activeNetwork
+        val network = ActiveNetworkCompat.get(cm)
         val caps = if (network != null) cm.getNetworkCapabilities(network) else null
         val linkProps = if (network != null) cm.getLinkProperties(network) else null
 
@@ -638,7 +639,7 @@ object NetworkTools {
 
         // 1. Network connectivity
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val caps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val caps = ActiveNetworkCompat.get(cm)?.let { cm.getNetworkCapabilities(it) }
         val hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         checks += DiagnosticCheckItem(
             name = "Network connectivity",
