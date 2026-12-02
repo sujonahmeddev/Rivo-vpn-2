@@ -112,11 +112,15 @@ class RivoPersistenceAndServiceRobolectricTest {
     }
 
     @Test
-    fun `manifest declares minSdk 23 targetSdk 34 VpnService permission and BootReceiver`() {
+    fun `manifest declares minSdk 21 targetSdk 34 VpnService permission and BootReceiver`() {
         val appInfo = context.applicationInfo
-        // Android 6.0 (API 23) is the floor: the four ABIs and the replacement
-        // of API-26 base64 keep every dependency usable at this level.
-        assertEquals(23, appInfo.minSdkVersion)
+        // Android 5.0 (API 21) is the floor. It used to be 23, which meant no
+        // APK would install on a 5.x phone at all - the user's "does not work on
+        // all devices" report. Everything newer than 21 is behind a
+        // Build.VERSION check or an androidx compat call (for example the
+        // NotificationManager lookup goes through ContextCompat), and the base64
+        // replacement keeps API-26 out of the code path.
+        assertEquals(21, appInfo.minSdkVersion)
         assertEquals(34, appInfo.targetSdkVersion)
 
         val pm = context.packageManager
