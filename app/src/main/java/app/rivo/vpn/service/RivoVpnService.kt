@@ -15,7 +15,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import app.rivo.vpn.AppGraph
+import app.rivo.vpn.core.util.ActiveNetworkCompat
 import app.rivo.vpn.MainActivity
 import app.rivo.vpn.R
 import app.rivo.vpn.core.model.AppSettings
@@ -619,7 +621,7 @@ class RivoVpnService : VpnService() {
 
     /** The real internet connection underneath us, ignoring our own VPN. */
     private fun currentUnderlyingNetwork(cm: ConnectivityManager): Network? {
-        val active = runCatching { cm.activeNetwork }.getOrNull()
+        val active = runCatching { ActiveNetworkCompat.get(cm) }.getOrNull()
         if (active != null && !isVpnNetwork(cm, active)) return active
         return runCatching {
             cm.allNetworks.firstOrNull { !isVpnNetwork(cm, it) }
@@ -717,7 +719,8 @@ class RivoVpnService : VpnService() {
 
     private fun ensureNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java)
+            val nm = ContextCompat.getSystemService(this, NotificationManager::class.java)
+                ?: return
             val statusChannel = NotificationChannel(
                 CHANNEL_STATUS,
                 getString(R.string.vpn_notification_channel_name),
@@ -750,7 +753,8 @@ class RivoVpnService : VpnService() {
     }
 
     private fun updateNotification(text: String, @Suppress("UNUSED_PARAMETER") settings: AppSettings) {
-        val nm = getSystemService(NotificationManager::class.java)
+        val nm = ContextCompat.getSystemService(this, NotificationManager::class.java)
+            ?: return
         nm.notify(NOTIFICATION_ID, buildStatusNotification(text))
     }
 
@@ -769,7 +773,8 @@ class RivoVpnService : VpnService() {
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(ERROR_NOTIFICATION_ID, notification)
+        ContextCompat.getSystemService(this, NotificationManager::class.java)
+            ?.notify(ERROR_NOTIFICATION_ID, notification)
     }
 
     private fun buildStatusNotification(text: String): Notification {

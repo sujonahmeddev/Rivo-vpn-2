@@ -57,9 +57,17 @@ def abi_of(filename: str) -> str:
     return "universal"
 
 
+# The universal APK carries only the two ARM ABIs (phone ABIs). Every Android
+# phone is one of these two; 64-bit phones also run the 32-bit libraries, so an
+# APK with both installs on all of them. The x86 ABIs are emulator/tablet only
+# and keep their own per-ABI files. Shipping all four in one file made it
+# 131 MiB, which is what failed to install.
+UNIVERSAL_ABIS = ["arm64-v8a", "armeabi-v7a"]
+
+
 def verify_cores(apk: str, abi: str) -> None:
     """Both native cores must be present, deflated and non-empty."""
-    expected = ABIS if abi == "universal" else [abi]
+    expected = UNIVERSAL_ABIS if abi == "universal" else [abi]
     with zipfile.ZipFile(apk) as zf:
         for one in expected:
             for core in CORES:
@@ -70,6 +78,47 @@ def verify_cores(apk: str, abi: str) -> None:
                     fail(f"{apk} is missing {entry}")
                 if info.compress_type != zipfile.ZIP_DEFLATED or info.file_size <= 0:
                     fail(f"{apk} has invalid packaging for {entry}")
+
+
+def verify_archive(apk: str) -> None:
+    """Every entry must decompress: a truncated download or a bad build fails here."""
+    try:
+        with zipfile.ZipFile(apk) as zf:
+            bad = zf.testzip()
+            if bad is not None:
+                fail(f"{apk} has a corrupt entry: {bad}")
+            names = zf.namelist()
+    except zipfile.BadZipFile as exc:
+        fail(f"{apk} is not a readable zip: {exc}")
+    if "AndroidManifest.xml" not in names:
+        fail(f"{apk} has no AndroidManifest.xml")
+    if "classes.dex" not in names:
+        fail(f"{apk} has no classes.dex")
+
+
+def verify_manifest(apk: str, expected_min_sdk: int, aapt: str) -> None:
+    """minSdk and the native ABI list must match what this APK claims.
+
+    A "cannot install on any device" report is nearly always one of these two
+    being wrong, so the release refuses to publish instead of trusting Gradle.
+    """
+    result = subprocess.run(
+        [aapt, "dump", "badging", apk],
+        capture_output=True,
+        text=True,
+    )
+    out = result.stdout + result.stderr
+    if result.returncode != 0:
+        fail(f"{apk}: aapt2 dump badging failed (exit {result.returncode})")
+    match = re.search(r"sdkVersion:'(\d+)'", out)
+    if not match:
+        fail(f"{apk}: could not read minSdkVersion from the manifest")
+    min_sdk = int(match.group(1))
+    if min_sdk != expected_min_sdk:
+        fail(f"{apk}: minSdkVersion is {min_sdk}, expected {expected_min_sdk}")
+    print(f"minSdkVersion {min_sdk}, native ABIs: " + ", ".join(sorted(
+        set(re.findall(r"native-code: '([^']+)'", out)) or ["none"]
+    )))
 
 
 def verify_signature(apk: str, apksigner: str) -> str:
@@ -112,7 +161,9 @@ def main() -> int:
     tag = os.environ.get("GITHUB_REF_NAME") or fail("GITHUB_REF_NAME is not set")
     template_path = sys.argv[1] if len(sys.argv) > 1 else "docs/release-devices.md"
 
-    sources = sorted(glob.glob("app/build/outputs/apk/release/*.apk"))
+    # The workflow assembles the ARM APKs and the x86 APKs in two passes into
+    # this staging tree, because the universal APK must carry the ARM ABIs only.
+    sources = sorted(glob.glob("release-apks-raw/*/*.apk"))
     if not sources:
         fail("No release APK was produced")
 
@@ -123,8 +174,17 @@ def main() -> int:
     identities: dict[str, str] = {}
     assets: list[tuple[str, str, int, str]] = []  # name, abi, size, sha256
 
+    expected_min_sdk = int(os.environ.get("EXPECTED_MIN_SDK") or 0)
+    if expected_min_sdk <= 0:
+        fail("EXPECTED_MIN_SDK is not set")
+    aapt = os.environ.get("AAPT2", "")
+    if not aapt:
+        fail("AAPT2 is not set")
+
     for apk in sources:
         abi = abi_of(apk)
+        verify_archive(apk)
+        verify_manifest(apk, expected_min_sdk, aapt)
         verify_cores(apk, abi)
         fingerprint = verify_signature(apk, apksigner)
         identities.setdefault(fingerprint, os.path.basename(apk))

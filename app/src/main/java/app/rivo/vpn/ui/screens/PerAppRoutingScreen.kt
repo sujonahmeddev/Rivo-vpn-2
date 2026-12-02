@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,7 +94,17 @@ fun PerAppRoutingScreen(
         installedApps = withContext(Dispatchers.IO) {
             val pm = context.packageManager
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            // PackageManager.MATCH_ALL is an API 23 constant (its value is 0,
+            // which is what 21/22 accept); spelling the flag out keeps the
+            // launcher list identical on Android 5.0 without inlining a newer
+            // constant that would trip lint on every build.
+            @Suppress("DEPRECATION")
+            val matchAll = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PackageManager.MATCH_ALL
+            } else {
+                0
+            }
+            val resolved = pm.queryIntentActivities(intent, matchAll)
             resolved
                 .mapNotNull { info ->
                     val pkg = info.activityInfo?.packageName ?: return@mapNotNull null

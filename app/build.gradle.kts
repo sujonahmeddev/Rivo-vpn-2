@@ -15,10 +15,18 @@ android {
 
   defaultConfig {
     applicationId = "app.rivo.vpn"
-    minSdk = 23
+    // Android 5.0. Nothing in this app needs a newer platform: every API 23+
+    // call is behind a Build.VERSION check or routed through an androidx
+    // compat helper (e.g. ContextCompat.getSystemService for
+    // NotificationManager, which is API 23 on the framework but API 1 in
+    // androidx.core). The native cores are built against the API 21 clang
+    // target in CI for the same reason. Raising this again would silently stop
+    // the app installing on 5.x/6.x phones, which is exactly the "it will not
+    // install" report this bump fixes.
+    minSdk = 21
     targetSdk = 34
-    versionCode = 10113
-    versionName = "1.1.13"
+    versionCode = 10114
+    versionName = "1.1.14"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -83,14 +91,30 @@ android {
   }
 
   // Per-ABI split APKs for size control. The default (no property) build is
-  // still the universal APK with all four ABIs for BOTH native cores; CI passes
+  // still one universal APK with all four ABIs for BOTH native cores; CI passes
   // -PsplitApks=true to additionally emit one APK per ABI.
+  //
+  // -PabiSet=... narrows which ABIs a build produces, and the universal APK is
+  // only emitted for the ARM set. Rationale: the universal APK is what people
+  // download when they do not know their phone's CPU, and the old one carried
+  // all four ABIs - eight native cores, 131 MiB - which is exactly what fails
+  // to install: old phones run out of memory parsing it and a mobile download
+  // arrives truncated. Every phone is ARM, so an APK with arm64-v8a plus
+  // armeabi-v7a installs on any of them (a 64-bit phone can run the 32-bit
+  // libraries; the reverse is not true, which is why both are kept). The x86
+  // ABIs are emulator/tablet only and are built in a second pass, without a
+  // universal APK, so their per-ABI files stay small.
   splits {
     abi {
       isEnable = (project.findProperty("splitApks") as String?)?.toBoolean() ?: false
       reset()
-      include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-      isUniversalApk = true
+      val abiSet = (project.findProperty("abiSet") as String?)
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+      include(*abiSet.toTypedArray())
+      isUniversalApk = abiSet.contains("arm64-v8a") && abiSet.contains("armeabi-v7a")
     }
   }
 
