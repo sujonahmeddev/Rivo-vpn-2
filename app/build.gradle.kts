@@ -13,19 +13,6 @@ android {
   namespace = "app.rivo.vpn"
   compileSdk = 34
 
-  // Which ABIs this build packages. -PabiSet=... narrows it (CI uses two passes:
-  // the ARM pass with the universal APK, then the x86 pass for emulators).
-  //
-  // ndk.abiFilters is what actually decides the native libraries inside an APK,
-  // including the universal one. splits.include only decides which *split*
-  // APKs are generated - a universal APK still packs every ABI in the project,
-  // which is how it grew to 131 MiB and stopped installing on older phones.
-  val abiSet: List<String> = (project.findProperty("abiSet") as String?)
-    ?.split(',')
-    ?.map { it.trim() }
-    ?.filter { it.isNotEmpty() }
-    ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-
   defaultConfig {
     applicationId = "app.rivo.vpn"
     // Android 5.0. Nothing in this app needs a newer platform: every API 23+
@@ -42,12 +29,6 @@ android {
     versionName = "1.1.14"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-    ndk {
-      // Keeps the universal APK down to the ABIs this pass actually needs.
-      abiFilters.clear()
-      abiFilters.addAll(abiSet)
-    }
 
     // Pinned sing-box release bundled as libsingbox-core.so (verified in CI).
     // Surfaced in About → open source licenses.
@@ -109,30 +90,21 @@ android {
     buildConfig = true
   }
 
-  // Per-ABI split APKs for size control. The default (no property) build is
-  // still one universal APK with all four ABIs for BOTH native cores; CI passes
-  // -PsplitApks=true to additionally emit one APK per ABI.
+  // Per-ABI split APKs for size control. -PsplitApks=true emits one APK per ABI
+  // plus a universal APK that contains all four.
   //
-  // -PabiSet=... narrows which ABIs a build produces, and the universal APK is
-  // only emitted for the ARM set. Rationale: the universal APK is what people
-  // download when they do not know their phone's CPU, and the old one carried
-  // all four ABIs - eight native cores, 131 MiB - which is exactly what fails
-  // to install: old phones run out of memory parsing it and a mobile download
-  // arrives truncated. Every phone is ARM, so an APK with arm64-v8a plus
-  // armeabi-v7a installs on any of them (a 64-bit phone can run the 32-bit
-  // libraries; the reverse is not true, which is why both are kept). The x86
-  // ABIs are emulator/tablet only and are built in a second pass, without a
-  // universal APK, so their per-ABI files stay small.
+  // The universal APK is deliberately NOT used as a download: it is 131 MiB,
+  // which is what fails to install on older phones (the package parser runs out
+  // of memory) and what arrives truncated over mobile data. CI narrows it down
+  // to the two ARM ABIs with .github/scripts/shrink-universal-apk.py after
+  // assembly, which verifies the result (ABI list, signature, cores) before the
+  // release gate sees it.
   splits {
     abi {
       isEnable = (project.findProperty("splitApks") as String?)?.toBoolean() ?: false
       reset()
-      include(*abiSet.toTypedArray())
-      // Only the ARM pass emits a universal APK: that is the file people
-      // download when they do not know their CPU, and it must install on any
-      // phone. arm64-v8a + armeabi-v7a covers every phone (a 64-bit phone runs
-      // the 32-bit libraries, not the reverse).
-      isUniversalApk = abiSet.contains("arm64-v8a") && abiSet.contains("armeabi-v7a")
+      include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+      isUniversalApk = true
     }
   }
 

@@ -60,37 +60,26 @@ class InstallCompatibilityContractTest {
     }
 
     @Test
-    fun `the universal APK is filtered to the two ARM ABIs`() {
+    fun `the universal APK is narrowed to the two ARM ABIs after assembly`() {
         // Four ABIs in one APK meant eight native cores and a 131 MiB file, which
-        // old phones failed to parse and mobile downloads arrived truncated.
+        // old phones fail to parse and mobile downloads arrive truncated.
         //
-        // splits.include only chooses which *split* APKs are emitted - a
-        // universal APK still packs every ABI in the project. That is exactly
-        // how the old file got to 131 MiB while Gradle looked correct. What
-        // actually decides the native libraries inside an APK is
-        // ndk.abiFilters, so that is what is pinned here.
-        val gradle = gradleText()
-        assertTrue(
-            "ndk.abiFilters must be driven by the abiSet property, or the " +
-                "universal APK silently carries every ABI again",
-            Regex("abiFilters\\.addAll\\(abiSet\\)").containsMatchIn(gradle),
-        )
-
+        // Neither Gradle knob does this: splits.include only picks which *split*
+        // APKs are generated (the universal one keeps every ABI), and
+        // ndk.abiFilters collides with ABI splits and failed the assembly. CI
+        // therefore repackages the universal APK with
+        // .github/scripts/shrink-universal-apk.py, which must exist and must be
+        // wired into the release step - otherwise the 131 MiB file ships again.
         val workflow = workflowFile().readText()
-        val passes = Regex("-PabiSet=([A-Za-z0-9_,\\-]+)").findAll(workflow)
-            .map { it.groupValues[1].split(',').toSet() }
-            .toList()
-        assertTrue("no -PabiSet pass found in the release workflow", passes.isNotEmpty())
-        val armPass = passes.firstOrNull { it.contains("arm64-v8a") }
-            ?: error("no ARM assembly pass found in the release workflow")
-        assertEquals(
-            "the universal (ARM) pass must be exactly the two phone ABIs",
-            setOf("arm64-v8a", "armeabi-v7a"),
-            armPass,
+        assertTrue(
+            "shrink-universal-apk.py is not invoked by the release workflow; the " +
+                "universal APK would carry all four ABIs again",
+            "shrink-universal-apk.py" in workflow,
         )
         assertTrue(
-            "no pass may build all four ABIs: that is what made the file 131 MiB",
-            passes.none { it.size == 4 },
+            "the universal APK must not be published without being shrunk first",
+            Regex("shrink-universal-apk\\.py[^\\n]*app-universal-release\\.apk")
+                .containsMatchIn(workflow),
         )
     }
 
