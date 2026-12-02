@@ -383,34 +383,45 @@ jobs:
           KEYSTORE_PATH: ${{ runner.temp }}/rivo-release.jks
           STORE_PASSWORD: ${{ secrets.RIVO_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RIVO_KEY_PASSWORD }}
-        # Two passes, so each file is exactly what its name claims:
+        # One assembly for every ABI and its per-ABI splits, then the universal
+        # APK is narrowed to the two ARM ABIs by a script that verifies its own
+        # output.
         #
-        #   1. ARM: arm64-v8a + armeabi-v7a + the universal APK (those two ABIs
-        #      only). Both ARM ABIs are kept because a 64-bit phone can run the
-        #      32-bit libraries but not the other way round, so this one file
-        #      really does install on any phone - at about half the old size.
-        #   2. x86/x86_64: the emulator and Intel/AMD tablet files, no universal
-        #      APK, so de-emulator-only ABIs never inflate the phone download.
+        # Why not just ask Gradle: splits.include only decides which *split*
+        # APKs are generated - the universal APK keeps every ABI in the project,
+        # which is how it reached 131 MiB and stopped installing on older phones.
+        # ndk.abiFilters looked like the answer but collides with ABI splits and
+        # failed the assembly outright. Repackaging is explicit, verifiable, and
+        # cannot silently do nothing: the script fails if the APK did not shrink.
         #
-        # Previously the universal APK carried all four ABIs (eight native
-        # cores, 131 MiB), which is what failed to install on older devices.
-        # Every APK is signed by the same key; all are published as separate
-        # assets, never zipped.
+        # The per-ABI APKs are what most people should download anyway; the
+        # shrunk universal is the "I do not know my CPU" fallback.
         run: |
           set -euo pipefail
           OUT=app/build/outputs/apk/release
-          # Staging lives outside Gradle's output directory: the second assembly
-          # run owns that directory and may clear it, which would delete the
-          # ARM APKs we just moved there.
           STAGE=release-apks-raw
           rm -rf "$STAGE"
           mkdir -p "$STAGE/arm" "$STAGE/x86"
 
-          gradle :app:assembleRelease -PsplitApks=true -PabiSet=arm64-v8a,armeabi-v7a --stacktrace
-          mv "$OUT"/*.apk "$STAGE/arm"/
+          # apksigner is needed here (not only in the verify step) to re-sign the
+          # shrunk universal APK; the signing environment is already on this step.
+          export APKSIGNER
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
 
-          gradle :app:assembleRelease -PsplitApks=true -PabiSet=x86_64,x86 --stacktrace
-          mv "$OUT"/*.apk "$STAGE/x86"/
+          bash .github/scripts/gradle-annotate.sh :app:assembleRelease -PsplitApks=true
+
+          # Keep the per-ABI splits as they are.
+          mv "$OUT"/app-arm64-v8a-release.apk "$STAGE/arm"/
+          mv "$OUT"/app-armeabi-v7a-release.apk "$STAGE/arm"/
+          mv "$OUT"/app-x86-release.apk "$STAGE/x86"/
+          mv "$OUT"/app-x86_64-release.apk "$STAGE/x86"/
+
+          # The universal APK is re-signed by the script, so it needs the
+          # keystore environment that this step already has.
+          # One line on purpose: the release gate and the contract test both look
+          # for the script next to app-universal-release.apk.
+          python3 .github/scripts/shrink-universal-apk.py "$OUT/app-universal-release.apk" "$STAGE/arm/app-universal-release.apk"
 
           ls -l "$STAGE/arm" "$STAGE/x86"
 
