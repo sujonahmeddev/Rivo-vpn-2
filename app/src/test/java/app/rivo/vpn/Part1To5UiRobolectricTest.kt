@@ -184,7 +184,7 @@ class Part1To5UiRobolectricTest {
     }
 
     @Test
-    fun `Part 4 and Part 5 - Settings persists export message, Export prefills and opens QrShareScreen, Home shows the sender notice`() {
+    fun `Part 4 and Part 5 - Settings persists export message, Export prefills and opens QrShareScreen, Home shows message bar only when connected`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
         val cfg = sampleUnlockedConfig(id = "msg-cfg-1", name = "Channel Node").copy(
@@ -197,12 +197,10 @@ class Part1To5UiRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        // The sender's notice belongs to the configuration, not to the tunnel:
-        // the recipient must see it even before connecting (issue #8), so it is
-        // already on Home while disconnected.
-        composeRule.onNodeWithTag("home_export_message_bar").assertIsDisplayed()
+        // Disconnected Home must NOT show export message bar
+        assertTrue(composeRule.onAllNodesWithTag("home_export_message_bar").fetchSemanticsNodes().isEmpty())
 
-        // Connected Home keeps it, with the clickable link
+        // Connected Home MUST show export message bar and clickable link
         graph.connectionStateHolder.setConnected(
             configId = cfg.id,
             configName = cfg.name,
