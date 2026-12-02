@@ -806,7 +806,9 @@ fun HomeScreen(
 
         val activeMessage = connectedOrSelected?.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
         val activeLink = connectedOrSelected?.sourceLink?.trim()?.takeIf { it.isNotEmpty() }
-        if (isConnected && activeMessage != null) {
+        // The sender's note is the point of the file: show it whenever the
+        // selected configuration carries one, connected or not.
+        if (activeMessage != null) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
