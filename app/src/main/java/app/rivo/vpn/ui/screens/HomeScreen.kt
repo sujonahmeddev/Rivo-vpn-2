@@ -579,14 +579,22 @@ fun HomeScreen(
             ).buttonLabel()
         }
         if (isConnected && activeMessage != null) {
-            SenderMessageCard(
-                message = activeMessage,
-                link = activeLink,
-                label = activeLabel,
+            // Wrapped rather than tagged in place: the card owns its own
+            // "sender_message_card" tag (the import dialog and the Export
+            // preview are addressed by it), and two tags on one layout node
+            // collapse into one — which is how a test could scroll to this
+            // block and still not find the card inside it.
+            Box(
                 modifier = Modifier
                     .padding(top = 12.dp)
                     .testTag("home_export_message_bar"),
-            )
+            ) {
+                SenderMessageCard(
+                    message = activeMessage,
+                    link = activeLink,
+                    label = activeLabel,
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

@@ -211,6 +211,10 @@ class MessageRoundTripUiTest {
         assertEquals(false, snapshot.exportMessageEnabled)
         // ...but the saved preset itself is untouched.
         assertEquals(1, snapshot.messagePresets.size)
+
+        // Leave the app the way it was found: the setting is global, and a later
+        // test in the same run must not be told the message section is off.
+        runBlocking { graph.settingsDataStore.setExportMessageEnabled(true) }
     }
 
     @Test

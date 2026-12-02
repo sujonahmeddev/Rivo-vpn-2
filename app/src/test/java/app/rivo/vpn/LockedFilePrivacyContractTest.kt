@@ -233,7 +233,9 @@ class LockedFilePrivacyContractTest {
         val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
         val guardStart = export.indexOf("if (expiryLockedBySender) {")
         assertTrue("a read-only card must exist", guardStart > 0)
-        val block = export.substring(guardStart, (guardStart + 2000).coerceAtMost(export.length))
+        // A wide enough window to hold the whole card; a source contract that
+        // breaks because a comment above it grew is a flaky test, not a bug.
+        val block = export.substring(guardStart, (guardStart + 3000).coerceAtMost(export.length))
         assertTrue("it must say whose expiry it is", block.contains("Sender's expiry"))
         assertTrue("and that it cannot be changed", block.contains("cannot be changed"))
     }

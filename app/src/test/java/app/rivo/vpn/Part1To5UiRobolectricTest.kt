@@ -206,6 +206,10 @@ class Part1To5UiRobolectricTest {
         runBlocking {
             graph.configRepository.saveConfig(cfg)
             graph.settingsDataStore.setActiveConfigId(cfg.id)
+            // The message section can be switched off in Settings, and another
+            // test does exactly that. Turn it on explicitly here instead of
+            // depending on which class the runner happens to execute first.
+            graph.settingsDataStore.setExportMessageEnabled(true)
         }
         composeRule.waitForIdle()
 
