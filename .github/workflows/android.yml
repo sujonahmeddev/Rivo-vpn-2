@@ -383,19 +383,21 @@ jobs:
           KEYSTORE_PATH: ${{ runner.temp }}/rivo-release.jks
           STORE_PASSWORD: ${{ secrets.RIVO_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RIVO_KEY_PASSWORD }}
-        # One assembly for every ABI and its per-ABI splits, then the universal
-        # APK is narrowed to the two ARM ABIs by a script that verifies its own
-        # output.
+        # Two independent Gradle builds, so every published APK is packaged and
+        # signed by Gradle itself:
         #
-        # Why not just ask Gradle: splits.include only decides which *split*
-        # APKs are generated - the universal APK keeps every ABI in the project,
-        # which is how it reached 131 MiB and stopped installing on older phones.
-        # ndk.abiFilters looked like the answer but collides with ABI splits and
-        # failed the assembly outright. Repackaging is explicit, verifiable, and
-        # cannot silently do nothing: the script fails if the APK did not shrink.
+        #   1. per-ABI splits, for people who know their CPU (smallest files);
+        #   2. one plain APK with -PuniversalAbis=arm64-v8a,armeabi-v7a for the
+        #      "any device" download.
         #
-        # The per-ABI APKs are what most people should download anyway; the
-        # shrunk universal is the "I do not know my CPU" fallback.
+        # Repackaging an APK by hand is not an option: dropping lib/x86* means
+        # rewriting the zip, which loses the 4-byte alignment Android requires for
+        # resources.arsc and invalidates the signature block. Android reports that
+        # as "App not installed." - exactly what happened in v1.1.14. Letting
+        # Gradle do the narrowing keeps the file aligned and correctly signed.
+        #
+        # The universal APK from pass 1 (all four ABIs, 131 MiB) is deleted: it is
+        # the file that fails to install, and it must never be published.
         run: |
           set -euo pipefail
           OUT=app/build/outputs/apk/release
@@ -403,25 +405,17 @@ jobs:
           rm -rf "$STAGE"
           mkdir -p "$STAGE/arm" "$STAGE/x86"
 
-          # apksigner is needed here (not only in the verify step) to re-sign the
-          # shrunk universal APK; the signing environment is already on this step.
-          export APKSIGNER
-          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
-          test -n "$APKSIGNER"
-
           bash .github/scripts/gradle-annotate.sh :app:assembleRelease -PsplitApks=true
-
-          # Keep the per-ABI splits as they are.
           mv "$OUT"/app-arm64-v8a-release.apk "$STAGE/arm"/
           mv "$OUT"/app-armeabi-v7a-release.apk "$STAGE/arm"/
           mv "$OUT"/app-x86-release.apk "$STAGE/x86"/
           mv "$OUT"/app-x86_64-release.apk "$STAGE/x86"/
+          # Explicitly discard AGP's four-ABI universal APK.
+          rm -f "$OUT"/app-universal-release.apk
 
-          # The universal APK is re-signed by the script, so it needs the
-          # keystore environment that this step already has.
-          # One line on purpose: the release gate and the contract test both look
-          # for the script next to app-universal-release.apk.
-          python3 .github/scripts/shrink-universal-apk.py "$OUT/app-universal-release.apk" "$STAGE/arm/app-universal-release.apk"
+          bash .github/scripts/gradle-annotate.sh :app:assembleRelease \
+            -PuniversalAbis=arm64-v8a,armeabi-v7a
+          mv "$OUT"/app-release.apk "$STAGE/arm"/
 
           ls -l "$STAGE/arm" "$STAGE/x86"
 
@@ -452,7 +446,15 @@ jobs:
           MIN_SDK="$(grep -oP 'minSdk = \K[0-9]+' app/build.gradle.kts | head -n 1)"
           test -n "$MIN_SDK"
           echo "EXPECTED_MIN_SDK=$MIN_SDK" >> "$GITHUB_ENV"
-          echo "tools: apksigner=$APKSIGNER_BIN aapt2=$AAPT2_BIN expected minSdk=$MIN_SDK"
+
+          # zipalign proves the APK is installable, not merely signed: Android
+          # refuses a mis-aligned APK (resources.arsc must be stored and 4-byte
+          # aligned on 11+) with "App not installed."
+          ZIPALIGN_BIN="$(find "${ANDROID_HOME}/build-tools" -name zipalign -type f | sort -V | tail -n 1)"
+          test -n "$ZIPALIGN_BIN"
+          echo "ZIPALIGN=$ZIPALIGN_BIN" >> "$GITHUB_ENV"
+
+          echo "tools: apksigner=$APKSIGNER_BIN aapt2=$AAPT2_BIN zipalign=$ZIPALIGN_BIN expected minSdk=$MIN_SDK"
 
       - name: Build per-device release assets and notes
         if: startsWith(github.ref, 'refs/tags/v')
