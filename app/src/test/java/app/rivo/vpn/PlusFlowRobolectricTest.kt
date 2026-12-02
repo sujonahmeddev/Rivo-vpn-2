@@ -292,9 +292,9 @@ class PlusFlowRobolectricTest {
         composeRule.onNodeWithTag("settings_section_access_token").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Open "Access token" under "Access Token Manager" -> navigates to DeviceAccessScreen
-        composeRule.onNodeWithText("Access Token Manager", ignoreCase = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_access_token").performScrollTo().performClick()
+        // The row inside that section navigates to DeviceAccessScreen.
+        composeRule.onNodeWithTag("settings_access_token").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_access_token").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Device Access").assertIsDisplayed()
