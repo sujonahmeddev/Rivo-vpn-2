@@ -464,22 +464,31 @@ jobs:
         if: always()
         run: rm -f "${{ runner.temp }}/rivo-release.jks"
 
-      # gh rather than softprops/action-gh-release: the release is created by
-      # the tag push itself, so this step only fills it in. `--clobber` makes a
-      # re-run overwrite its own assets instead of failing on already-there
-      # files, and `--latest` keeps "Latest" pointing at the newest version.
+      # gh rather than softprops/action-gh-release: pushing a tag starts this
+      # workflow but does not create a Release, so this step has to handle both
+      # the first run (create, with the files attached) and a re-run (upload over
+      # its own assets). `--latest` keeps "Latest" pointing at the newest version.
       - name: Attach per-device APKs to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # The device guide is curated, not generated: it is the only place a
-          # user can learn which of the APKs their phone needs.
-          gh release upload "$GITHUB_REF_NAME" \
-            release-assets/*.apk release-assets/*.sha256sum \
-            --clobber
-          gh release edit "$GITHUB_REF_NAME" \
-            --notes-file release-body.md \
-            --title "Rivo VPN $GITHUB_REF_NAME" \
-            --latest
+          TAG="$GITHUB_REF_NAME"
+          FILES="release-assets/*.apk release-assets/*.sha256sum"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+            gh release edit "$TAG" \
+              --notes-file release-body.md \
+              --title "Rivo VPN $TAG" \
+              --latest
+          else
+            # The device guide is curated, not generated: it is the only place a
+            # user can learn which of the APKs their phone needs.
+            gh release create "$TAG" $FILES \
+              --verify-tag \
+              --title "Rivo VPN $TAG" \
+              --notes-file release-body.md \
+              --latest
+          fi
+          gh release view "$TAG" --json tagName,url --jq '"::notice::Release \(.tagName) \(.url)"'
