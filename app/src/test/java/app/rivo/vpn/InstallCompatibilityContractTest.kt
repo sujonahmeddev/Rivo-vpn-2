@@ -137,15 +137,23 @@ class InstallCompatibilityContractTest {
 
         val offenders = mutableListOf<String>()
         sources.walk().filter { it.isFile && it.extension == "kt" }.forEach { file ->
-            val relative = file.relativeTo(sources).invariantSeparatorsPath
+            val path = file.relativeTo(sources).invariantSeparatorsPath
+            // The walk may be rooted at src/main/java (relative path starts with
+            // app/rivo/vpn/) or at app/src/main/java (it does not), so match on
+            // the tail after that package prefix either way.
+            val relative = path.substringAfter("app/rivo/vpn/", path)
             if (relative in guardedFiles) return@forEach
             val text = file.readText()
             forbidden.forEach { pattern ->
                 if (pattern.containsMatchIn(text)) {
-                    offenders += "$relative matches ${pattern.pattern}"
+                    offenders += "$relative matched ${pattern.pattern}"
                 }
             }
         }
-        assertTrue("unguarded API 23+ call(s):\n" + offenders.joinToString("\n"), offenders.isEmpty())
+        assertTrue(
+            "unguarded API 23+ call(s):" + System.lineSeparator() +
+                offenders.joinToString(System.lineSeparator()),
+            offenders.isEmpty(),
+        )
     }
 }
