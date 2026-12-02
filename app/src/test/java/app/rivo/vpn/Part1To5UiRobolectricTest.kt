@@ -2,6 +2,7 @@ package app.rivo.vpn
 
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -297,8 +298,15 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("export_selection_continue_button").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Default Channel Note").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("https://rivo.example").performScrollTo().assertIsDisplayed()
+        // Checked through the fields, not by text: the same message also appears
+        // in the saved-preset chip and in the "Recipient sees this" preview, so a
+        // bare text match cannot say which one it found.
+        composeRule.onNodeWithTag("export_message_input")
+            .performScrollTo()
+            .assertTextContains("Default Channel Note")
+        composeRule.onNodeWithTag("export_link_input")
+            .performScrollTo()
+            .assertTextContains("https://rivo.example")
         composeRule.onNodeWithTag("export_message_input").performTextClearance()
         composeRule.onNodeWithTag("export_message_input").performTextInput("Per-export override")
         assertEquals("Default Channel Note", runBlocking { graph.settingsDataStore.getSnapshot().exportMessage })
