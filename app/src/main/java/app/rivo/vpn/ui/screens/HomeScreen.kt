@@ -871,6 +871,11 @@ fun HomeScreen(
 /** Footprint of the connect control, including the orbit. */
 private val RING_BOX = 244.dp
 
+// Float maths in the blob shader: Math.PI is a Double, and mixing the two in one
+// expression is a compile error, not a rounding choice.
+private const val PI_F = Math.PI.toFloat()
+private const val TWO_PI = (Math.PI * 2).toFloat()
+
 @Composable
 private fun GlowingRingButton(
     status: ConnectionStatus,
@@ -951,7 +956,7 @@ private fun GlowingRingButton(
     // A short shake on failure, then still: an endless shake reads as a stuck
     // animation, and the RETRY label already says what to do.
     val shakeOffsetPx = if (failed && animationsEnabled) {
-        (sin(morph * 2 * Math.PI * 6) * 7f * (1f - morph.coerceAtLeast(0.5f)) * 2f).toFloat()
+        sin(morph * TWO_PI * 6f) * 7f * (1f - morph.coerceAtLeast(0.5f)) * 2f
     } else {
         0f
     }
@@ -1002,8 +1007,7 @@ private fun GlowingRingButton(
 
             // ---- blob: a soft body whose outline never repeats exactly
             val blobRadius = minDim * 0.155f *
-                (1f + 0.045f * sin(breathe * Math.PI.toFloat()) +
-                    0.02f * sin(morph * 2f * Math.PI))
+                (1f + 0.045f * sin(breathe * PI_F) + 0.02f * sin(morph * TWO_PI))
             val glowRadius = blobRadius * 1.55f
             drawCircle(
                 brush = Brush.radialGradient(
@@ -1020,16 +1024,16 @@ private fun GlowingRingButton(
             val path = Path()
             val steps = 72
             for (i in 0..steps) {
-                val t = (i.toFloat() / steps) * 2f * Math.PI.toFloat()
+                val t = (i.toFloat() / steps) * TWO_PI
                 // Third and fifth harmonics: enough irregularity to look organic,
                 // not enough to look like a broken circle.
                 val r = blobRadius * (
                     1f +
-                        0.05f * sin(3f * t + morph * 2f * Math.PI) +
-                        0.03f * sin(5f * t - morph * 1.6f * Math.PI)
+                        0.05f * sin(3f * t + morph * TWO_PI) +
+                        0.03f * sin(5f * t - morph * 1.6f * TWO_PI)
                     )
                 val x = center.x + shakeOffsetPx + r * cos(t)
-                val y = center.y + r * sin(t)
+                val y = center.y + shakeOffsetPx + r * sin(t)
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             path.close()
