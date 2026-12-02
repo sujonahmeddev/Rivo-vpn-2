@@ -420,17 +420,28 @@ jobs:
           # Path to apksigner; the script checks every APK, refuses debug signing,
           # requires one shared signing identity, and emits one installable APK
           # per device family with a sha256sum-compatible checksum beside it.
-          echo "APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)" >> "$GITHUB_ENV"
-          test -n "$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | head -n 1)"
+          set -euo pipefail
+          # Each tool path is resolved into a shell variable, validated here, and
+          # only then appended to $GITHUB_ENV. Values written to $GITHUB_ENV are
+          # not visible to the step that writes them (only to later steps), so
+          # testing "$EXPECTED_MIN_SDK" directly would always see an empty string.
+          APKSIGNER_BIN="$(find "${ANDROID_HOME}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$APKSIGNER_BIN"
+          echo "APKSIGNER=$APKSIGNER_BIN" >> "$GITHUB_ENV"
+
           # aapt2 reads minSdkVersion and the native-code list back out of each
-          # packaged APK, so the release gate checks what actually shipped
-          # rather than what the Gradle file says.
-          echo "AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f | sort -V | tail -n 1)" >> "$GITHUB_ENV"
-          test -n "$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f | head -n 1)"
+          # packaged APK, so the release gate checks what actually shipped rather
+          # than what the Gradle file says.
+          AAPT2_BIN="$(find "${ANDROID_HOME}/build-tools" -name aapt2 -type f | sort -V | tail -n 1)"
+          test -n "$AAPT2_BIN"
+          echo "AAPT2=$AAPT2_BIN" >> "$GITHUB_ENV"
+
           # Keep in sync with minSdk in app/build.gradle.kts. The release script
-          # fails if an APK says something else.
-          echo "EXPECTED_MIN_SDK=$(grep -oP 'minSdk = \K[0-9]+' app/build.gradle.kts | head -n 1)" >> "$GITHUB_ENV"
-          test -n "$EXPECTED_MIN_SDK"
+          # fails if any APK declares anything else.
+          MIN_SDK="$(grep -oP 'minSdk = \K[0-9]+' app/build.gradle.kts | head -n 1)"
+          test -n "$MIN_SDK"
+          echo "EXPECTED_MIN_SDK=$MIN_SDK" >> "$GITHUB_ENV"
+          echo "tools: apksigner=$APKSIGNER_BIN aapt2=$AAPT2_BIN expected minSdk=$MIN_SDK"
 
       - name: Build per-device release assets and notes
         if: startsWith(github.ref, 'refs/tags/v')
