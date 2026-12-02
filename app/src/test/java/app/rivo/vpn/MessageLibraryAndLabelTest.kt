@@ -193,7 +193,7 @@ class MessageLibraryAndLabelTest {
 
     @Test
     fun `an empty preset is not worth storing`() {
-        assertEquals("", MessagePresetCodec.encode(listOf(MessagePreset(id = "a"))))
+        assertEquals("", MessagePresetCodec.encode(listOf(MessagePreset(id = "a", message = "   "))))
     }
 
     @Test
