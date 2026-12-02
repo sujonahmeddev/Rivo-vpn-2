@@ -1,8 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Base theme, used by every API level below 31 and as the fallback for anything
+  the v31 override does not set.
+
+  windowBackground points at the splash layer-list on purpose. On API 31+ the
+  system splash screen covers this window, so it is unseen; below 31 it is the
+  launch screen, and showing the mark there means an older phone does not open
+  to a blank rectangle while the process starts.
+-->
 <resources>
     <style name="Theme.RivoVpn" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">@color/rivo_background</item>
+        <item name="android:windowBackground">@drawable/splash_window</item>
     </style>
 </resources>

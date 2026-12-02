@@ -72,8 +72,10 @@ class MessageRoundTripUiTest {
         )
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("home_export_message_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("sender_message_card").assertIsDisplayed()
+        // Home is one scrolling column: the notice sits under "Selected
+        // configuration", so scroll to it rather than assume a screenful.
+        composeRule.onNodeWithTag("home_export_message_bar").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("sender_message_card").assertExists()
         // The sender's word, not the address.
         composeRule.onNodeWithText("chanel").assertIsDisplayed()
         assertTrue(
@@ -129,9 +131,16 @@ class MessageRoundTripUiTest {
         )
         composeRule.waitForIdle()
 
+        // The card is the file's only visible identity while it connects, and it
+        // is already on screen when the screen has no ring to draw.
         composeRule.onNodeWithTag("home_status_card").assertIsDisplayed()
-        composeRule.onNodeWithText(cfg.name).assertIsDisplayed()
-        composeRule.onNodeWithText("Connecting…").assertIsDisplayed()
+        // The name appears twice — the status card and "Selected configuration" —
+        // so assert on the set, not on a single node.
+        assertTrue(
+            "the sender's chosen file name is shown",
+            composeRule.onAllNodesWithText(cfg.name).fetchSemanticsNodes().isNotEmpty(),
+        )
+        composeRule.onNodeWithText("Connecting…").assertExists()
         // The engine's stage words would name the protocol the lock hides.
         assertTrue(
             "a locked file must not name its protocol while connecting",

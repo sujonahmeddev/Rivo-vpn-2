@@ -127,7 +127,19 @@ class Part1To5UiRobolectricTest {
             locked = true,
         )
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Protected connection").assertIsDisplayed()
+        // A connected Home says it once — the blob — and no longer repeats itself
+        // in a status card. What is left to check is that the locked file's row
+        // shows its name and nothing else.
+        assertTrue(
+            "a connected Home must not draw the status card",
+            composeRule.onAllNodesWithTag("home_status_card").fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("home_selected_config_row").performScrollTo().assertIsDisplayed()
+        assertTrue(
+            "the sender's file name is the one thing a locked file may show",
+            composeRule.onAllNodesWithText(locked.name, substring = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
         assertTrue(composeRule.onAllNodesWithText("198.51.100.42", substring = true).fetchSemanticsNodes().isEmpty())
         // Neither the endpoint nor the words "Locked configuration" may appear:
         // the second told anyone holding the phone that this is a locked file.
@@ -235,12 +247,21 @@ class Part1To5UiRobolectricTest {
         // Settings Export message persists to DataStore
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
-        // Settings is a list of collapsed sections now, so open the one that
-        // holds the two fields before touching them.
+        // Settings opens with General expanded. Closing it first puts the
+        // Messages section near the top of the list, so this test is about the
+        // fields persisting rather than about how far Compose scrolls to reach
+        // them.
+        composeRule.onNodeWithTag("settings_section_general")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_export_message")
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
+        // Assert the section really opened before scrolling inside it: a missing
+        // node and an unreachable node otherwise fail with the same message.
+        composeRule.onNodeWithTag("settings_export_message_input").assertExists()
         // Both fields start empty in this test, so typing is enough; keeping the
         // chain to the stable actions avoids version-specific text-clearance APIs.
         composeRule.onNodeWithTag("settings_export_message_input")

@@ -344,7 +344,11 @@ class NewProtocolPersistenceRobolectricTest {
         sqlDb.close()
 
         val roomDb = Room.databaseBuilder(context, RivoDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(RivoDatabase.MIGRATION_3_4, RivoDatabase.MIGRATION_4_5)
+            .addMigrations(
+                RivoDatabase.MIGRATION_3_4,
+                RivoDatabase.MIGRATION_4_5,
+                RivoDatabase.MIGRATION_5_6,
+            )
             .allowMainThreadQueries()
             .build()
         try {

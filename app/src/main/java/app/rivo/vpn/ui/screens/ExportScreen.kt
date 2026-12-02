@@ -741,11 +741,19 @@ fun ExportScreen(
                                         color = RivoColors.PrimaryText,
                                     )
                                     Text(
-                                        text = senderExpiryLabel
-                                            ?: "Set by whoever sent this file",
+                                        text = senderExpiryLabel ?: "Set by the sender",
                                         fontSize = 12.sp,
                                         color = RivoColors.SecondaryText,
                                         modifier = Modifier.testTag("export_sender_expiry"),
+                                    )
+                                    // Read-only on purpose. A re-export is a
+                                    // forwarding job, not a renegotiation:
+                                    // letting this be shortened or removed
+                                    // would make the sender's limit advisory.
+                                    Text(
+                                        text = "Recipients get this limit — cannot be changed",
+                                        fontSize = 11.sp,
+                                        color = RivoColors.SecondaryText,
                                     )
                                 }
                             }
