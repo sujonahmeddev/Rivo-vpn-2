@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -82,6 +82,7 @@ import app.rivo.vpn.core.model.ShareLinkResult
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.engine.ProtocolValidator
+import app.rivo.vpn.ui.components.ProtocolHelpDialog
 import app.rivo.vpn.ui.components.RivoGradientPillButton
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,7 @@ fun ProtocolEditorScreen(
     var savedConfigId by rememberSaveable(protocol) { mutableStateOf<String?>(null) }
     var validationErrors by remember { mutableStateOf<List<String>>(emptyList()) }
     var linkDialogVisible by remember { mutableStateOf(false) }
+    var showHelpDialog by remember { mutableStateOf(false) }
     var linkError by remember { mutableStateOf<String?>(null) }
     val showSecretKeys = remember { mutableStateMapOf<String, Boolean>() }
 
@@ -309,88 +311,109 @@ fun ProtocolEditorScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp)
                 .testTag("editor_header"),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.testTag("editor_back"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = RivoColors.PrimaryText,
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = protocol.displayName,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp,
-                        color = RivoColors.PrimaryText,
-                        modifier = Modifier.testTag("editor_header_title"),
-                    )
-                    Text(
-                        text = "Configuration",
-                        fontSize = 12.sp,
-                        color = RivoColors.SecondaryText,
-                    )
-                }
-                IconButton(
-                    onClick = { linkDialogVisible = true },
-                    modifier = Modifier.testTag("editor_paste_link"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ContentPaste,
-                        contentDescription = "Paste link",
-                        tint = RivoColors.PrimaryPurple,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, RivoColors.Border),
-            ) {
+            // The header Box holds two children: the top row and the info card.
+            // Stacking them directly inside a Box put the opaque white card *over*
+            // the back arrow, title and "?" (the card is drawn after the row and
+            // fills the full width), so on every non-DNSTT protocol the whole top
+            // row was invisible. The DNSTT editor always wrapped the two in a
+            // Column; doing the same here is what keeps back / title / help on
+            // screen for every protocol.
+            Column {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(RivoColors.PrimaryGradient),
-                        contentAlignment = Alignment.Center,
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("editor_back"),
                     ) {
                         Icon(
-                            imageVector = iconFor(protocol),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = RivoColors.PrimaryText,
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text(
                             text = protocol.displayName,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp,
                             color = RivoColors.PrimaryText,
+                            modifier = Modifier.testTag("editor_header_title"),
                         )
                         Text(
-                            text = "Paste a link or fill the fields",
+                            text = "Configuration",
                             fontSize = 12.sp,
                             color = RivoColors.SecondaryText,
                         )
+                    }
+                    // Same round "?" the DNSTT editor has, so every editor's header
+                    // is identical. Pasting a link now lives inside the help dialog,
+                    // which keeps one button on the right instead of two competing
+                    // ones.
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(RivoColors.PrimaryPurple)
+                            .clickable { showHelpDialog = true }
+                            .testTag("editor_help"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.QuestionMark,
+                            contentDescription = "${protocol.displayName} help",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_info_card"),
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, RivoColors.Border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(RivoColors.PrimaryGradient),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = iconFor(protocol),
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = protocol.displayName,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = RivoColors.PrimaryText,
+                            )
+                            Text(
+                                text = "Paste a link or fill the fields",
+                                fontSize = 12.sp,
+                                color = RivoColors.SecondaryText,
+                            )
+                        }
                     }
                 }
             }
@@ -569,6 +592,16 @@ fun ProtocolEditorScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    if (showHelpDialog) {
+        // Help plus an explicit way to paste a share link, since the header now has
+        // a single button. The dialog is the same component for every protocol.
+        ProtocolHelpDialog(
+            protocol = protocol,
+            onDismiss = { showHelpDialog = false },
+            onPasteLink = { linkDialogVisible = true },
+        )
     }
 
     if (linkDialogVisible) {

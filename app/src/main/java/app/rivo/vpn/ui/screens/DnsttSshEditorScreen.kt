@@ -246,7 +246,9 @@ fun DnsttSshEditorScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_info_card"),
                     shape = RoundedCornerShape(20.dp),
                     color = Color.White,
                     border = BorderStroke(1.dp, RivoColors.Border),

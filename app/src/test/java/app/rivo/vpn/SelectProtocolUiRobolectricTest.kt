@@ -1,5 +1,6 @@
 package app.rivo.vpn
 
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -71,7 +72,7 @@ class SelectProtocolUiRobolectricTest {
         // Assert on the editor's own controls: the Select Protocol list is still
         // in the back stack and also contains the text "VLESS", and this test
         // must not depend on which copy is on top.
-        composeRule.onNodeWithTag("editor_paste_link").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_help").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_save_button").performScrollTo().assertIsDisplayed()
         // The protocol-specific fields live below the fold on a phone, so they
         // are scrolled into view before being asserted as displayed.
@@ -95,8 +96,69 @@ class SelectProtocolUiRobolectricTest {
         composeRule.onNodeWithTag("editor_header_title")
             .assertTextEquals(VpnProtocol.VLESS.displayName)
             .assertIsDisplayed()
-        // DNSTT's DNS-only help must not leak into other protocols (option "k": no "?").
-        composeRule.onNodeWithTag("editor_help").assertDoesNotExist()
+        // Every editor has the same round "?" as DNSTT; its content is per protocol.
+        composeRule.onNodeWithTag("editor_help").assertIsDisplayed()
+    }
+
+    @Test
+    fun `editor top row is not covered by the info card`() {
+        // Regression: the shared header stacked the top row (back / title / "?")
+        // and the opaque white info card directly inside one Box. The card was
+        // drawn last and spanned the full width, so it painted over the entire
+        // row and the back arrow and help button became invisible - and unclickable -
+        // on every protocol except DNSTT. Bounds are checked here because a
+        // hit-test that lands on the card would still "pass" a plain assertIsDisplayed.
+        openSelectProtocol()
+        composeRule.onNodeWithTag("protocol_card_vless").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        val back = composeRule.onNodeWithTag("editor_back").fetchSemanticsNode().boundsInRoot
+        val help = composeRule.onNodeWithTag("editor_help").fetchSemanticsNode().boundsInRoot
+        val title = composeRule.onNodeWithTag("editor_header_title").fetchSemanticsNode().boundsInRoot
+        val card = composeRule.onNodeWithTag("editor_info_card").fetchSemanticsNode().boundsInRoot
+
+        // The top row must sit above the info card, not underneath it.
+        assert(back.bottom <= card.top) { "back arrow overlaps the info card: $back vs $card" }
+        assert(help.bottom <= card.top) { "help button overlaps the info card: $help vs $card" }
+        assert(title.bottom <= card.top) { "title overlaps the info card: $title vs $card" }
+        // And it must be inside the visible viewport, not clipped away.
+        assert(back.top >= 0f && back.width > 0f && back.height > 0f) { "back arrow offscreen: $back" }
+        assert(help.top >= 0f && help.width > 0f && help.height > 0f) { "help button offscreen: $help" }
+    }
+
+    @Test
+    fun `each editor help explains that protocol, not DNS`() {
+        openSelectProtocol()
+        composeRule.onNodeWithTag("protocol_card_vless").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("editor_help").performClick()
+        composeRule.waitForIdle()
+        // VLESS help mentions its own fields...
+        composeRule.onNodeWithText("VLESS", substring = true).assertExists()
+        composeRule.onNodeWithText("UUID", substring = true).assertExists()
+        // ...and must not show the DNSTT/DNS instructions.
+        assert(
+            composeRule.onAllNodesWithText("recursive DNS resolver", substring = true)
+                .fetchSemanticsNodes().isEmpty(),
+        ) { "DNS help must not appear in the VLESS editor" }
+    }
+
+    @Test
+    fun `dnstt editor top row layout is unchanged`() {
+        // The reference editor: back / title / "?" above the info card. Guards the
+        // fix above from being "fixed" by moving DNSTT instead.
+        openSelectProtocol()
+        composeRule.onNodeWithTag("protocol_card_dnstt").performScrollTo().performScrollTo().performClick()
+        composeRule.onNodeWithTag("add_vpn_next_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        val back = composeRule.onNodeWithTag("editor_back").fetchSemanticsNode().boundsInRoot
+        val card = composeRule.onNodeWithTag("editor_info_card").fetchSemanticsNode().boundsInRoot
+        assert(back.bottom <= card.top) { "DNSTT back arrow overlaps the info card: $back vs $card" }
+        composeRule.onNodeWithTag("editor_help").assertIsDisplayed()
     }
 
     @Test

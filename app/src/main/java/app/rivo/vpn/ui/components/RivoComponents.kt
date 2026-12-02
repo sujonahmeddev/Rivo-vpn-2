@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.ui.theme.RivoColors
 
 @Composable
@@ -735,4 +736,135 @@ fun parseHexColor(hex: String, fallback: Color = RivoColors.PrimaryPurple): Colo
             else -> fallback
         }
     }.getOrDefault(fallback)
+}
+
+/**
+ * Per-protocol help behind the editor's "?" button.
+ *
+ * The DNSTT editor always had one; the other editors had the button missing, so
+ * the shared header looked unfinished. Each protocol explains its own fields
+ * rather than showing DNS instructions that do not apply to it.
+ */
+@Composable
+fun ProtocolHelpDialog(
+    protocol: VpnProtocol,
+    onDismiss: () -> Unit,
+    onPasteLink: (() -> Unit)? = null,
+) {
+    val (title, lines) = remember(protocol) { protocolHelp(protocol) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RivoColors.Card,
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                color = RivoColors.PrimaryText,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lines.forEachIndexed { index, line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (index == 0) RivoColors.PrimaryText else RivoColors.SecondaryText,
+                    )
+                }
+            }
+        },
+        dismissButton = if (onPasteLink != null) {
+            {
+                // The header now carries one button, so pasting a share link lives
+                // here instead of competing for space beside the "?".
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onPasteLink()
+                    },
+                ) {
+                    Text("Paste link", color = RivoColors.PrimaryPurple)
+                }
+            }
+        } else {
+            null
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Got it", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+            }
+        },
+    )
+}
+
+private fun protocolHelp(protocol: VpnProtocol): Pair<String, List<String>> = when (protocol) {
+    VpnProtocol.SSH -> "SSH" to listOf(
+        "Address and Port are your SSH server, for example server.example.com:22.",
+        "Username and Password are the SSH account. A private key can be used instead of a password.",
+        "The server must allow TCP forwarding (some hosts disable it).",
+        "SSH carries TCP only: UDP apps such as voice calls and games cannot pass through it.",
+    )
+    VpnProtocol.VLESS -> "VLESS" to listOf(
+        "UUID is the user id from your server (8-4-4-4-12).",
+        "Security: none, TLS or Reality. Reality needs a server name, the server's public key " +
+            "(43 base64url characters) and an optional short ID of up to 16 hex digits.",
+        "Flow xtls-rprx-vision only works with TLS or Reality over TCP.",
+        "Transport also sets Path (WebSocket) or Service name (gRPC) where those apply.",
+    )
+    VpnProtocol.VMESS -> "VMess" to listOf(
+        "User ID is the UUID from your server.",
+        "Alter ID must be 0: the bundled core uses AEAD authentication and does not implement " +
+            "legacy Alter ID.",
+        "Encrypt method (auto, aes-128-gcm, chacha20-poly1305, none) is separate from the TLS " +
+            "mode - they are not the same setting.",
+        "Transport sets Path for WebSocket or Service name for gRPC.",
+    )
+    VpnProtocol.TROJAN -> "Trojan" to listOf(
+        "Address, Port and Password come from your Trojan server. Trojan always runs inside TLS.",
+        "SNI must match the certificate the server presents.",
+        "Header type is Trojan-Go obfuscation, which the bundled core does not support - leave " +
+            "it as none.",
+        "If you set TLS type to none the password would travel unencrypted; keep TLS on.",
+    )
+    VpnProtocol.SHADOWSOCKS -> "Shadowsocks" to listOf(
+        "Method must match the server exactly. SS2022 needs a 2022-blake3-* method and a key of " +
+            "the matching length.",
+        "Password is the server password (for SS2022 it is the base64 key).",
+        "ShadowsocksR is not supported by the bundled core.",
+    )
+    VpnProtocol.HYSTERIA2 -> "Hysteria2" to listOf(
+        "Password authenticates you to the server; both ends must agree exactly.",
+        "SNI must match the server certificate. Salamander obfuscation also needs its own " +
+            "password if your server uses it.",
+        "Hysteria2 runs over UDP/QUIC, so UDP apps work when the network allows UDP.",
+    )
+    VpnProtocol.TUIC -> "TUIC" to listOf(
+        "UUID and Password are both required and come from the server.",
+        "Congestion control (bbr, cubic, newer no) must be one the server accepts.",
+        "TUIC runs over UDP/QUIC: if the network blocks UDP, the connection cannot start.",
+        "ALPN usually stays h3.",
+    )
+    VpnProtocol.WIREGUARD -> "WireGuard" to listOf(
+        "Private key is yours; Peer public key is the server's. Pre-shared key is optional and " +
+            "must match the server.",
+        "Local address is the tunnel IP assigned to you, for example 10.7.0.2/32.",
+        "Allowed IPs decide what goes through the tunnel: 0.0.0.0/0, ::/0 sends everything. " +
+            "List narrower prefixes for split tunnelling.",
+        "Persistent keepalive keeps NAT mappings open; leave it empty if you do not need it.",
+        "Endpoint is host:port of the WireGuard server (UDP).",
+    )
+    VpnProtocol.PROXY -> "Proxy" to listOf(
+        "Type picks the real protocol: SOCKS5, SOCKS4, HTTP or HTTPS.",
+        "SOCKS4 has no username/password authentication - use SOCKS5 if your proxy needs one.",
+        "HTTPS means TLS is established to the proxy itself before the HTTP CONNECT.",
+        "Domain destinations can be resolved by the proxy, so local DNS is not always used.",
+    )
+    VpnProtocol.RAW_JSON -> "RAW config" to listOf(
+        "Paste a complete sing-box JSON document. Rivo removes its own tun inbound and drives " +
+            "the config through a loopback inbound.",
+        "The document must declare at least one outbound.",
+    )
+    VpnProtocol.DNSTT -> "DNSTT + SSH" to listOf(
+        "See the DNS Address help inside the DNSTT editor.",
+    )
 }
