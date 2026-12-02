@@ -207,7 +207,7 @@ class LockedAndMigrationRobolectricTest {
         val diagChecks = NetworkTools.runDiagnostics(context, lockedConfig) { fakeFailingEngine }
         val diagJoined = diagChecks.joinToString("\n") { "${it.name}: ${it.detail}" }
         assertNoLockedLeak(diagJoined)
-        assertTrue(diagJoined.contains("Locked configuration"))
+        assertTrue(diagJoined.contains(lockedConfig.name))
     }
 
     private fun assertNoLockedLeak(text: String) {

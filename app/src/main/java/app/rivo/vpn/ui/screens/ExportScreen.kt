@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,9 +51,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -81,6 +83,7 @@ import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.ProtocolBadge
+import app.rivo.vpn.ui.components.RivoSwitch
 import app.rivo.vpn.ui.components.RivoTopBar
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
@@ -89,7 +92,18 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /** Neutral name used for a locked export, so the filename reveals nothing. */
-private const val LOCKED_EXPORT_NAME = "Locked RIVO file"
+private const val DEFAULT_EXPORT_NAME = "Rivo export"
+
+/** Shorthand presets; anything else goes through the custom-days dialog. */
+private val EXPIRY_PRESETS = listOf(
+    0 to "Never",
+    7 to "7 days",
+    30 to "30 days",
+    90 to "90 days",
+    365 to "1 year",
+)
+private val EXPIRY_PRESET_DAYS = EXPIRY_PRESETS.map { it.first }.toSet()
+private const val MAX_EXPIRY_DAYS = 3650
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -121,6 +135,10 @@ fun ExportScreen(
     var recipients by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var expiryDays by remember { mutableIntStateOf(0) }
+    var showCustomExpiryDialog by remember { mutableStateOf(false) }
+    // True when the selection already carries an expiry set by whoever exported
+    // it. The recipient may re-export the file but cannot move that date.
+    var expiryLockedBySender by remember { mutableStateOf(false) }
     var lockFileEnabled by remember { mutableStateOf(false) }
     // True when the switch is on because the selection contains a locked config
     // rather than because the user chose it.
@@ -180,6 +198,23 @@ fun ExportScreen(
                 resolvedLabel = "Selection"
             }
         }
+        // A derived title (a config or collection name) must never land in a
+        // locked file's filename, because that name is visible to anyone who
+        // receives the file. The user may still type a name of their own below.
+        if (hasLocked) {
+            fileTitle = DEFAULT_EXPORT_NAME
+        }
+        // A locked configuration already carries an expiry the sender set. Re-
+        // exporting must never shorten or remove it, so the picker is pinned to
+        // that value and the writer enforces the same floor again.
+        val lockedExpiry = all.filter { it.locked }.mapNotNull { it.expiresAt }.maxOrNull()
+        if (lockedExpiry != null) {
+            val remainingDays = ((lockedExpiry - System.currentTimeMillis()) / 86_400_000L)
+                .coerceAtLeast(1L)
+                .toInt()
+            expiryDays = remainingDays
+            expiryLockedBySender = true
+        }
         // Any locked config in the selection forces the export to stay locked.
         if (hasLocked && !lockFileEnabled) {
             lockFileEnabled = true
@@ -198,19 +233,32 @@ fun ExportScreen(
         resolving = false
     }
 
-    fun buildExportOptions(now: Long): RivoExportOptions {
-        val expiresAt = if (expiryDays > 0) now + expiryDays.toLong() * 86_400_000L else null
-        val titleToWrite = if (lockForced) LOCKED_EXPORT_NAME else fileTitle.trim().ifBlank { "Rivo export" }
+    fun buildExportOptions(
+        now: Long,
+        title: String = fileTitle,
+        expiry: Int = expiryDays,
+        message: String = exportMessage,
+        link: String = exportLink,
+        lock: Boolean = lockFileEnabled,
+        passwordValue: String? = if (passwordProtectEnabled) password else null,
+        recipientList: List<String> = recipients,
+    ): RivoExportOptions {
+        val expiresAt = if (expiry > 0) now + expiry.toLong() * 86_400_000L else null
+        // A locked file still carries the name the user typed. It is the one
+        // thing the recipient may see (it is what they recognise in their file
+        // manager), and the old code replaced it with a fixed "Locked RIVO file"
+        // string, which also leaked that the file was locked.
+        val titleToWrite = title.trim().ifBlank { DEFAULT_EXPORT_NAME }
         return RivoExportOptions(
             title = titleToWrite,
-            password = if (passwordProtectEnabled) password else null,
-            recipients = recipients,
+            password = passwordValue,
+            recipients = recipientList,
             expiresAt = expiresAt,
             collectionName = resolvedCollectionName,
             createdAt = now,
-            locked = lockFileEnabled,
-            message = exportMessage.trim().takeIf { it.isNotEmpty() },
-            link = exportLink.trim().takeIf { it.isNotEmpty() },
+            locked = lock,
+            message = message.trim().takeIf { it.isNotEmpty() },
+            link = link.trim().takeIf { it.isNotEmpty() },
         )
     }
 
@@ -365,13 +413,13 @@ fun ExportScreen(
                 if (!resolving && resolvedConfigs.isNotEmpty()) {
                     // File title
                     OutlinedTextField(
-                        // A locked export is named after nothing: its filename is
-                        // visible in any file manager, so config/collection names
-                        // must not appear there.
-                        value = if (lockForced) LOCKED_EXPORT_NAME else fileTitle,
-                        onValueChange = { if (!lockForced) fileTitle = it },
-                        enabled = !lockForced,
-                        label = { Text(if (lockForced) "File title (fixed while locked)" else "File title") },
+                        // The sender names the file, locked or not. Only
+                        // *derived* names are avoided, so a config or collection
+                        // name never ends up in a locked file's filename unless
+                        // the user typed it there.
+                        value = fileTitle,
+                        onValueChange = { fileTitle = it },
+                        label = { Text("File title") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -412,16 +460,12 @@ fun ExportScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
+                            RivoSwitch(
                                 checked = passwordProtectEnabled,
                                 onCheckedChange = { enabled ->
                                     passwordProtectEnabled = enabled
                                     if (!enabled) passwordError = null
                                 },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = RivoColors.PrimaryPurple,
-                                ),
                                 modifier = Modifier.testTag("export_password_switch"),
                             )
                         }
@@ -570,7 +614,7 @@ fun ExportScreen(
                         }
                     }
 
-                    // Expiry chips
+                    // Expiry chips + an exact date
                     GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "Expiry",
@@ -583,15 +627,10 @@ fun ExportScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            listOf(
-                                0 to "Never",
-                                7 to "7 days",
-                                30 to "30 days",
-                                90 to "90 days",
-                                365 to "1 year",
-                            ).forEach { (days, label) ->
+                            EXPIRY_PRESETS.forEach { (days, label) ->
                                 FilterChip(
                                     selected = expiryDays == days,
+                                    enabled = !expiryLockedBySender,
                                     onClick = { expiryDays = days },
                                     label = { Text(label) },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -600,13 +639,45 @@ fun ExportScreen(
                                     ),
                                 )
                             }
+                            FilterChip(
+                                selected = expiryDays !in EXPIRY_PRESET_DAYS,
+                                enabled = !expiryLockedBySender,
+                                onClick = { showCustomExpiryDialog = true },
+                                label = {
+                                    Text(
+                                        if (expiryDays !in EXPIRY_PRESET_DAYS) "$expiryDays days" else "Custom…",
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = RivoColors.SoftPurple,
+                                    selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                                ),
+                                modifier = Modifier.testTag("export_expiry_custom_chip"),
+                            )
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        // Always show the exact date: "7 days" alone leaves the
+                        // recipient guessing, and a file that says "expires on"
+                        // can be checked without doing arithmetic.
+                        Text(
+                            text = when {
+                                expiryLockedBySender && expiryDays > 0 ->
+                                    "Expires on ${Formatters.formatDate(System.currentTimeMillis() + expiryDays.toLong() * 86_400_000L)} · set by the sender, cannot be changed"
+                                expiryDays > 0 ->
+                                    "Expires on ${Formatters.formatDate(System.currentTimeMillis() + expiryDays.toLong() * 86_400_000L)}"
+                                else ->
+                                    "No expiry — the file can be imported at any time."
+                            },
+                            fontSize = 12.sp,
+                            color = if (expiryLockedBySender) RivoColors.PrimaryPurpleDark else RivoColors.SecondaryText,
+                            modifier = Modifier.testTag("export_expiry_summary"),
+                        )
                     }
 
                     // Optional message + link
                     GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Message (optional)",
+                            text = "Message from you (optional)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = RivoColors.PrimaryText,
@@ -645,6 +716,13 @@ fun ExportScreen(
                                 .fillMaxWidth()
                                 .testTag("export_link_input"),
                         )
+                        Text(
+                            text = "The recipient sees this right after importing — and again on " +
+                                "Home while connected — so they know where to get premium access. " +
+                                "It is encrypted inside the file; neither text appears in plain form.",
+                            fontSize = 11.sp,
+                            color = RivoColors.SecondaryText,
+                        )
                     }
 
                     // Lock file switch
@@ -678,16 +756,12 @@ fun ExportScreen(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
+                            RivoSwitch(
                                 checked = lockFileEnabled,
                                 enabled = !lockForced,
                                 onCheckedChange = {
                                     if (!lockForced) lockFileEnabled = it
                                 },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = RivoColors.PrimaryPurple,
-                                ),
                                 modifier = Modifier.testTag("export_lock_switch"),
                             )
                         }
@@ -850,6 +924,15 @@ fun ExportScreen(
             }
         }
     }
+
+    // Dialogs live in their own window; keeping this call at the screen root
+    // (outside the scrolling Column) avoids nesting a dialog in a scroll layout.
+    CustomExpiryDialog(
+        visible = showCustomExpiryDialog,
+        initialDays = expiryDays,
+        onDismiss = { showCustomExpiryDialog = false },
+        onConfirm = { days -> expiryDays = days },
+    )
 }
 
 internal fun deriveExportFileName(title: String): String {
@@ -871,4 +954,71 @@ private fun queryFileName(context: android.content.Context, uri: Uri): String? {
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
     }.getOrNull()
+}
+
+/**
+ * The custom-expiry dialog, kept outside the scrolling form.
+ *
+ * Dialogs live in their own window, so rendering one deep inside a scrollable
+ * Column only risks layout surprises; this composable is called next to the
+ * screen root instead.
+ */
+@Composable
+private fun CustomExpiryDialog(
+    visible: Boolean,
+    initialDays: Int,
+    onDismiss: () -> Unit,
+    onConfirm: (Int) -> Unit,
+) {
+    if (!visible) return
+    var daysInput by remember(initialDays) { mutableStateOf(initialDays.coerceAtLeast(1).toString()) }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RivoColors.Card,
+        title = { Text("Custom expiry", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("How many days from now should this file stop importing?")
+                OutlinedTextField(
+                    value = daysInput,
+                    onValueChange = {
+                        daysInput = it.filter(Char::isDigit).take(4)
+                        inputError = null
+                    },
+                    label = { Text("Days (1–$MAX_EXPIRY_DAYS)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = inputError != null,
+                    supportingText = inputError?.let { message ->
+                        { Text(text = message, color = RivoColors.Error) }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("export_expiry_days_input"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val days = daysInput.toIntOrNull()
+                    if (days == null || days < 1 || days > MAX_EXPIRY_DAYS) {
+                        inputError = "Enter a number between 1 and $MAX_EXPIRY_DAYS"
+                    } else {
+                        onConfirm(days)
+                        onDismiss()
+                    }
+                },
+                modifier = Modifier.testTag("export_expiry_confirm"),
+            ) {
+                Text("Set", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = RivoColors.SecondaryText)
+            }
+        },
+    )
 }

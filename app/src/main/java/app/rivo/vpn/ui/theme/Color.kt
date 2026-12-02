@@ -31,6 +31,19 @@ object RivoColors {
     val MutedSecondary = Color(0xFFC4BED3)
     val Hairline = Color(0xFFEDE8F8)
 
+    /**
+     * Off state for switches. Material3's default off track/thumb
+     * (surfaceContainerHighest / outline) is nearly invisible on this
+     * background, so an OFF switch looked disabled or blank. These are
+     * deliberately strong enough to read at a glance in both states.
+     */
+    val SwitchOffTrack = Color(0xFFD5CFE2)
+    val SwitchOffThumb = Color(0xFFFFFFFF)
+    val SwitchOffBorder = Color(0xFFB9B0CC)
+    /** Disabled-but-checked: value is ON but the user cannot change it. */
+    val SwitchLockedTrack = Color(0xFFB9A3FF)
+    val SwitchLockedThumb = Color(0xFFFFFFFF)
+
     val PrimaryGradient = Brush.linearGradient(
         colors = listOf(PrimaryPurple, SecondaryPurple)
     )

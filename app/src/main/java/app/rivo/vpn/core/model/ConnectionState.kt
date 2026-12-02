@@ -18,6 +18,13 @@ data class ConnectionState(
     val activeConfigName: String? = null,
     val activeHost: String? = null,
     val activeProtocol: VpnProtocol? = null,
+    /**
+     * True when the configuration in play is locked. The UI must not name its
+     * protocol or endpoint, and "Locked configuration" itself must never be
+     * printed as a subtitle: it tells anyone holding the phone that this is a
+     * locked file, which is more than the file allows them to know.
+     */
+    val activeLocked: Boolean = false,
     val sessionStartedAt: Long? = null,
     val bytesDown: Long = 0L,
     val bytesUp: Long = 0L,

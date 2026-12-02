@@ -3,6 +3,7 @@ package app.rivo.vpn.core.model
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
@@ -56,6 +57,11 @@ object Formatters {
             DateFormat.SHORT,
             Locale.getDefault(),
         ).format(Date(epochMs))
+    }
+
+    /** Date only, e.g. "7 Dec 2026" — used for "Expires on …". */
+    fun formatDate(epochMs: Long): String {
+        return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(epochMs))
     }
 
     fun formatRelativeExpiry(expiresAt: Long?, nowMs: Long = System.currentTimeMillis()): String? {

@@ -61,6 +61,17 @@ import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.RivoTopBar
 import app.rivo.vpn.ui.theme.RivoColors
 
+/**
+ * The two Telegram addresses, defined once.
+ *
+ * They were previously typed inline at the call sites and had been swapped:
+ * the "Telegram Channel" row opened the developer's private chat and the
+ * "Contact Developer" row opened the channel. Keeping them here means a future
+ * edit cannot mix them up without touching this line.
+ */
+internal const val TELEGRAM_CHANNEL_URL = "https://t.me/RivoDev"
+internal const val TELEGRAM_DEVELOPER_URL = "https://t.me/ItsRivo"
+
 @Composable
 fun AboutScreen(
     onBack: () -> Unit,
@@ -203,14 +214,14 @@ fun AboutScreen(
                     icon = Icons.AutoMirrored.Filled.Send,
                     title = "Telegram Channel",
                     subtitle = "Release announcements",
-                    onOpen = { openTelegramOrFallback("Telegram Channel", "https://t.me/ItsRivo") },
+                    onOpen = { openTelegramOrFallback("Telegram Channel", TELEGRAM_CHANNEL_URL) },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
                 AboutLinkRow(
                     icon = Icons.Filled.Forum,
                     title = "Contact Developer",
                     subtitle = "Telegram support",
-                    onOpen = { openTelegramOrFallback("Contact Developer", "https://t.me/RivoDev") },
+                    onOpen = { openTelegramOrFallback("Contact Developer", TELEGRAM_DEVELOPER_URL) },
                 )
                 HorizontalDivider(color = RivoColors.Hairline)
                 AboutLinkRow(
@@ -233,49 +244,6 @@ fun AboutScreen(
                         copyToClipboard("issues", "Report an issue", "https://github.com/sujonahmeddev/Rivo-VPN/issues")
                     },
                     onOpen = { openBrowserUrl("https://github.com/sujonahmeddev/Rivo-VPN/issues") },
-                )
-            }
-
-            // Supported protocols card
-            GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Supported protocols",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    color = RivoColors.PrimaryText,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "DNSTT + SSH",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = RivoColors.PrimaryPurpleDark,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "SSH over DNS tunnel",
-                    fontSize = 12.sp,
-                    color = RivoColors.SecondaryText,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "SSH · VLESS · VMess · Trojan",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = RivoColors.PrimaryPurpleDark,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Shadowsocks (SS/SSR/2022) · Hysteria2 · TUIC · WireGuard · SOCKS · HTTP · RAW JSON",
-                    fontSize = 12.sp,
-                    color = RivoColors.SecondaryText,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "New protocols run on the bundled sing-box core (one extra core, pinned & checksum-verified). " +
-                        "ShadowsocksR has no sing-box outbound and is reported as unsupported instead of failing silently.",
-                    fontSize = 11.sp,
-                    color = RivoColors.SecondaryText,
                 )
             }
 

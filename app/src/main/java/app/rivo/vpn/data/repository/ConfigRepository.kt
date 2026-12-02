@@ -17,7 +17,27 @@ import java.util.UUID
 data class ImportOutcome(
     val imported: List<VpnConfig>,
     val skippedDuplicates: Int,
+    /**
+     * Duplicates whose notice/link was refreshed from the imported file.
+     * Credentials are never touched on a duplicate — only the sender's message
+     * and channel link, which is the whole reason the file was shared.
+     */
+    val updatedNotice: Int = 0,
 )
+
+/**
+ * Result of moving stored credentials onto the Keystore-backed key.
+ */
+sealed class CredentialMigration {
+    data class Migrated(val count: Int) : CredentialMigration()
+    data object NothingToDo : CredentialMigration()
+
+    /** Device cannot use the Keystore (API 21/22); legacy scheme stays. */
+    data object NotSupported : CredentialMigration()
+
+    /** Something could not be decrypted — the database was left untouched. */
+    data object Aborted : CredentialMigration()
+}
 
 class ConfigRepository(
     private val configDao: ConfigDao,
@@ -105,10 +125,77 @@ class ConfigRepository(
     suspend fun importConfigs(incoming: List<VpnConfig>): ImportOutcome {
         val existing = getAllConfigsOnce()
         val result = deduplicateForImport(existing, incoming)
-        if (result.imported.isNotEmpty()) {
-            configDao.upsertAll(result.imported.map { toEntity(it) })
+        val toWrite = result.imported.associateBy { it.id }.toMutableMap()
+        val updatedIds = mutableSetOf<String>()
+
+        // A duplicate used to be dropped whole, which silently threw away the
+        // sender's message and channel link: re-importing a file you already had
+        // showed nothing at all. Refresh only those two fields, and only when the
+        // file actually carries them. Everything else — host, port, credentials,
+        // protocol, locked, expiry — stays exactly as stored.
+        for (candidate in incoming) {
+            val notice = candidate.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
+            val link = candidate.sourceLink?.trim()?.takeIf { it.isNotEmpty() }
+            if (notice == null && link == null) continue
+
+            val fresh = toWrite.values.firstOrNull { VpnConfig.isDuplicate(it, candidate) }
+            if (fresh != null) {
+                toWrite[fresh.id] = fresh.copy(
+                    sourceMessage = notice ?: fresh.sourceMessage,
+                    sourceLink = link ?: fresh.sourceLink,
+                )
+                continue
+            }
+
+            val stored = existing.firstOrNull { VpnConfig.isDuplicate(it, candidate) } ?: continue
+            if (stored.sourceMessage == notice && stored.sourceLink == link) continue
+            toWrite[stored.id] = stored.copy(
+                sourceMessage = notice ?: stored.sourceMessage,
+                sourceLink = link ?: stored.sourceLink,
+            )
+            updatedIds += stored.id
         }
-        return result
+
+        if (toWrite.isNotEmpty()) {
+            configDao.upsertAll(toWrite.values.map { toEntity(it) })
+        }
+        return result.copy(
+            imported = result.imported.map { toWrite[it.id] ?: it },
+            updatedNotice = updatedIds.size,
+        )
+    }
+
+    /**
+     * Rewrites every stored credential with the Keystore-backed key.
+     *
+     * Runs once, at app start, after the Keystore half of the key exists. It is
+     * all-or-nothing: every row is decrypted and re-encrypted in memory first,
+     * and if a single value cannot be read the database is left untouched, so a
+     * half-migrated state can never happen. Until this completes, credentials
+     * stay readable through the legacy path.
+     */
+    suspend fun migrateCredentialsToKeystore(): CredentialMigration {
+        if (!cipher.canMigrate()) return CredentialMigration.NotSupported
+        val entities = configDao.getAllOnce()
+        if (entities.isEmpty()) return CredentialMigration.NothingToDo
+        val pending = entities.any { entity ->
+            cipher.needsMigration(entity.secretCipher) ||
+                cipher.needsMigration(entity.extrasCipher) ||
+                entity.protocolDataCipher?.let { cipher.needsMigration(it) } == true
+        }
+        if (!pending) return CredentialMigration.NothingToDo
+
+        // Decrypt everything before writing anything.
+        val decrypted = ArrayList<VpnConfig>(entities.size)
+        for (entity in entities) {
+            val domain = toDomainOrNull(entity) ?: return CredentialMigration.Aborted
+            val lostSecret = entity.secretCipher.isNotEmpty() && domain.password.isEmpty()
+            val lostExtras = entity.extrasCipher.isNotEmpty() && domain.extras.isEmpty()
+            if (lostSecret || lostExtras) return CredentialMigration.Aborted
+            decrypted += domain
+        }
+        configDao.upsertAll(decrypted.map { toEntity(it) })
+        return CredentialMigration.Migrated(decrypted.size)
     }
 
     suspend fun createCollection(name: String, colorHex: String): ConfigCollection {

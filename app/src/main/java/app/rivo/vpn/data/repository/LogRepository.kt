@@ -41,8 +41,11 @@ class LogRepository(private val logDao: LogDao) {
 
     fun log(level: LogLevel, tag: String, message: String) {
         val safeMessage = Redactor.redact(message)
+        // While a locked configuration is in play the engine tag itself
+        // ("DNSTT+SSH") would name the protocol on every line.
+        val safeTag = if (Redactor.isLockedActive() && tag.contains("+")) "Tunnel" else tag
         val ts = System.currentTimeMillis()
-        val entry = LogEntry(timestamp = ts, level = level, tag = tag, message = safeMessage)
+        val entry = LogEntry(timestamp = ts, level = level, tag = safeTag, message = safeMessage)
         memoryRing.update { current ->
             (listOf(entry) + current).take(500)
         }
@@ -51,7 +54,7 @@ class LogRepository(private val logDao: LogDao) {
                 ConnectionLogEntity(
                     timestamp = ts,
                     level = level.name,
-                    tag = tag,
+                    tag = safeTag,
                     message = safeMessage,
                 )
             )

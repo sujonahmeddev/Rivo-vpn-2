@@ -55,11 +55,25 @@ data class VpnConfig(
             }
         }
 
+    /**
+     * The one-line summary shown under a configuration's name.
+     *
+     * For a locked file this is deliberately *not* the words "Locked
+     * configuration": that phrase told anyone holding the phone that this is a
+     * locked file, and by contrast that every other file would show its
+     * address. An empty summary shows nothing at all.
+     */
     val safeSummary: String
-        get() = if (locked) "Locked configuration" else endpointSummary
+        get() = if (locked) "" else endpointSummary
 
+    /**
+     * Badge shown in lists and detail sheets. A locked configuration never
+     * reveals which protocol it is — the badge used to print "DNSTT + SSH"
+     * (or any other protocol name) for a locked config, which leaked exactly
+     * the value the lock exists to hide.
+     */
     val badgeLabel: String
-        get() = protocol.badgeLabel(subtype)
+        get() = if (locked) LOCKED_BADGE else protocol.badgeLabel(subtype)
 
     // ---------------------------------------------------------------------
     // DNSTT + SSH extras (unchanged keys)
@@ -210,6 +224,9 @@ data class VpnConfig(
         get() = data(KEY_ENDPOINT).ifBlank { Formatters.formatHostPort(host, port) }
 
     companion object {
+        /** Neutral badge text for a locked configuration. */
+        const val LOCKED_BADGE = "LOCKED"
+
         const val EXTRA_NAMESERVER = "nameserver"
         const val EXTRA_PUBLIC_KEY = "publicKey"
         const val EXTRA_SSH_PORT = "sshPort"

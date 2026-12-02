@@ -101,6 +101,7 @@ import app.rivo.vpn.core.model.ConnectionStatus
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.HistoryResult
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.service.RivoVpnService
 import app.rivo.vpn.ui.components.DetailRow
 import app.rivo.vpn.ui.components.GlassCard
@@ -140,6 +141,19 @@ fun HomeScreen(
     val connectedOrSelected = remember(configs, connState.activeConfigId, selectedConfig) {
         val byActive = connState.activeConfigId?.let { id -> configs.firstOrNull { it.id == id } }
         byActive ?: selectedConfig
+    }
+
+    // A locked file must never leak its protocol or address — not in a log, not
+    // in a stage string. Arm the redactor as soon as one is selected, so Logs is
+    // already scrubbed before the user connects (previously it was only armed
+    // while an engine was running).
+    LaunchedEffect(connectedOrSelected?.id, connectedOrSelected?.locked) {
+        val cfg = connectedOrSelected
+        if (cfg != null && cfg.locked) {
+            Redactor.setActiveLockedConfig(cfg)
+        } else {
+            Redactor.clearActiveLockedSecrets()
+        }
     }
 
     var nowSeconds by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
@@ -348,6 +362,9 @@ fun HomeScreen(
         }
 
         // 5.3 Status glass card
+        // Never print the protocol for a locked configuration (see below); the
+        // flag is read here because the subtitle text needs it.
+        val lockedActive = connState.activeLocked
         val (statusTitle, statusSubtitle, dotColor) = when (connState.status) {
             ConnectionStatus.DISCONNECTED -> Triple(
                 "Disconnected",
@@ -356,15 +373,20 @@ fun HomeScreen(
             )
             ConnectionStatus.CONNECTING -> Triple(
                 "Establishing tunnel…",
-                connState.connectionStage ?: "Authenticating and negotiating keys",
+                connState.connectionStage?.let { stage ->
+                    if (lockedActive) Redactor.redact(stage) else stage
+                } ?: "Authenticating and negotiating keys",
                 RivoColors.PrimaryPurple,
             )
             ConnectionStatus.CONNECTED -> Triple(
                 "Protected connection",
-                if (connectedOrSelected?.locked == true) {
-                    "Locked configuration"
+                if (lockedActive) {
+                    // Saying "Locked configuration" here told anyone holding the
+                    // phone that this is a locked file — and, by contrast, that
+                    // any other file would show its address.
+                    "Encrypted tunnel is active"
                 } else {
-                    connState.activeHost ?: selectedConfig?.safeSummary ?: "DNSTT + SSH"
+                    connState.activeHost ?: selectedConfig?.safeSummary ?: "Tunnel active"
                 },
                 RivoColors.Success,
             )
@@ -389,12 +411,22 @@ fun HomeScreen(
                 RivoColors.Error,
             )
         }
-        val showProtocolBadge = connState.activeProtocol != null || selectedConfig != null
+        // The ring already says CONNECT in the disconnected state, so the card
+        // repeated it and pushed the ring down the screen. Keep the card for the
+        // states where it is the only place the user learns what is happening
+        // (stage progress, a live host, a failure, a kill-switch block).
+        val showStatusCard = connState.status != ConnectionStatus.DISCONNECTED
+        // Never print the protocol for a locked configuration: the engine and the
+        // config both know it, the user deliberately must not.
+        val showProtocolBadge = !lockedActive &&
+            (connState.activeProtocol != null || selectedConfig != null)
 
-        GlassCard(
+        if (showStatusCard) GlassCard(
             cornerRadius = 20.dp,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("home_status_card"),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -477,6 +509,9 @@ fun HomeScreen(
                         color = RivoColors.SecondaryText,
                     )
                     Text(
+                        // A locked file's name is the one thing it *may* show:
+                        // the sender typed it, and it is what the recipient
+                        // recognises. Everything else about it stays hidden.
                         text = selectedConfig?.name ?: "None — import a .rivo file",
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp,
@@ -608,20 +643,18 @@ fun HomeScreen(
                     }
                 } else null,
             )
-            HorizontalDivider(color = RivoColors.Hairline)
-            DetailRow(
-                label = "Protocol",
-                value = (connState.activeProtocol ?: selectedConfig?.protocol)?.displayName ?: "—",
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            DetailRow(
-                label = "Server",
-                value = if (connectedOrSelected?.locked == true) {
-                    "Locked configuration"
-                } else {
-                    connState.activeHost ?: selectedConfig?.safeSummary ?: "—"
-                },
-            )
+            if (!lockedActive) {
+                HorizontalDivider(color = RivoColors.Hairline)
+                DetailRow(
+                    label = "Protocol",
+                    value = (connState.activeProtocol ?: selectedConfig?.protocol)?.displayName ?: "—",
+                )
+                HorizontalDivider(color = RivoColors.Hairline)
+                DetailRow(
+                    label = "Server",
+                    value = connState.activeHost ?: selectedConfig?.safeSummary ?: "—",
+                )
+            }
             HorizontalDivider(color = RivoColors.Hairline)
             DetailRow(
                 label = "Ping / latency",

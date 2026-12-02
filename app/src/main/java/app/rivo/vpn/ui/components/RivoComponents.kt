@@ -38,6 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -161,6 +163,47 @@ fun DetailRow(
             }
         }
     }
+}
+
+/**
+ * The one switch style used everywhere.
+ *
+ * Every screen used to set only `checkedThumbColor`/`checkedTrackColor`, so the
+ * OFF state fell back to Material3 defaults, which are barely visible on the
+ * app's #F8F7FC background — an OFF switch looked blank or disabled. The track,
+ * thumb and border are now set for all four combinations, and a checkable-but-
+ * locked switch (a forced lock, for example) stays readable while showing that
+ * it cannot be changed.
+ */
+@Composable
+fun RivoSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = RivoColors.SwitchOffThumb,
+            checkedTrackColor = RivoColors.PrimaryPurple,
+            checkedBorderColor = RivoColors.PrimaryPurple,
+            uncheckedThumbColor = RivoColors.SwitchOffThumb,
+            uncheckedTrackColor = RivoColors.SwitchOffTrack,
+            uncheckedBorderColor = RivoColors.SwitchOffBorder,
+            // Read-only ON (a lock forced by the selection) keeps the purple
+            // so "it is on" is still obvious, only slightly softened.
+            disabledCheckedThumbColor = RivoColors.SwitchLockedThumb,
+            disabledCheckedTrackColor = RivoColors.SwitchLockedTrack,
+            disabledCheckedBorderColor = RivoColors.SwitchLockedTrack,
+            disabledUncheckedThumbColor = RivoColors.SwitchOffThumb,
+            disabledUncheckedTrackColor = RivoColors.SwitchOffTrack,
+            disabledUncheckedBorderColor = RivoColors.SwitchOffBorder,
+        ),
+        modifier = modifier,
+    )
 }
 
 @Composable

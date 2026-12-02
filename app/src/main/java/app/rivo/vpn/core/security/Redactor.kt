@@ -19,6 +19,16 @@ object Redactor {
     )
     private val sensitiveFieldNameRegex = Regex("(?i)(pass|key|secret|uuid|token|psk)")
 
+    /**
+     * Engine/transport names that identify a protocol. A locked configuration
+     * must not reveal which protocol it is, and these words appeared in log
+     * messages and in the engine's own log tag ("DNSTT+SSH"), which is what
+     * made a locked file's protocol readable in Logs.
+     */
+    private val lockedProtocolRegex = Regex(
+        "(?i)\\b(dnstt|ssh|vless|vmess|trojan|shadowsocksr?|hysteria2?|tuic|wireguard|sing-?box)\\b"
+    )
+
     private val activeLockedLiterals = AtomicReference<List<String>>(emptyList())
 
     fun isSensitiveKey(key: String): Boolean {
@@ -39,6 +49,8 @@ object Redactor {
         }
         activeLockedLiterals.set(collectLockedLiterals(config, extraLiterals))
     }
+
+    fun isLockedActive(): Boolean = activeLockedLiterals.get().isNotEmpty()
 
     fun clearActiveLockedSecrets() {
         activeLockedLiterals.set(emptyList())
@@ -61,9 +73,30 @@ object Redactor {
         val locked = activeLockedLiterals.get()
         if (locked.isNotEmpty()) {
             out = replaceLiterals(out, locked)
+            out = scrubLockedProtocol(out)
         }
         return out
     }
+
+    /**
+     * Removes the protocol/transport identity from a message while a locked
+     * configuration is active. The reason for a failure is kept — a user must
+     * still learn *why* a locked file did not connect — but not which protocol
+     * it uses.
+     */
+    private fun scrubLockedProtocol(input: String): String {
+        var out = lockedProtocolRegex.replace(input, "tunnel")
+        out = out.replace(Regex("(?i)\\btunnel\\s*\\+\\s*tunnel\\b"), "tunnel")
+        out = out.replace(Regex("(?i)\\btunnel\\s+tunnel\\b"), "tunnel")
+        out = out.replace(Regex("(?i)\\bdnstt-client\\b"), "tunnel client")
+        return out
+    }
+
+    /**
+     * The log tag for a locked configuration. The engine tags its lines
+     * "DNSTT+SSH", which leaked the protocol on every single log line.
+     */
+    fun safeTagForLocked(): String = "Tunnel"
 
     private fun collectLockedLiterals(
         config: VpnConfig,

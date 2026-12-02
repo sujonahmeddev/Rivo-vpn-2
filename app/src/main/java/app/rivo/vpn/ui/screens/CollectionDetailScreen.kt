@@ -141,11 +141,13 @@ fun CollectionDetailScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = cfg.safeSummary,
-                                    fontSize = 12.sp,
-                                    color = RivoColors.SecondaryText,
-                                )
+                                if (cfg.safeSummary.isNotBlank()) {
+                                    Text(
+                                        text = cfg.safeSummary,
+                                        fontSize = 12.sp,
+                                        color = RivoColors.SecondaryText,
+                                    )
+                                }
                                 ProtocolBadge(
                                     text = cfg.badgeLabel,
                                     modifier = Modifier.padding(top = 4.dp),

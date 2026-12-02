@@ -124,11 +124,17 @@ class Part1To5UiRobolectricTest {
             protocol = locked.protocol,
             startedAt = System.currentTimeMillis(),
             initialPingMs = 42L,
+            locked = true,
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Protected connection").assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("198.51.100.42", substring = true).fetchSemanticsNodes().isEmpty())
-        assertTrue(composeRule.onAllNodesWithText("Locked configuration").fetchSemanticsNodes().isNotEmpty())
+        // Neither the endpoint nor the words "Locked configuration" may appear:
+        // the second told anyone holding the phone that this is a locked file.
+        assertTrue(composeRule.onAllNodesWithText("Locked configuration").fetchSemanticsNodes().isEmpty())
+        assertTrue(
+            composeRule.onAllNodesWithText("DNSTT + SSH", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
         graph.connectionStateHolder.setDisconnected()
         composeRule.waitForIdle()
 
@@ -226,6 +232,12 @@ class Part1To5UiRobolectricTest {
 
         // Settings Export message persists to DataStore
         composeRule.onNodeWithTag("tab_settings").performClick()
+        composeRule.waitForIdle()
+        // Settings is a list of collapsed sections now, so open the one that
+        // holds the two fields before touching them.
+        composeRule.onNodeWithTag("settings_section_export_message")
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
         // Both fields start empty in this test, so typing is enough; keeping the
         // chain to the stable actions avoids version-specific text-clearance APIs.

@@ -35,6 +35,12 @@ data class RivoPayload(
     val configs: List<VpnConfig>,
     val message: String? = null,
     val link: String? = null,
+    /**
+     * File title carried *inside* the encrypted payload. A locked file's
+     * plaintext header carries no title, but the sender's own file name must
+     * still reach the recipient, so it travels here instead.
+     */
+    val title: String? = null,
 )
 
 data class RivoExportOptions(
@@ -131,13 +137,29 @@ object RivoFileFormat {
             .distinct()
 
         val cleanTitle = options.title.trim().ifBlank { "Rivo export" }
+
+        // A locked config's expiry belongs to whoever exported it. A recipient
+        // may re-export the file, but must never be able to drop or shorten that
+        // expiry: whichever value is later wins, and an expiry can never be
+        // removed. Unlocked configs keep the user's choice verbatim.
+        val lockedFloor = configs.filter { it.locked }
+            .mapNotNull { it.expiresAt }
+            .maxOrNull()
+        val requestedExpiry = options.expiresAt
+        val effectiveExpiry = if (lockedFloor == null) {
+            requestedExpiry
+        } else if (requestedExpiry == null) {
+            lockedFloor
+        } else {
+            maxOf(lockedFloor, requestedExpiry)
+        }
         val salt = ByteArray(SALT_LEN).also { secureRandom.nextBytes(it) }
         val contentKey = ByteArray(KEY_LEN).also { secureRandom.nextBytes(it) }
 
         var flags = 0
         if (password != null) flags = flags or FLAG_PASSWORD
         if (normalizedRecipients.isNotEmpty()) flags = flags or FLAG_RECIPIENT
-        if (options.expiresAt != null) flags = flags or FLAG_EXPIRY
+        if (effectiveExpiry != null) flags = flags or FLAG_EXPIRY
 
         val keyEntries = mutableListOf<KeyEntry>()
 
@@ -172,14 +194,18 @@ object RivoFileFormat {
         // config count and expiry used to sit in the header as plain JSON, so any
         // other app (or `strings`) could read them without the key. Locked files
         // now carry an empty metadata block; readers fall back to neutral values.
+        //
+        // The expiry is the one exception: it is a rule about the file itself,
+        // not information about the configurations, and dropping it made every
+        // locked export silently ignore the expiry the user chose.
         val metadata = if (options.locked) {
-            RivoMetadata(title = "", createdAt = 0L, configCount = 0, expiresAt = null, collectionName = null)
+            RivoMetadata(title = "", createdAt = 0L, configCount = 0, expiresAt = effectiveExpiry, collectionName = null)
         } else {
             RivoMetadata(
                 title = cleanTitle,
                 createdAt = options.createdAt,
                 configCount = configs.size,
-                expiresAt = options.expiresAt,
+                expiresAt = effectiveExpiry,
                 collectionName = options.collectionName?.takeIf { it.isNotBlank() },
             )
         }
@@ -225,6 +251,7 @@ object RivoFileFormat {
                 },
                 message = cleanMessage,
                 link = cleanLink,
+                title = cleanTitle,
             )
         ).toByteArray(Charsets.UTF_8)
         val payloadNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
@@ -408,17 +435,28 @@ object RivoFileFormat {
 
         val fileMessage = payload.message?.trim()?.takeIf { it.isNotEmpty() }
         val fileLink = payload.link?.trim()?.takeIf { it.isNotEmpty() }
+        // The file's expiry becomes the config's own expiry, so the recipient's
+        // list badge, details sheet and BestConfigFinder all see it. A config that
+        // already carries an earlier expiry keeps the earlier one.
+        val fileExpiry = metadata.expiresAt
         val attachedConfigs = validConfigs.map {
             it.copy(
                 sourceMessage = fileMessage,
                 sourceLink = fileLink,
+                expiresAt = listOfNotNull(it.expiresAt, fileExpiry).minOrNull(),
             )
         }
 
         return RivoReadResult.Success(
-            // Newer locked files carry no title; older ones may still have the
-            // plaintext it was written with. Never surface a locked file's title.
-            title = if (payload.configs.any { it.locked }) LOCKED_TITLE else metadata.title,
+            // A locked file carries no title in its plaintext header. The title
+            // the sender typed travels inside the encrypted payload instead, so
+            // the recipient sees the file name the sender chose. Only files
+            // written before that existed fall back to the neutral placeholder.
+            title = if (payload.configs.any { it.locked }) {
+                payload.title?.trim()?.takeIf { it.isNotEmpty() } ?: LOCKED_TITLE
+            } else {
+                metadata.title
+            },
             configs = attachedConfigs,
             expiresAt = metadata.expiresAt,
             viaRecipient = viaRecipient,

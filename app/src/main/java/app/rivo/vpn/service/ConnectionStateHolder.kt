@@ -73,6 +73,7 @@ class ConnectionStateHolder {
         protocol: VpnProtocol,
         startedAt: Long,
         initialPingMs: Long,
+        locked: Boolean = false,
     ) {
         _throughputSamples.value = emptyList()
         _state.value = ConnectionState(
@@ -82,6 +83,7 @@ class ConnectionStateHolder {
             activeConfigName = configName,
             activeHost = host,
             activeProtocol = protocol,
+            activeLocked = locked,
             sessionStartedAt = startedAt,
             pingMs = initialPingMs,
         )
@@ -102,6 +104,7 @@ class ConnectionStateHolder {
         configName: String? = null,
         host: String? = null,
         protocol: VpnProtocol? = null,
+        locked: Boolean = false,
     ) {
         _throughputSamples.value = emptyList()
         _state.value = ConnectionState(
@@ -111,6 +114,7 @@ class ConnectionStateHolder {
             activeConfigName = configName,
             activeHost = host,
             activeProtocol = protocol ?: if (configId != null) VpnProtocol.DNSTT else null,
+            activeLocked = locked,
         )
     }
 

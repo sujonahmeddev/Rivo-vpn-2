@@ -282,12 +282,19 @@ class PlusFlowRobolectricTest {
         assertTrue(composeRule.onAllNodesWithText("Restore from backup (.rivo)").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Import duplicates").fetchSemanticsNodes().isEmpty())
 
+        // Settings is an accordion now: open the section that owns each row.
+        composeRule.onNodeWithTag("settings_section_connection").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
         // Short Kill switch subtitle is shown
         composeRule.onNodeWithText("Blocks traffic if the tunnel drops.").performScrollTo().assertIsDisplayed()
 
-        // Open "Access token" under "Access Token Manager" -> navigates to DeviceAccessScreen
-        composeRule.onNodeWithText("Access Token Manager", ignoreCase = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_access_token").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_section_access_token").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // The row inside that section navigates to DeviceAccessScreen.
+        composeRule.onNodeWithTag("settings_access_token").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_access_token").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Device Access").assertIsDisplayed()

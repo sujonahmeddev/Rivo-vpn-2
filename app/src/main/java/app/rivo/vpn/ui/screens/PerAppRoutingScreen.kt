@@ -37,8 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +63,7 @@ import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.AppSettings
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.components.RivoSwitch
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -172,13 +171,9 @@ fun PerAppRoutingScreen(
                             color = RivoColors.PrimaryPurpleDark.copy(alpha = 0.8f),
                         )
                     }
-                    Switch(
+                    RivoSwitch(
                         checked = settings.perAppEnabled,
                         onCheckedChange = { scope.launch { graph.settingsDataStore.setPerAppEnabled(it) } },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = RivoColors.PrimaryPurple,
-                        ),
                     )
                 }
             }
