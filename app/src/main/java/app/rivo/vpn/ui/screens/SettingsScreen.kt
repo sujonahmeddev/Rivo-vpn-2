@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -139,6 +140,9 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
+            // imePadding() before verticalScroll: the scrollable viewport shrinks
+            // to the space above the keyboard, so content can scroll up past it.
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp),
     ) {

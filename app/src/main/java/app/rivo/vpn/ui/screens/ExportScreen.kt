@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -272,7 +273,10 @@ fun ExportScreen(
             .fillMaxSize()
             .background(RivoColors.Background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            // Keyboard: shrink the outer box so the inner scroller stops above
+            // the keyboard instead of above the navigation bar.
+            .imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -211,7 +212,10 @@ fun ConfigsScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    // imePadding: the search field is in the fixed header and the list below is a
+    // LazyColumn, so shrinking the whole screen by the keyboard inset is what
+    // lets the list scroll while typing instead of hiding behind the keyboard.
+    Box(modifier = modifier.fillMaxSize().imePadding()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
