@@ -362,6 +362,9 @@ fun HomeScreen(
         }
 
         // 5.3 Status glass card
+        // Never print the protocol for a locked configuration (see below); the
+        // flag is read here because the subtitle text needs it.
+        val lockedActive = connState.activeLocked
         val (statusTitle, statusSubtitle, dotColor) = when (connState.status) {
             ConnectionStatus.DISCONNECTED -> Triple(
                 "Disconnected",
@@ -408,7 +411,6 @@ fun HomeScreen(
                 RivoColors.Error,
             )
         }
-        val lockedActive = connState.activeLocked
         // The ring already says CONNECT in the disconnected state, so the card
         // repeated it and pushed the ring down the screen. Keep the card for the
         // states where it is the only place the user learns what is happening
