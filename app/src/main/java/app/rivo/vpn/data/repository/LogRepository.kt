@@ -26,7 +26,7 @@ class LogRepository(private val logDao: LogDao) {
                 id = entity.id,
                 timestamp = entity.timestamp,
                 level = runCatching { LogLevel.valueOf(entity.level) }.getOrDefault(LogLevel.INFO),
-                tag = entity.tag,
+                tag = if (Redactor.isLockedActive()) Redactor.scrubLockedTag(entity.tag) else entity.tag,
                 message = Redactor.redact(entity.message),
             )
         }
@@ -41,9 +41,11 @@ class LogRepository(private val logDao: LogDao) {
 
     fun log(level: LogLevel, tag: String, message: String) {
         val safeMessage = Redactor.redact(message)
-        // While a locked configuration is in play the engine tag itself
-        // ("DNSTT+SSH") would name the protocol on every line.
-        val safeTag = if (Redactor.isLockedActive() && tag.contains("+")) "Tunnel" else tag
+        // While a locked configuration is in play the engine tag itself would
+        // name the protocol on every line. The old check only caught "DNSTT+SSH"
+        // (it looked for "+"), so the SSH-only and sing-box engines still
+        // stamped "SSH" and "sing-box" on every line of a locked session.
+        val safeTag = if (Redactor.isLockedActive()) Redactor.scrubLockedTag(tag) else tag
         val ts = System.currentTimeMillis()
         val entry = LogEntry(timestamp = ts, level = level, tag = safeTag, message = safeMessage)
         memoryRing.update { current ->

@@ -373,9 +373,12 @@ fun HomeScreen(
             )
             ConnectionStatus.CONNECTING -> Triple(
                 "Establishing tunnel…",
-                connState.connectionStage?.let { stage ->
-                    if (lockedActive) Redactor.redact(stage) else stage
-                } ?: "Authenticating and negotiating keys",
+                // Second line of defence: the service already neutralises stage
+                // text for a locked file, but a stale state (or a new engine
+                // that forgets to) must not print "Verifying SSH host key" here.
+                connState.connectionStage
+                    ?.let { stage -> if (lockedActive) Redactor.scrubLockedStage(stage) else stage }
+                    ?: "Authenticating and negotiating keys",
                 RivoColors.PrimaryPurple,
             )
             ConnectionStatus.CONNECTED -> Triple(
@@ -392,7 +395,9 @@ fun HomeScreen(
             )
             ConnectionStatus.RECONNECTING -> Triple(
                 "Reconnecting…",
-                "Network changed — rebuilding tunnel",
+                connState.connectionStage
+                    ?.let { stage -> if (lockedActive) Redactor.scrubLockedStage(stage) else stage }
+                    ?: "Network changed — rebuilding tunnel",
                 RivoColors.Warning,
             )
             ConnectionStatus.DISCONNECTING -> Triple(
@@ -402,12 +407,20 @@ fun HomeScreen(
             )
             ConnectionStatus.FAILED -> Triple(
                 "Connection failed",
-                "Tap the ring to try again",
+                // A locked file still explains itself — but without naming the
+                // protocol. The reason ("server identity check failed") is kept.
+                connState.errorMessage
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { reason -> if (lockedActive) Redactor.scrubLockedStage(reason) else reason }
+                    ?: "Tap the ring to try again",
                 RivoColors.Error,
             )
             ConnectionStatus.BLOCKED -> Triple(
                 "Kill switch — traffic blocked",
-                "Tap ring to reconnect or disconnect",
+                connState.errorMessage
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { reason -> if (lockedActive) Redactor.scrubLockedStage(reason) else reason }
+                    ?: "Tap ring to reconnect or disconnect",
                 RivoColors.Error,
             )
         }

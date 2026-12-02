@@ -133,11 +133,18 @@ class RivoVpnService : VpnService() {
                 configName = config.name,
                 host = safeHost,
                 protocol = config.protocol,
-                stage = "Validating configuration",
+                stage = if (config.locked) {
+                    Redactor.scrubLockedStage("Validating configuration")
+                } else {
+                    "Validating configuration"
+                },
+                locked = config.locked,
             )
             startForegroundWithNotification("Validating configuration", settings)
             graph.logRepository.info(TAG, "Starting VPN service")
-            graph.connectionStateHolder.updateStage("Starting VPN service")
+            graph.connectionStateHolder.updateStage(
+                if (config.locked) Redactor.scrubLockedStage("Starting VPN service") else "Starting VPN service",
+            )
             registerNetworkObserver()
 
             val validationErrors = ProtocolValidator.validate(config)
@@ -186,7 +193,14 @@ class RivoVpnService : VpnService() {
 
             val engine = graph.createVpnEngine(config)
             activeEngine = engine
-            val stageUpdater: (String) -> Unit = { stage ->
+            // A locked configuration's stage text is the *engine's* wording
+            // ("Verifying SSH host key", "Establishing SSH connection"), which
+            // named the protocol on the Home card, in the notification and in
+            // Logs. The engine talks to us with its real vocabulary; the scrub
+            // happens once, here, on the way out, so every consumer (state
+            // holder, notification, logs) gets the neutral wording.
+            val stageUpdater: (String) -> Unit = { rawStage ->
+                val stage = if (config.locked) Redactor.scrubLockedStage(rawStage) else rawStage
                 graph.connectionStateHolder.updateStage(stage)
                 updateNotification(stage, settings)
             }
@@ -274,7 +288,7 @@ class RivoVpnService : VpnService() {
                         }
                         graph.logRepository.error(TAG, "Connection failed: $safeMsg")
                         graph.connectionStateHolder.setFailed(
-                            safeMsg, config.id, config.name, safeHost, config.protocol,
+                            safeMsg, config.id, config.name, safeHost, config.protocol, config.locked,
                         )
                         recordFailureHistory(config, safeMsg)
                     } else {
@@ -417,7 +431,9 @@ class RivoVpnService : VpnService() {
             statsJob?.cancel()
 
             val recovered = if (settings.autoReconnect) {
-                graph.connectionStateHolder.setReconnecting(config.id, config.name, safeHost, config.protocol)
+                graph.connectionStateHolder.setReconnecting(
+                    config.id, config.name, safeHost, config.protocol, locked = config.locked,
+                )
                 if (settings.notifyConnection) {
                     updateNotification("Reconnecting…", settings)
                 }
@@ -485,13 +501,17 @@ class RivoVpnService : VpnService() {
             settings.isIncludeMode -> "Selected apps (${settings.perAppPackages.size}) blocked"
             else -> "All except ${settings.perAppPackages.size} excluded app(s) blocked"
         }
-        val msg = "Kill switch active ($routingLabel) after unexpected drop: $safeReason"
+        val rawMsg = "Kill switch active ($routingLabel) after unexpected drop: $safeReason"
+        // The reason comes from an engine message, so scrub the stage vocabulary
+        // too — "SSH host key" must read "server identity" for a locked file.
+        val msg = if (config.locked) Redactor.scrubLockedStage(rawMsg) else rawMsg
         graph.logRepository.warn(TAG, msg)
         graph.connectionStateHolder.setBlocked(
             message = msg,
             configId = config.id,
             configName = config.name,
             host = safeHost,
+            locked = config.locked,
         )
         startForegroundWithNotification("Kill switch — traffic blocked ($routingLabel)", settings)
         if (settings.notifyError) {
@@ -522,7 +542,9 @@ class RivoVpnService : VpnService() {
                 graph.historyRepository.recordSession(
                     configId = cfg.id,
                     configName = cfg.name,
-                    protocolLabel = cfg.protocol.displayName,
+                    // A locked config's protocol is part of what the lock hides;
+                    // History is a list the recipient can read.
+                    protocolLabel = if (cfg.locked) VpnConfig.LOCKED_BADGE else cfg.protocol.displayName,
                     host = if (cfg.locked) "[locked]" else cfg.host,
                     startedAt = startedAt,
                     durationSeconds = durationSec,
@@ -544,7 +566,7 @@ class RivoVpnService : VpnService() {
         graph.historyRepository.recordSession(
             configId = config.id,
             configName = config.name,
-            protocolLabel = config.protocol.displayName,
+            protocolLabel = if (config.locked) VpnConfig.LOCKED_BADGE else config.protocol.displayName,
             host = if (config.locked) "[locked]" else config.host,
             startedAt = if (sessionStartedAtMs > 0L) sessionStartedAtMs else now,
             durationSeconds = 0L,
@@ -655,7 +677,9 @@ class RivoVpnService : VpnService() {
                     serviceScope.launch {
                         val settings = graph.settingsDataStore.getSnapshot()
                         graph.logRepository.info(TAG, "Network restored while kill switch active — attempting recovery")
-                        graph.connectionStateHolder.setReconnecting(cfg.id, cfg.name, safeHost, cfg.protocol)
+                        graph.connectionStateHolder.setReconnecting(
+                            cfg.id, cfg.name, safeHost, cfg.protocol, locked = cfg.locked,
+                        )
                         if (!establishAndStartTunnel(cfg, settings, isReconnect = true)) {
                             activateKillSwitch(cfg, settings, "Recovery reconnect failed")
                         }

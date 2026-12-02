@@ -17,6 +17,7 @@ import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -114,6 +115,35 @@ class Part1To5UiRobolectricTest {
             graph.configRepository.saveConfig(locked)
             graph.settingsDataStore.setActiveConfigId(locked.id)
         }
+
+        // Connecting is the phase that actually leaked: setConnecting() left
+        // activeLocked false, so the card printed the engine's own stage text
+        // ("Verifying SSH host key", "Establishing SSH connection") and the
+        // protocol badge for the whole handshake.
+        graph.connectionStateHolder.setConnecting(
+            configId = locked.id,
+            configName = locked.name,
+            host = "Protected",
+            protocol = locked.protocol,
+            stage = "Verifying SSH host key",
+            locked = true,
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Establishing tunnel…").assertIsDisplayed()
+        assertTrue(
+            "a locked file announced its protocol while connecting",
+            composeRule.onAllNodesWithText("SSH", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+        assertTrue(
+            composeRule.onAllNodesWithText("DNSTT", substring = true).fetchSemanticsNodes().isEmpty(),
+        )
+
+        // The stage still explains itself, just without the protocol.
+        assertFalse(
+            "the connecting subtitle became empty",
+            composeRule.onAllNodesWithText("Verifying server identity", substring = true)
+                .fetchSemanticsNodes().isEmpty(),
+        )
 
         // Verify HomeScreen masks locked endpoint
         composeRule.waitForIdle()

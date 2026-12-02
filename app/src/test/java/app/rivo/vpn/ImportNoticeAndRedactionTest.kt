@@ -130,6 +130,65 @@ class ImportNoticeAndRedactionTest {
     }
 
     @Test
+    fun `a locked configuration never shows its protocol in a connection stage`() {
+        val locked = config(id = "locked", locked = true)
+        Redactor.setActiveLockedConfig(locked)
+        try {
+            // Every stage the engines actually report, verbatim from
+            // SshTunnelEngine / DnsSshEngine / SingBoxEngine / SshOnlyEngine.
+            val reported = listOf(
+                "Validating configuration",
+                "Starting VPN service",
+                "Connecting to DNS resolver",
+                "Establishing DNSTT tunnel",
+                "Verifying DNSTT server",
+                "Establishing SSH connection",
+                "Verifying SSH host key",
+                "Authenticating SSH",
+                "Initializing traffic forwarding",
+            )
+            for (stage in reported) {
+                val shown = Redactor.scrubLockedStage(stage)
+                assertFalse("stage leaked SSH: $stage -> $shown", shown.contains("ssh", ignoreCase = true))
+                assertFalse("stage leaked DNSTT: $stage -> $shown", shown.contains("dnstt", ignoreCase = true))
+                assertTrue("stage became empty: $stage", shown.isNotBlank())
+            }
+
+            // Still specific, and still explains what is happening.
+            assertEquals("Verifying server identity", Redactor.scrubLockedStage("Verifying SSH host key"))
+            assertEquals("Establishing tunnel session", Redactor.scrubLockedStage("Establishing SSH connection"))
+            assertEquals("Authenticating with the server", Redactor.scrubLockedStage("Authenticating SSH"))
+
+            // Protocol names in the sing-box family too.
+            for (protocol in listOf("VLESS", "VMess", "Trojan", "Hysteria2", "TUIC", "WireGuard", "sing-box")) {
+                val shown = Redactor.scrubLockedStage("Starting $protocol tunnel")
+                assertFalse("stage leaked $protocol: $shown", shown.contains(protocol, ignoreCase = true))
+            }
+        } finally {
+            Redactor.clearActiveLockedSecrets()
+        }
+    }
+
+    @Test
+    fun `locked log tags are neutralised for every engine`() {
+        val locked = config(id = "locked", locked = true)
+        Redactor.setActiveLockedConfig(locked)
+        try {
+            // The previous check only looked for "+", so these two leaked.
+            val sshTag = Redactor.scrubLockedTag("SSH")
+            val singBoxTag = Redactor.scrubLockedTag("sing-box")
+            val combinedTag = Redactor.scrubLockedTag("DNSTT+SSH")
+            for (tag in listOf(sshTag, singBoxTag, combinedTag)) {
+                assertEquals("Tunnel", tag)
+            }
+            // Ordinary tags are left alone so Logs stay readable.
+            assertEquals("VPN", Redactor.scrubLockedTag("VPN"))
+        } finally {
+            Redactor.clearActiveLockedSecrets()
+        }
+    }
+
+    @Test
     fun `an unlocked configuration is logged verbatim`() {
         Redactor.clearActiveLockedSecrets()
         val line = "dnstt + SSH tunnel established in 342 ms"

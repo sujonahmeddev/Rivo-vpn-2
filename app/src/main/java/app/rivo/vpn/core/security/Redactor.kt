@@ -98,6 +98,68 @@ object Redactor {
      */
     fun safeTagForLocked(): String = "Tunnel"
 
+    /**
+     * Stage lines the engines report while connecting. They were shown verbatim
+     * as the Home status card subtitle, so a locked configuration announced
+     * "Verifying SSH host key" / "Establishing SSH connection" on screen and in
+     * the notification — the exact fact the lock exists to hide.
+     *
+     * These rewrites keep the *meaning* (the user still learns what step is
+     * running, and still learns why it failed) while dropping the identity.
+     * Exact strings first, so a known stage never becomes vague.
+     */
+    private val lockedStageRewrites: List<Pair<Regex, String>> = listOf(
+        Regex("(?i)^verifying\\s+ssh\\s+host\\s+key$") to "Verifying server identity",
+        Regex("(?i)^establishing\\s+ssh\\s+connection$") to "Establishing tunnel session",
+        Regex("(?i)^authenticating\\s+ssh$") to "Authenticating with the server",
+        Regex("(?i)^establishing\\s+dnstt\\s+tunnel$") to "Establishing tunnel",
+        Regex("(?i)^verifying\\s+dnstt\\s+server$") to "Verifying server identity",
+        Regex("(?i)^starting\\s+dnstt.*$") to "Starting tunnel client",
+        Regex("(?i)^connecting\\s+to\\s+dns\\s+resolver$") to "Contacting the server",
+        Regex("(?i)^starting\\s+dns-over-https.*$") to "Preparing secure transport",
+        Regex("(?i)^starting\\s+.*\\s+tunnel$") to "Starting tunnel",
+    )
+
+    /** Fragment fixes for stage text that did not match a whole known string. */
+    private val lockedStageFragments: List<Pair<Regex, String>> = listOf(
+        Regex("(?i)\\bssh\\s+host\\s+key\\b") to "server identity",
+        Regex("(?i)\\bhost\\s+key\\b") to "server identity",
+        Regex("(?i)\\bdnstt-client\\b") to "tunnel client",
+        Regex("(?i)\\bdns\\s+resolver\\b") to "server",
+        Regex("(?i)\\bdns-over-https\\b") to "secure transport",
+        Regex("(?i)\\bdns\\b") to "transport",
+    )
+
+    /**
+     * Neutralises a connection stage while a locked configuration is in play.
+     * Guarantees no protocol name reaches the card, the notification or Logs.
+     */
+    fun scrubLockedStage(stage: String): String {
+        val trimmed = stage.trim()
+        if (trimmed.isEmpty()) return trimmed
+        for ((pattern, replacement) in lockedStageRewrites) {
+            if (pattern.matches(trimmed)) return replacement
+        }
+        var out = trimmed
+        for ((pattern, replacement) in lockedStageFragments) {
+            out = pattern.replace(out, replacement)
+        }
+        out = scrubLockedProtocol(out)
+        out = out.replace(Regex("(?i)\\bssh\\b"), "tunnel")
+        out = out.replace(Regex("(?i)\\b(?<!tunnel )tunnel\\s+tunnel\\b"), "tunnel")
+        // Belt and braces: if a protocol name survived any of the above, say
+        // nothing specific rather than leaking it.
+        return if (lockedProtocolRegex.containsMatchIn(out)) "Establishing tunnel" else out
+    }
+
+    /**
+     * A log tag that cannot name the protocol. The old check only caught tags
+     * containing "+" (DNSTT+SSH), so "SSH" and "sing-box" still appeared on
+     * every line of a locked session.
+     */
+    fun scrubLockedTag(tag: String): String =
+        if (tag.contains("+") || lockedProtocolRegex.containsMatchIn(tag)) safeTagForLocked() else tag
+
     private fun collectLockedLiterals(
         config: VpnConfig,
         extraLiterals: Collection<String>,

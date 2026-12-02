@@ -145,6 +145,37 @@ class LockedFilePrivacyContractTest {
     }
 
     @Test
+    fun `every state that carries a stage also carries the locked flag`() {
+        // The bug: setConnecting() built a fresh ConnectionState without
+        // activeLocked, so Home treated a locked handshake as unlocked and
+        // printed the engine's raw stage text plus the protocol badge.
+        val holder = sourceFiles().first { it.name == "ConnectionStateHolder.kt" }.readText()
+        for (fn in listOf("fun setConnecting(", "fun setReconnecting(", "fun setBlocked(")) {
+            val start = holder.indexOf(fn)
+            assertTrue("$fn disappeared", start >= 0)
+            val body = holder.substring(start, holder.indexOf("\n    }", start))
+            assertTrue("$fn does not accept a locked flag", body.contains("locked: Boolean"))
+            assertTrue("$fn does not store activeLocked", body.contains("activeLocked"))
+        }
+
+        // The service must pass it, not rely on the default.
+        val service = sourceFiles().first { it.name == "RivoVpnService.kt" }.readText()
+        assertTrue(
+            "the service connects without telling the holder the file is locked",
+            service.contains("locked = config.locked"),
+        )
+        assertTrue(
+            "the service reconnects without telling the holder the file is locked",
+            service.contains("locked = cfg.locked"),
+        )
+        // And the stage text itself must be scrubbed on the way out.
+        assertTrue(
+            "stage text reaches the UI unscrubbed",
+            service.contains("Redactor.scrubLockedStage"),
+        )
+    }
+
+    @Test
     fun `the diagnostic report never writes a credential`() {
         val report = sourceFiles().first { it.name == "DiagnosticReport.kt" }.readText()
         listOf(

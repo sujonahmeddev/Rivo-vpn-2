@@ -21,6 +21,7 @@ class ConnectionStateHolder {
         host: String,
         protocol: VpnProtocol,
         stage: String = "Validating configuration",
+        locked: Boolean = false,
     ) {
         _throughputSamples.value = emptyList()
         _state.value = ConnectionState(
@@ -31,6 +32,10 @@ class ConnectionStateHolder {
             activeConfigName = configName,
             activeHost = host,
             activeProtocol = protocol,
+            // Without this the UI treated a locked session as an ordinary one
+            // for the whole connect phase: it printed the engine's raw stage
+            // ("Verifying SSH host key") and the protocol badge.
+            activeLocked = locked,
         )
     }
 
@@ -40,6 +45,7 @@ class ConnectionStateHolder {
         host: String,
         protocol: VpnProtocol,
         stage: String = "Reconnecting…",
+        locked: Boolean = false,
     ) {
         _state.update {
             it.copy(
@@ -50,6 +56,7 @@ class ConnectionStateHolder {
                 activeConfigName = configName,
                 activeHost = host,
                 activeProtocol = protocol,
+                activeLocked = locked,
             )
         }
     }
@@ -118,7 +125,13 @@ class ConnectionStateHolder {
         )
     }
 
-    fun setBlocked(message: String? = null, configId: String? = null, configName: String? = null, host: String? = null) {
+    fun setBlocked(
+        message: String? = null,
+        configId: String? = null,
+        configName: String? = null,
+        host: String? = null,
+        locked: Boolean = false,
+    ) {
         _throughputSamples.value = emptyList()
         _state.update { prev ->
             ConnectionState(
@@ -128,6 +141,7 @@ class ConnectionStateHolder {
                 activeConfigName = configName ?: prev.activeConfigName,
                 activeHost = host ?: prev.activeHost,
                 activeProtocol = prev.activeProtocol ?: VpnProtocol.DNSTT,
+                activeLocked = locked || prev.activeLocked,
             )
         }
     }
