@@ -60,28 +60,38 @@ class InstallCompatibilityContractTest {
     }
 
     @Test
-    fun `the universal APK is built from the two ARM ABIs only`() {
+    fun `the universal APK is filtered to the two ARM ABIs`() {
         // Four ABIs in one APK meant eight native cores and a 131 MiB file, which
-        // old phones failed to parse and mobile downloads arrived truncated. The
-        // universal APK now comes from an ARM-only assembly pass: both ARM ABIs
-        // (a 64-bit phone runs the 32-bit libs, not the reverse), no x86.
+        // old phones failed to parse and mobile downloads arrived truncated.
+        //
+        // splits.include only chooses which *split* APKs are emitted - a
+        // universal APK still packs every ABI in the project. That is exactly
+        // how the old file got to 131 MiB while Gradle looked correct. What
+        // actually decides the native libraries inside an APK is
+        // ndk.abiFilters, so that is what is pinned here.
+        val gradle = gradleText()
+        assertTrue(
+            "ndk.abiFilters must be driven by the abiSet property, or the " +
+                "universal APK silently carries every ABI again",
+            Regex("abiFilters\\.addAll\\(abiSet\\)").containsMatchIn(gradle),
+        )
+
         val workflow = workflowFile().readText()
         val passes = Regex("-PabiSet=([A-Za-z0-9_,\\-]+)").findAll(workflow)
             .map { it.groupValues[1].split(',').toSet() }
             .toList()
-        assertTrue(
-            "no -PabiSet pass found; the universal APK would carry every ABI again",
-            passes.isNotEmpty(),
-        )
-        val universalPass = passes.firstOrNull { it.contains("arm64-v8a") }
+        assertTrue("no -PabiSet pass found in the release workflow", passes.isNotEmpty())
+        val armPass = passes.firstOrNull { it.contains("arm64-v8a") }
             ?: error("no ARM assembly pass found in the release workflow")
         assertEquals(
             "the universal (ARM) pass must be exactly the two phone ABIs",
             setOf("arm64-v8a", "armeabi-v7a"),
-            universalPass,
+            armPass,
         )
-        // No pass may build all four ABIs: that is what made the file 131 MiB.
-        assertTrue("an assembly pass still uses all four ABIs", passes.none { it.size == 4 })
+        assertTrue(
+            "no pass may build all four ABIs: that is what made the file 131 MiB",
+            passes.none { it.size == 4 },
+        )
     }
 
     @Test
