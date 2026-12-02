@@ -36,7 +36,10 @@ class LockedFilePrivacyContractTest {
                 file.readLines()
                     .withIndex()
                     .filter { (_, line) ->
-                        line.contains("\"Locked configuration\"") && !line.trimStart().startsWith("//")
+                        val trimmed = line.trimStart()
+                        line.contains("\"Locked configuration\"") &&
+                            !trimmed.startsWith("//") &&
+                            !trimmed.startsWith("*")
                     }
                     .takeIf { hits -> hits.isNotEmpty() }
                     ?.let { hits -> "${file.name}:${hits.first().index + 1}" }
@@ -76,6 +79,8 @@ class LockedFilePrivacyContractTest {
         val screens = File(sourcesDir(), "app/rivo/vpn/ui")
             .walk()
             .filter { it.isFile && it.extension == "kt" }
+            // RivoComponents.kt is where the one styled Switch lives.
+            .filter { it.name != "RivoComponents.kt" }
             .toList()
         val offenders = screens.filter { file ->
             file.readLines().any { line ->

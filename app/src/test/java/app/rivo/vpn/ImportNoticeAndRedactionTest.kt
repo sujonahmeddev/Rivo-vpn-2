@@ -25,7 +25,7 @@ import kotlinx.coroutines.runBlocking
  *    not in a log tag, and not in the text of a failure reason.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [33])
+@Config(sdk = [36])
 class ImportNoticeAndRedactionTest {
 
     private val seed = ByteArray(32) { it.toByte() }
