@@ -3,6 +3,7 @@ package app.rivo.vpn.core.security
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.annotation.RequiresApi
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -46,8 +47,11 @@ internal object KeystoreSecret {
      * Wraps [seed] with the Keystore key. Returns `null` when the Keystore is
      * unusable on this device — callers must fall back, never fail closed.
      */
-    fun wrap(seed: ByteArray): ByteArray? {
-        if (!isSupported) return null
+    fun wrap(seed: ByteArray): ByteArray? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) null else wrapV23(seed)
+
+    @RequiresApi(Build.VERSION_CODES.M)
+    private fun wrapV23(seed: ByteArray): ByteArray? {
         return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, obtainKey())
@@ -66,8 +70,13 @@ internal object KeystoreSecret {
      * caller can fall back to the legacy scheme rather than losing everything.
      */
     fun unwrap(wrapped: ByteArray): ByteArray? {
-        if (!isSupported) return null
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
         if (wrapped.size <= GCM_IV_LEN) return null
+        return unwrapV23(wrapped)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.M)
+    private fun unwrapV23(wrapped: ByteArray): ByteArray? {
         return runCatching {
             val iv = wrapped.copyOfRange(0, GCM_IV_LEN)
             val body = wrapped.copyOfRange(GCM_IV_LEN, wrapped.size)
@@ -77,6 +86,7 @@ internal object KeystoreSecret {
         }.getOrNull()
     }
 
+    @RequiresApi(Build.VERSION_CODES.M)
     private fun obtainKey(): SecretKey {
         val keyStore = KeyStore.getInstance(PROVIDER).apply { load(null) }
         (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)
