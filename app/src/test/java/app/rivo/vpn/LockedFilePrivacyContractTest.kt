@@ -108,8 +108,14 @@ class LockedFilePrivacyContractTest {
     @Test
     fun `the About screen has one source of truth for the telegram links`() {
         val about = sourceFiles().first { it.name == "AboutScreen.kt" }.readText()
-        assertTrue(about.contains("""TELEGRAM_CHANNEL_URL = "https://t.me/RivoDev""""))
-        assertTrue(about.contains("""TELEGRAM_DEVELOPER_URL = "https://t.me/ItsRivo""""))
+        assertTrue(
+            "the channel constant must point at the channel",
+            about.contains("TELEGRAM_CHANNEL_URL = \"https://t.me/RivoDev\""),
+        )
+        assertTrue(
+            "the developer constant must point at the developer",
+            about.contains("TELEGRAM_DEVELOPER_URL = \"https://t.me/ItsRivo\""),
+        )
         // Every t.me occurrence must be one of the two constants; nothing may be
         // typed inline at a call site again.
         val inlineTelegram = about.lines().filter { line ->
@@ -156,6 +162,14 @@ class LockedFilePrivacyContractTest {
         assertTrue(
             "the report must read the already-redacted live log ring, never the raw DAO rows",
             report.contains("liveMemoryLogs"),
+        )
+        assertTrue(
+            "a locked config's protocol must be counted privately, never grouped by name",
+            report.contains("kept private for locked configs"),
+        )
+        assertTrue(
+            "the protocol grouping must skip locked configs",
+            report.contains("filterNot { it.locked }"),
         )
     }
 }
