@@ -21,6 +21,10 @@ class ConnectionStateHolder {
         host: String,
         protocol: VpnProtocol,
         stage: String = "Validating configuration",
+        // A locked file must be marked from the first frame of the handshake,
+        // otherwise Home would print the engine's stage words — which name the
+        // protocol the lock exists to hide.
+        locked: Boolean = false,
     ) {
         _throughputSamples.value = emptyList()
         _state.value = ConnectionState(
@@ -31,6 +35,7 @@ class ConnectionStateHolder {
             activeConfigName = configName,
             activeHost = host,
             activeProtocol = protocol,
+            activeLocked = locked,
         )
     }
 
@@ -40,6 +45,7 @@ class ConnectionStateHolder {
         host: String,
         protocol: VpnProtocol,
         stage: String = "Reconnecting…",
+        locked: Boolean = false,
     ) {
         _state.update {
             it.copy(
@@ -50,6 +56,7 @@ class ConnectionStateHolder {
                 activeConfigName = configName,
                 activeHost = host,
                 activeProtocol = protocol,
+                activeLocked = locked,
             )
         }
     }

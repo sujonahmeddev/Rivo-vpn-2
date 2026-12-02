@@ -7,6 +7,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -238,6 +239,28 @@ class RivoFileFormatTest {
         assertEquals("Legacy Node", success.configs.first().name)
         assertTrue(success.viaPassword)
         assertFalse(success.viaRecipient)
+    }
+
+    @Test
+    fun `legacy payloads without a link label decode with an empty one`() {
+        // v1.1.20 added linkLabel to the payload. A file written by any earlier
+        // build has no such key, so it must decode to null rather than throwing
+        // or defaulting to something the recipient would see.
+        val password = "legacy-password"
+        val legacyBytes = buildLegacyPasswordRivoWithMessage(
+            title = "Legacy Backup",
+            config = sampleConfig(name = "Legacy Node"),
+            password = password,
+            message = "Legacy Message from RIVO",
+        )
+        val success = RivoFileFormat.read(
+            legacyBytes,
+            deviceToken = tokenDeviceA,
+            password = password,
+        ) as RivoReadResult.Success
+        assertNull(success.linkLabel)
+        assertNull(success.link)
+        success.configs.forEach { assertNull(it.sourceLinkLabel) }
     }
 
     @Test

@@ -134,6 +134,7 @@ class RivoVpnService : VpnService() {
                 host = safeHost,
                 protocol = config.protocol,
                 stage = "Validating configuration",
+                locked = config.locked,
             )
             startForegroundWithNotification("Validating configuration", settings)
             graph.logRepository.info(TAG, "Starting VPN service")
@@ -417,7 +418,13 @@ class RivoVpnService : VpnService() {
             statsJob?.cancel()
 
             val recovered = if (settings.autoReconnect) {
-                graph.connectionStateHolder.setReconnecting(config.id, config.name, safeHost, config.protocol)
+                graph.connectionStateHolder.setReconnecting(
+                    config.id,
+                    config.name,
+                    safeHost,
+                    config.protocol,
+                    locked = config.locked,
+                )
                 if (settings.notifyConnection) {
                     updateNotification("Reconnecting…", settings)
                 }
@@ -655,7 +662,13 @@ class RivoVpnService : VpnService() {
                     serviceScope.launch {
                         val settings = graph.settingsDataStore.getSnapshot()
                         graph.logRepository.info(TAG, "Network restored while kill switch active — attempting recovery")
-                        graph.connectionStateHolder.setReconnecting(cfg.id, cfg.name, safeHost, cfg.protocol)
+                        graph.connectionStateHolder.setReconnecting(
+                            cfg.id,
+                            cfg.name,
+                            safeHost,
+                            cfg.protocol,
+                            locked = cfg.locked,
+                        )
                         if (!establishAndStartTunnel(cfg, settings, isReconnect = true)) {
                             activateKillSwitch(cfg, settings, "Recovery reconnect failed")
                         }

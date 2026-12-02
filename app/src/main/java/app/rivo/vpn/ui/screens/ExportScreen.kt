@@ -2,11 +2,13 @@ package app.rivo.vpn.ui.screens
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -79,11 +81,13 @@ import app.rivo.vpn.R
 import app.rivo.vpn.core.fileformat.RivoExportOptions
 import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoSwitch
+import app.rivo.vpn.ui.components.SenderMessageCard
 import app.rivo.vpn.ui.components.RivoTopBar
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.Dispatchers
@@ -139,12 +143,22 @@ fun ExportScreen(
     // True when the selection already carries an expiry set by whoever exported
     // it. The recipient may re-export the file but cannot move that date.
     var expiryLockedBySender by remember { mutableStateOf(false) }
+    // The exact instant the sender chose, so the read-only card can print it
+    // without turning a day count back into a date (which could drift by a day).
+    var senderExpiryAt by remember { mutableStateOf<Long?>(null) }
     var lockFileEnabled by remember { mutableStateOf(false) }
     // True when the switch is on because the selection contains a locked config
     // rather than because the user chose it.
     var lockForced by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf("") }
     var exportLink by remember { mutableStateOf("") }
+    var exportLabel by remember { mutableStateOf("") }
+    // Which saved preset the fields currently mirror, so the list can show a tick.
+    var selectedPresetId by remember { mutableStateOf<String?>(null) }
+    var presets by remember { mutableStateOf<List<MessagePreset>>(emptyList()) }
+    // Settings -> Messages -> "Show message when exporting". Off hides this whole
+    // section; it never edits files already on someone's phone.
+    var messageSectionEnabled by remember { mutableStateOf(true) }
     var prefillLoaded by remember { mutableStateOf(false) }
 
     var launchingSaf by remember { mutableStateOf(false) }
@@ -214,6 +228,7 @@ fun ExportScreen(
                 .toInt()
             expiryDays = remainingDays
             expiryLockedBySender = true
+            senderExpiryAt = lockedExpiry
         }
         // Any locked config in the selection forces the export to stay locked.
         if (hasLocked && !lockFileEnabled) {
@@ -226,8 +241,19 @@ fun ExportScreen(
 
         if (!prefillLoaded) {
             val snap = graph.settingsDataStore.getSnapshot()
-            exportMessage = snap.exportMessage
-            exportLink = snap.exportLink
+            presets = snap.messagePresets
+            messageSectionEnabled = snap.exportMessageEnabled
+            val startingPreset = snap.messagePresets.firstOrNull { it.id == snap.activeMessagePresetId }
+            if (startingPreset != null) {
+                selectedPresetId = startingPreset.id
+                exportMessage = startingPreset.message
+                exportLink = startingPreset.link
+                exportLabel = startingPreset.label
+            } else {
+                exportMessage = snap.exportMessage
+                exportLink = snap.exportLink
+                exportLabel = snap.exportLinkLabel
+            }
             prefillLoaded = true
         }
         resolving = false
@@ -239,6 +265,7 @@ fun ExportScreen(
         expiry: Int = expiryDays,
         message: String = exportMessage,
         link: String = exportLink,
+        label: String = exportLabel,
         lock: Boolean = lockFileEnabled,
         passwordValue: String? = if (passwordProtectEnabled) password else null,
         recipientList: List<String> = recipients,
@@ -259,6 +286,9 @@ fun ExportScreen(
             locked = lock,
             message = message.trim().takeIf { it.isNotEmpty() },
             link = link.trim().takeIf { it.isNotEmpty() },
+            // Only with a link: a label alone would reach the recipient as a
+            // button that goes nowhere.
+            linkLabel = label.trim().takeIf { it.isNotEmpty() && link.trim().isNotEmpty() },
         )
     }
 
@@ -433,93 +463,362 @@ fun ExportScreen(
                             .testTag("export_title_input"),
                     )
 
-                    // Protection card (Switch controlled by exportPasswordProtection)
-                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = null,
-                                tint = RivoColors.PrimaryPurple,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Password protect",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
-                                    color = RivoColors.PrimaryText,
+                    val senderExpiryLabel = senderExpiryAt?.let { at ->
+                        "Expires on ${Formatters.formatDate(at)} · cannot be changed"
+                    }
+
+                    // A file whose sender locked it carries its own protection: a
+                    // password, a recipient list and an expiry that belong to the
+                    // sender, not to whoever forwards it. Offering those controls
+                    // here would let a recipient re-key someone else's file, hand
+                    // it to new people, or drop its expiry — so they are not
+                    // rendered at all rather than shown disabled.
+                    if (!expiryLockedBySender) {
+                        // Protection card (Switch controlled by exportPasswordProtection)
+                        GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = RivoColors.PrimaryPurple,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                Text(
-                                    text = "Require a password to open",
-                                    fontSize = 12.sp,
-                                    color = RivoColors.SecondaryText,
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Password protect",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = RivoColors.PrimaryText,
+                                    )
+                                    Text(
+                                        text = "Require a password to open",
+                                        fontSize = 12.sp,
+                                        color = RivoColors.SecondaryText,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                RivoSwitch(
+                                    checked = passwordProtectEnabled,
+                                    onCheckedChange = { enabled ->
+                                        passwordProtectEnabled = enabled
+                                        if (!enabled) passwordError = null
+                                    },
+                                    modifier = Modifier.testTag("export_password_switch"),
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            RivoSwitch(
-                                checked = passwordProtectEnabled,
-                                onCheckedChange = { enabled ->
-                                    passwordProtectEnabled = enabled
-                                    if (!enabled) passwordError = null
-                                },
-                                modifier = Modifier.testTag("export_password_switch"),
-                            )
+
+                            if (passwordProtectEnabled) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = password,
+                                    onValueChange = {
+                                        password = it
+                                        passwordError = null
+                                    },
+                                    label = { Text("Password (min 6 characters)") },
+                                    singleLine = true,
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    isError = passwordError != null,
+                                    supportingText = passwordError?.let { { Text(it, color = RivoColors.Error) } },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("export_password_input"),
+                                )
+                            }
                         }
 
-                        if (passwordProtectEnabled) {
+                        // Recipients (optional)
+                        GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Recipients (optional)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = RivoColors.PrimaryText,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Empty = anyone can open.",
+                                fontSize = 12.sp,
+                                color = RivoColors.SecondaryText,
+                            )
                             Spacer(modifier = Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = password,
-                                onValueChange = {
-                                    password = it
-                                    passwordError = null
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                OutlinedTextField(
+                                    value = recipientInput,
+                                    onValueChange = {
+                                        recipientInput = it.uppercase(Locale.US)
+                                        recipientError = null
+                                    },
+                                    label = { Text("RIVO1-XXXX-…") },
+                                    singleLine = true,
+                                    isError = recipientError != null,
+                                    supportingText = recipientError?.let { { Text(it, color = RivoColors.Error) } },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = RivoColors.PrimaryPurple,
+                                        unfocusedBorderColor = RivoColors.Border,
+                                        focusedContainerColor = Color.White,
+                                        unfocusedContainerColor = Color.White,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("export_recipient_input"),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Button(
+                                    onClick = {
+                                        val normalized = DeviceTokenCodec.normalize(recipientInput)
+                                        when {
+                                            normalized == null -> {
+                                                recipientError =
+                                                    "Not a valid RIVO token (expected RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)"
+                                            }
+                                            normalized in recipients -> {
+                                                recipientError = "Recipient already added"
+                                            }
+                                            else -> {
+                                                recipients = recipients + normalized
+                                                recipientInput = ""
+                                                recipientError = null
+                                            }
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .size(48.dp)
+                                        .testTag("export_add_recipient_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Add,
+                                        contentDescription = "Add recipient",
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
+
+                            if (recipients.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    recipients.forEachIndexed { index, token ->
+                                        val truncated = "${token.take(14)}…${token.takeLast(4)}"
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = RivoColors.SoftPurple,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Fingerprint,
+                                                    contentDescription = null,
+                                                    tint = RivoColors.PrimaryPurple,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = truncated,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 13.sp,
+                                                    color = RivoColors.PrimaryPurpleDark,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                IconButton(
+                                                    onClick = { recipients = recipients.filterNot { it == token } },
+                                                    modifier = Modifier.testTag("export_remove_recipient_$index"),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Delete,
+                                                        contentDescription = "Remove recipient",
+                                                        tint = RivoColors.Error,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Expiry chips + an exact date
+                        GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Expiry",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = RivoColors.PrimaryText,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                EXPIRY_PRESETS.forEach { (days, label) ->
+                                    FilterChip(
+                                        selected = expiryDays == days,
+                                        enabled = !expiryLockedBySender,
+                                        onClick = { expiryDays = days },
+                                        label = { Text(label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = RivoColors.SoftPurple,
+                                            selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                                        ),
+                                    )
+                                }
+                                FilterChip(
+                                    selected = expiryDays !in EXPIRY_PRESET_DAYS,
+                                    enabled = !expiryLockedBySender,
+                                    onClick = { showCustomExpiryDialog = true },
+                                    label = {
+                                        Text(
+                                            if (expiryDays !in EXPIRY_PRESET_DAYS) "$expiryDays days" else "Custom…",
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = RivoColors.SoftPurple,
+                                        selectedLabelColor = RivoColors.PrimaryPurpleDark,
+                                    ),
+                                    modifier = Modifier.testTag("export_expiry_custom_chip"),
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            // Always show the exact date: "7 days" alone leaves the
+                            // recipient guessing, and a file that says "expires on"
+                            // can be checked without doing arithmetic.
+                            Text(
+                                text = if (expiryDays > 0) {
+                                    "Expires on " +
+                                        Formatters.formatDate(
+                                            System.currentTimeMillis() + expiryDays.toLong() * 86_400_000L,
+                                        )
+                                } else {
+                                    "No expiry — the file can be imported at any time."
                                 },
-                                label = { Text("Password (min 6 characters)") },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                isError = passwordError != null,
-                                supportingText = passwordError?.let { { Text(it, color = RivoColors.Error) } },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("export_password_input"),
+                                fontSize = 12.sp,
+                                color = RivoColors.SecondaryText,
+                                modifier = Modifier.testTag("export_expiry_summary"),
                             )
                         }
                     }
 
-                    // Recipients (optional)
-                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Recipients (optional)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = RivoColors.PrimaryText,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Empty = anyone can open.",
-                            fontSize = 12.sp,
-                            color = RivoColors.SecondaryText,
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top,
-                        ) {
+                    // The sender's expiry still has to be visible: a recipient
+                    // needs to know the file will stop working, even though they
+                    // cannot move the date.
+                    if (expiryLockedBySender) {
+                        GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Event,
+                                    contentDescription = null,
+                                    tint = RivoColors.PrimaryPurple,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Sender's expiry",
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = RivoColors.PrimaryText,
+                                    )
+                                    Text(
+                                        text = senderExpiryLabel
+                                            ?: "Set by whoever sent this file",
+                                        fontSize = 12.sp,
+                                        color = RivoColors.SecondaryText,
+                                        modifier = Modifier.testTag("export_sender_expiry"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // The message. Hidden entirely when the user turned it off in
+                    // Settings, and it never edits a saved preset in place —
+                    // picking one copies it into the fields below.
+                    if (messageSectionEnabled) {
+                        GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Message from you (optional)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = RivoColors.PrimaryText,
+                            )
+
+                            if (presets.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Saved messages",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = RivoColors.SecondaryText,
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    presets.forEach { preset ->
+                                        val title = preset.message.trim().ifBlank {
+                                            preset.buttonLabel().ifBlank { "Link only" }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (preset.id == selectedPresetId) {
+                                                RivoColors.SoftPurple
+                                            } else {
+                                                RivoColors.Background
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    selectedPresetId = preset.id
+                                                    exportMessage = preset.message
+                                                    exportLink = preset.link
+                                                    exportLabel = preset.label
+                                                }
+                                                .testTag("export_preset_${preset.id}"),
+                                        ) {
+                                            Text(
+                                                text = title,
+                                                fontSize = 12.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                color = RivoColors.PrimaryText,
+                                                modifier = Modifier.padding(
+                                                    horizontal = 12.dp,
+                                                    vertical = 9.dp,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
+
                             OutlinedTextField(
-                                value = recipientInput,
+                                value = exportMessage,
                                 onValueChange = {
-                                    recipientInput = it.uppercase(Locale.US)
-                                    recipientError = null
+                                    exportMessage = it
+                                    selectedPresetId = null
                                 },
-                                label = { Text("RIVO1-XXXX-…") },
-                                singleLine = true,
-                                isError = recipientError != null,
-                                supportingText = recipientError?.let { { Text(it, color = RivoColors.Error) } },
+                                label = { Text("Message (optional)") },
+                                maxLines = 3,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = RivoColors.PrimaryPurple,
@@ -528,201 +827,146 @@ fun ExportScreen(
                                     unfocusedContainerColor = Color.White,
                                 ),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("export_recipient_input"),
+                                    .fillMaxWidth()
+                                    .testTag("export_message_input"),
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Button(
-                                onClick = {
-                                    val normalized = DeviceTokenCodec.normalize(recipientInput)
-                                    when {
-                                        normalized == null -> {
-                                            recipientError =
-                                                "Not a valid RIVO token (expected RIVO1-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX)"
-                                        }
-                                        normalized in recipients -> {
-                                            recipientError = "Recipient already added"
-                                        }
-                                        else -> {
-                                            recipients = recipients + normalized
-                                            recipientInput = ""
-                                            recipientError = null
-                                        }
-                                    }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedTextField(
+                                value = exportLink,
+                                onValueChange = {
+                                    exportLink = it
+                                    selectedPresetId = null
                                 },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                                label = { Text("Link (optional)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = RivoColors.PrimaryPurple,
+                                    unfocusedBorderColor = RivoColors.Border,
+                                    focusedContainerColor = Color.White,
+                                    unfocusedContainerColor = Color.White,
+                                ),
                                 modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .size(48.dp)
-                                    .testTag("export_add_recipient_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = "Add recipient",
-                                    tint = Color.White,
-                                )
-                            }
-                        }
+                                    .fillMaxWidth()
+                                    .testTag("export_link_input"),
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            // The word on the recipient's button. Without it the
+                            // only honest option is to print the URL, which looks
+                            // broken and shows tracking parameters.
+                            OutlinedTextField(
+                                value = exportLabel,
+                                onValueChange = {
+                                    exportLabel = it
+                                    selectedPresetId = null
+                                },
+                                label = { Text("Button label (optional)") },
+                                placeholder = { Text("e.g. chanel") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = RivoColors.PrimaryPurple,
+                                    unfocusedBorderColor = RivoColors.Border,
+                                    focusedContainerColor = Color.White,
+                                    unfocusedContainerColor = Color.White,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("export_label_input"),
+                            )
 
-                        if (recipients.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                recipients.forEachIndexed { index, token ->
-                                    val truncated = "${token.take(14)}…${token.takeLast(4)}"
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = RivoColors.SoftPurple,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Fingerprint,
-                                                contentDescription = null,
-                                                tint = RivoColors.PrimaryPurple,
-                                                modifier = Modifier.size(18.dp),
+                            // Saving is offered only when the text is not already
+                            // saved, so the button never makes a duplicate.
+                            val alreadySaved = presets.any { saved ->
+                                saved.message == exportMessage.trim() &&
+                                    saved.link == exportLink.trim() &&
+                                    saved.label == exportLabel.trim()
+                            }
+                            val canSave = (exportMessage.trim().isNotEmpty() ||
+                                exportLink.trim().isNotEmpty()) && !alreadySaved
+                            if (canSave) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = RivoColors.SoftPurple,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            val preset = MessagePreset(
+                                                id = "preset-${System.currentTimeMillis().toString(36)}",
+                                                message = exportMessage.trim(),
+                                                link = exportLink.trim(),
+                                                label = exportLabel.trim(),
                                             )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(
-                                                text = truncated,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp,
-                                                color = RivoColors.PrimaryPurpleDark,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            IconButton(
-                                                onClick = { recipients = recipients.filterNot { it == token } },
-                                                modifier = Modifier.testTag("export_remove_recipient_$index"),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Delete,
-                                                    contentDescription = "Remove recipient",
-                                                    tint = RivoColors.Error,
-                                                )
+                                            presets = presets + preset
+                                            selectedPresetId = preset.id
+                                            scope.launch {
+                                                graph.settingsDataStore.setMessagePresets(presets)
+                                                graph.settingsDataStore.setActiveMessagePresetId(preset.id)
                                             }
+                                            Toast.makeText(
+                                                context,
+                                                "Saved — next time it is one tap",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
                                         }
-                                    }
+                                        .testTag("export_save_preset"),
+                                ) {
+                                    Text(
+                                        text = "Save this message for next time",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = RivoColors.PrimaryPurpleDark,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    )
                                 }
                             }
-                        }
-                    }
 
-                    // Expiry chips + an exact date
-                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Expiry",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = RivoColors.PrimaryText,
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            EXPIRY_PRESETS.forEach { (days, label) ->
-                                FilterChip(
-                                    selected = expiryDays == days,
-                                    enabled = !expiryLockedBySender,
-                                    onClick = { expiryDays = days },
-                                    label = { Text(label) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = RivoColors.SoftPurple,
-                                        selectedLabelColor = RivoColors.PrimaryPurpleDark,
-                                    ),
-                                )
-                            }
-                            FilterChip(
-                                selected = expiryDays !in EXPIRY_PRESET_DAYS,
-                                enabled = !expiryLockedBySender,
-                                onClick = { showCustomExpiryDialog = true },
-                                label = {
-                                    Text(
-                                        if (expiryDays !in EXPIRY_PRESET_DAYS) "$expiryDays days" else "Custom…",
-                                    )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (exportLink.isBlank()) {
+                                    "The recipient sees this right after importing — and again on " +
+                                        "Home every time they connect. It is encrypted inside the file; " +
+                                        "neither text appears in plain form."
+                                } else {
+                                    "The recipient taps “" +
+                                        MessagePreset(
+                                            id = "preview",
+                                            message = exportMessage,
+                                            link = exportLink,
+                                            label = exportLabel,
+                                        ).buttonLabel() +
+                                        "”. The address itself is never shown."
                                 },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = RivoColors.SoftPurple,
-                                    selectedLabelColor = RivoColors.PrimaryPurpleDark,
-                                ),
-                                modifier = Modifier.testTag("export_expiry_custom_chip"),
+                                fontSize = 11.sp,
+                                color = RivoColors.SecondaryText,
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        // Always show the exact date: "7 days" alone leaves the
-                        // recipient guessing, and a file that says "expires on"
-                        // can be checked without doing arithmetic.
-                        Text(
-                            text = when {
-                                expiryLockedBySender && expiryDays > 0 ->
-                                    "Expires on ${Formatters.formatDate(System.currentTimeMillis() + expiryDays.toLong() * 86_400_000L)} · set by the sender, cannot be changed"
-                                expiryDays > 0 ->
-                                    "Expires on ${Formatters.formatDate(System.currentTimeMillis() + expiryDays.toLong() * 86_400_000L)}"
-                                else ->
-                                    "No expiry — the file can be imported at any time."
-                            },
-                            fontSize = 12.sp,
-                            color = if (expiryLockedBySender) RivoColors.PrimaryPurpleDark else RivoColors.SecondaryText,
-                            modifier = Modifier.testTag("export_expiry_summary"),
-                        )
-                    }
 
-                    // Optional message + link
-                    GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = "Message from you (optional)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = RivoColors.PrimaryText,
+                        // What the recipient will actually see, drawn with the same
+                        // component Home and the import dialog use, so the preview
+                        // cannot drift from reality.
+                        val previewPreset = MessagePreset(
+                            id = "preview",
+                            message = exportMessage.trim(),
+                            link = exportLink.trim(),
+                            label = exportLabel.trim(),
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = exportMessage,
-                            onValueChange = { exportMessage = it },
-                            label = { Text("Message (optional)") },
-                            maxLines = 3,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RivoColors.PrimaryPurple,
-                                unfocusedBorderColor = RivoColors.Border,
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("export_message_input"),
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = exportLink,
-                            onValueChange = { exportLink = it },
-                            label = { Text("Link (optional)") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = RivoColors.PrimaryPurple,
-                                unfocusedBorderColor = RivoColors.Border,
-                                focusedContainerColor = Color.White,
-                                unfocusedContainerColor = Color.White,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("export_link_input"),
-                        )
-                        Text(
-                            text = "The recipient sees this right after importing — and again on " +
-                                "Home while connected — so they know where to get premium access. " +
-                                "It is encrypted inside the file; neither text appears in plain form.",
-                            fontSize = 11.sp,
-                            color = RivoColors.SecondaryText,
-                        )
+                        if (previewPreset.isUsable) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "Recipient sees this",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RivoColors.SecondaryText,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            SenderMessageCard(
+                                message = previewPreset.message,
+                                link = previewPreset.link,
+                                label = previewPreset.label,
+                            )
+                        }
                     }
 
                     // Lock file switch

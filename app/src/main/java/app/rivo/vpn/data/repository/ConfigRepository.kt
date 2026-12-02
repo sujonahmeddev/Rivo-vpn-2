@@ -136,6 +136,7 @@ class ConfigRepository(
         for (candidate in incoming) {
             val notice = candidate.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
             val link = candidate.sourceLink?.trim()?.takeIf { it.isNotEmpty() }
+            val label = candidate.sourceLinkLabel?.trim()?.takeIf { it.isNotEmpty() }
             if (notice == null && link == null) continue
 
             val fresh = toWrite.values.firstOrNull { VpnConfig.isDuplicate(it, candidate) }
@@ -143,6 +144,7 @@ class ConfigRepository(
                 toWrite[fresh.id] = fresh.copy(
                     sourceMessage = notice ?: fresh.sourceMessage,
                     sourceLink = link ?: fresh.sourceLink,
+                    sourceLinkLabel = label ?: fresh.sourceLinkLabel,
                 )
                 continue
             }
@@ -152,6 +154,7 @@ class ConfigRepository(
             toWrite[stored.id] = stored.copy(
                 sourceMessage = notice ?: stored.sourceMessage,
                 sourceLink = link ?: stored.sourceLink,
+                sourceLinkLabel = label ?: stored.sourceLinkLabel,
             )
             updatedIds += stored.id
         }
@@ -275,6 +278,7 @@ class ConfigRepository(
             locked = config.locked,
             sourceMessage = config.sourceMessage,
             sourceLink = config.sourceLink,
+            sourceLinkLabel = config.sourceLinkLabel,
             subtype = config.subtype.takeIf { it != app.rivo.vpn.core.model.ConfigSubtype.NONE }?.name,
             protocolDataCipher = protocolDataCipher,
         )
@@ -317,6 +321,7 @@ class ConfigRepository(
             locked = entity.locked,
             sourceMessage = entity.sourceMessage,
             sourceLink = entity.sourceLink,
+            sourceLinkLabel = entity.sourceLinkLabel,
             subtype = app.rivo.vpn.core.model.ConfigSubtype.fromStored(entity.subtype),
             protocolData = protocolData,
         )

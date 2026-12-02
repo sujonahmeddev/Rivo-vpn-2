@@ -24,6 +24,14 @@ data class AppSettings(
     val autoConnectSsids: Set<String> = emptySet(),
     val exportMessage: String = "",
     val exportLink: String = "",
+    /** Label shown on the recipient's button instead of the raw URL. */
+    val exportLinkLabel: String = "",
+    /** Master switch: when false the Export screen does not offer a message at all. */
+    val exportMessageEnabled: Boolean = true,
+    /** Saved message presets, one tap each on the Export screen. Ships empty. */
+    val messagePresets: List<MessagePreset> = emptyList(),
+    /** Which preset the Export screen should start on; blank means "none". */
+    val activeMessagePresetId: String = "",
 ) {
     val isIncludeMode: Boolean
         get() = perAppMode.equals(MODE_INCLUDE, ignoreCase = true)

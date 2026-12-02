@@ -212,7 +212,9 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_export_message_bar").assertIsDisplayed()
         composeRule.onNodeWithText("Subscribe for updates").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_export_message_link").performClick()
+        // The recipient taps a labelled pill, not the URL: the address itself is
+        // never rendered, which is what the sender's "Button label" is for.
+        composeRule.onNodeWithTag("sender_message_link").performClick()
         composeRule.waitForIdle()
 
         val linkIntent = shadowOf(composeRule.activity).nextStartedActivity
@@ -247,10 +249,16 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("settings_export_link_input")
             .performScrollTo()
             .performTextInput("https://rivo.example")
+        // Saving is an explicit action now: the fields are a draft until the user
+        // keeps them, so a half-typed message does not overwrite the library on
+        // every keystroke.
+        composeRule.onNodeWithTag("settings_save_preset")
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
-        // The screen persists each keystroke through a coroutine on the test
-        // dispatcher, so wait for the write to land instead of assuming it has.
+        // The save runs through a coroutine on the test dispatcher, so wait for
+        // the write to land instead of assuming it has.
         val snap = waitForSettings(graph) { it.exportMessage == "Default Channel Note" }
         assertEquals("Default Channel Note", snap.exportMessage)
         assertEquals("https://rivo.example", snap.exportLink)

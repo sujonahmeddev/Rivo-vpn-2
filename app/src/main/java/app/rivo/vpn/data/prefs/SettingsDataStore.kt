@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.rivo.vpn.core.model.AppSettings
+import app.rivo.vpn.core.model.MessagePreset
+import app.rivo.vpn.core.model.MessagePresetCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -43,6 +45,10 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_CONNECT_SSIDS = stringSetPreferencesKey("auto_connect_ssids")
         val EXPORT_MESSAGE = stringPreferencesKey("export_message")
         val EXPORT_LINK = stringPreferencesKey("export_link")
+        val EXPORT_LINK_LABEL = stringPreferencesKey("export_link_label")
+        val EXPORT_MESSAGE_ENABLED = booleanPreferencesKey("export_message_enabled")
+        val MESSAGE_PRESETS = stringPreferencesKey("message_presets")
+        val ACTIVE_MESSAGE_PRESET = stringPreferencesKey("active_message_preset")
     }
 
     val settingsFlow: Flow<AppSettings> = context.rivoSettingsDataStore.data.map { prefs ->
@@ -70,6 +76,10 @@ class SettingsDataStore(private val context: Context) {
             autoConnectSsids = prefs[Keys.AUTO_CONNECT_SSIDS] ?: emptySet(),
             exportMessage = prefs[Keys.EXPORT_MESSAGE] ?: "",
             exportLink = prefs[Keys.EXPORT_LINK] ?: "",
+            exportLinkLabel = prefs[Keys.EXPORT_LINK_LABEL] ?: "",
+            exportMessageEnabled = prefs[Keys.EXPORT_MESSAGE_ENABLED] ?: true,
+            messagePresets = MessagePresetCodec.decode(prefs[Keys.MESSAGE_PRESETS]),
+            activeMessagePresetId = prefs[Keys.ACTIVE_MESSAGE_PRESET] ?: "",
         )
     }
 
@@ -129,6 +139,27 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setExportLink(link: String) = edit {
         it[Keys.EXPORT_LINK] = link
+    }
+
+    suspend fun setExportLinkLabel(label: String) = edit {
+        it[Keys.EXPORT_LINK_LABEL] = label
+    }
+
+    /**
+     * Off means "do not offer a message when I export". It deliberately does not
+     * reach files already on someone else's phone: the sender's notice lives
+     * inside the file, not in this setting.
+     */
+    suspend fun setExportMessageEnabled(enabled: Boolean) = edit {
+        it[Keys.EXPORT_MESSAGE_ENABLED] = enabled
+    }
+
+    suspend fun setMessagePresets(presets: List<MessagePreset>) = edit {
+        it[Keys.MESSAGE_PRESETS] = MessagePresetCodec.encode(presets)
+    }
+
+    suspend fun setActiveMessagePresetId(id: String) = edit {
+        it[Keys.ACTIVE_MESSAGE_PRESET] = id
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

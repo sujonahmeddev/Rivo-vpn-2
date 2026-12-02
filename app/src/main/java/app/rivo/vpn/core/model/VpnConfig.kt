@@ -37,6 +37,12 @@ data class VpnConfig(
     val locked: Boolean = false,
     val sourceMessage: String? = null,
     val sourceLink: String? = null,
+    /**
+     * What the recipient's button should say instead of the URL. Blank falls
+     * back to a name derived from the link ("Join channel" for t.me, "Open
+     * link" otherwise) — a raw https:// on a button looks broken.
+     */
+    val sourceLinkLabel: String? = null,
     val subtype: ConfigSubtype = ConfigSubtype.NONE,
     val protocolData: Map<String, String> = emptyMap(),
 ) {

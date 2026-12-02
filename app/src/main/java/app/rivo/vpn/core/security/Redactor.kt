@@ -93,6 +93,20 @@ object Redactor {
     }
 
     /**
+     * Scrubs one message for a *locked* configuration even when nothing is
+     * active yet.
+     *
+     * `redact()` only does its locked work while a locked config is armed in
+     * [activeLockedLiterals]. Home needs the same treatment at a moment when it
+     * has only the *selected* locked config: the status card's stage text is the
+     * engine's own words, and those name the protocol and often the address.
+     */
+    fun scrubLockedStage(input: String): String {
+        if (input.isEmpty()) return input
+        return scrubLockedProtocol(redact(input))
+    }
+
+    /**
      * The log tag for a locked configuration. The engine tags its lines
      * "DNSTT+SSH", which leaked the protocol on every single log line.
      */

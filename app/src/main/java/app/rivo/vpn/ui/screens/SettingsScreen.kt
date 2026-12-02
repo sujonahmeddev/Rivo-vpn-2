@@ -2,6 +2,7 @@ package app.rivo.vpn.ui.screens
 
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -53,6 +55,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -88,6 +91,7 @@ import app.rivo.vpn.core.model.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.rivo.vpn.ui.components.RivoSectionLabel
+import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.ui.components.RivoSwitch
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.flow.map
@@ -112,11 +116,19 @@ fun SettingsScreen(
     var exportFieldsInitialized by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf("") }
     var exportLink by remember { mutableStateOf("") }
+    var exportLabel by remember { mutableStateOf("") }
+    var exportMessageEnabled by remember { mutableStateOf(true) }
+    var presets by remember { mutableStateOf<List<MessagePreset>>(emptyList()) }
+    // Which saved preset is open for editing; null means "a new one".
+    var editingPresetId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(loadedSettings) {
         val snap = loadedSettings
         if (snap != null && !exportFieldsInitialized) {
             exportMessage = snap.exportMessage
             exportLink = snap.exportLink
+            exportLabel = snap.exportLinkLabel
+            exportMessageEnabled = snap.exportMessageEnabled
+            presets = snap.messagePresets
             exportFieldsInitialized = true
         }
     }
@@ -391,11 +403,16 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // EXPORT MESSAGE
+        // MESSAGES — the library the Export screen draws its presets from.
         SettingsAccordion(
             section = SettingsSection.EXPORT_MESSAGE,
-            title = "Export message",
-            summary = if (exportMessage.isBlank() && exportLink.isBlank()) "Not set" else "Set",
+            title = "Messages",
+            summary = when {
+                !exportMessageEnabled -> "Off"
+                presets.isEmpty() -> "No saved messages"
+                presets.size == 1 -> "1 saved message"
+                else -> "${presets.size} saved messages"
+            },
             openSection = openSection,
             onToggle = ::toggle,
             testTag = "settings_section_export_message",
@@ -406,47 +423,185 @@ fun SettingsScreen(
                     .padding(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedTextField(
-                    value = exportMessage,
-                    onValueChange = { value ->
-                        exportMessage = value
-                        scope.launch { graph.settingsDataStore.setExportMessage(value) }
+                // Off only means "do not offer a message on the next export".
+                // Files already sent keep the notice they were written with — it
+                // lives inside the file, so this switch cannot recall it.
+                SettingsSwitchRow(
+                    icon = Icons.Filled.Email,
+                    title = "Show message when exporting",
+                    subtitle = if (exportMessageEnabled) {
+                        "Export offers your saved messages."
+                    } else {
+                        "Export hides the message section. Sent files keep theirs."
                     },
-                    label = { Text("Message") },
-                    maxLines = 3,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RivoColors.PrimaryPurple,
-                        unfocusedBorderColor = RivoColors.Border,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_export_message_input"),
-                )
-                OutlinedTextField(
-                    value = exportLink,
-                    onValueChange = { value ->
-                        exportLink = value
-                        scope.launch { graph.settingsDataStore.setExportLink(value) }
+                    checked = exportMessageEnabled,
+                    onCheckedChange = { enabled ->
+                        exportMessageEnabled = enabled
+                        scope.launch { graph.settingsDataStore.setExportMessageEnabled(enabled) }
                     },
-                    label = { Text("Channel link") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = RivoColors.PrimaryPurple,
-                        unfocusedBorderColor = RivoColors.Border,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("settings_export_link_input"),
+                    testTag = "settings_export_message_enabled",
                 )
-                Text(
-                    text = "Sent inside every .rivo file you export. The recipient sees it " +
-                        "right after importing and again on Home once connected.",
-                    fontSize = 11.sp,
-                    color = RivoColors.SecondaryText,
-                )
+
+                if (exportMessageEnabled) {
+                    if (presets.isEmpty()) {
+                        Text(
+                            text = "No saved messages yet. Write one below and tap Save — it is " +
+                                "then one tap to reuse on every export.",
+                            fontSize = 11.sp,
+                            color = RivoColors.SecondaryText,
+                        )
+                    } else {
+                        presets.forEach { preset ->
+                            val isEditing = preset.id == editingPresetId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (isEditing) {
+                                            editingPresetId = null
+                                        } else {
+                                            editingPresetId = preset.id
+                                            exportMessage = preset.message
+                                            exportLink = preset.link
+                                            exportLabel = preset.label
+                                        }
+                                    }
+                                    .testTag("settings_preset_${preset.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = preset.message.trim().ifBlank {
+                                            preset.buttonLabel().ifBlank { "Link only" }
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = RivoColors.PrimaryText,
+                                    )
+                                    if (preset.label.trim().isNotEmpty()) {
+                                        Text(
+                                            text = "Button: ${preset.label.trim()}",
+                                            fontSize = 11.sp,
+                                            color = RivoColors.SecondaryText,
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val removed = presets.filterNot { it.id == preset.id }
+                                        presets = removed
+                                        if (editingPresetId == preset.id) editingPresetId = null
+                                        scope.launch {
+                                            graph.settingsDataStore.setMessagePresets(removed)
+                                            if (removed.isEmpty()) {
+                                                graph.settingsDataStore.setActiveMessagePresetId("")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("settings_preset_delete_${preset.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "Delete saved message",
+                                        tint = RivoColors.SecondaryText,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = exportMessage,
+                        onValueChange = { value -> exportMessage = value },
+                        label = { Text("Message") },
+                        maxLines = 3,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RivoColors.PrimaryPurple,
+                            unfocusedBorderColor = RivoColors.Border,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_export_message_input"),
+                    )
+                    OutlinedTextField(
+                        value = exportLink,
+                        onValueChange = { value -> exportLink = value },
+                        label = { Text("Link") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RivoColors.PrimaryPurple,
+                            unfocusedBorderColor = RivoColors.Border,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_export_link_input"),
+                    )
+                    // The button text, so the URL never has to be printed.
+                    OutlinedTextField(
+                        value = exportLabel,
+                        onValueChange = { value -> exportLabel = value },
+                        label = { Text("Button label") },
+                        placeholder = { Text("e.g. chanel") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = RivoColors.PrimaryPurple,
+                            unfocusedBorderColor = RivoColors.Border,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_export_label_input"),
+                    )
+
+                    val canSave = exportMessage.trim().isNotEmpty() || exportLink.trim().isNotEmpty()
+                    Button(
+                        onClick = {
+                            val preset = MessagePreset(
+                                id = editingPresetId
+                                    ?: "preset-${System.currentTimeMillis().toString(36)}",
+                                message = exportMessage.trim(),
+                                link = exportLink.trim(),
+                                label = exportLabel.trim(),
+                            )
+                            val updated = if (editingPresetId != null) {
+                                presets.map { if (it.id == preset.id) preset else it }
+                            } else {
+                                presets + preset
+                            }
+                            presets = updated
+                            editingPresetId = null
+                            scope.launch {
+                                graph.settingsDataStore.setMessagePresets(updated)
+                                graph.settingsDataStore.setActiveMessagePresetId(preset.id)
+                                // The plain fields are kept in step so a fresh
+                                // install and an upgraded one behave the same.
+                                graph.settingsDataStore.setExportMessage(preset.message)
+                                graph.settingsDataStore.setExportLink(preset.link)
+                                graph.settingsDataStore.setExportLinkLabel(preset.label)
+                            }
+                            Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = canSave,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
+                        modifier = Modifier.testTag("settings_save_preset"),
+                    ) {
+                        Text(if (editingPresetId != null) "Update message" else "Save message")
+                    }
+
+                    Text(
+                        text = "A saved message is offered on the Export screen. The recipient " +
+                            "sees it right after importing and again on Home whenever they " +
+                            "connect. It travels encrypted inside the file.",
+                        fontSize = 11.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                }
             }
         }
 
