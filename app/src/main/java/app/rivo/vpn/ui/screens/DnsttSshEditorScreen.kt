@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -179,6 +180,13 @@ fun DnsttSshEditorScreen(
             .background(RivoColors.Background)
             .statusBarsPadding()
             .navigationBarsPadding()
+            // Keyboard handling. imePadding() must come BEFORE verticalScroll on
+            // this same node: it shrinks the scrollable viewport so the content
+            // can scroll up past the keyboard. With navigationBarsPadding() only
+            // (what this screen had), the scroll stopped above the navigation bar
+            // and every field below it - including the one being typed into - stayed
+            // hidden behind the keyboard.
+            .imePadding()
             .verticalScroll(rememberScrollState()),
     ) {
         // 8.1 Purple wave header band + top header
