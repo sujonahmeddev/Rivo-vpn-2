@@ -96,29 +96,67 @@ def verify_archive(apk: str) -> None:
         fail(f"{apk} has no classes.dex")
 
 
-def verify_manifest(apk: str, expected_min_sdk: int, aapt: str) -> None:
-    """minSdk and the native ABI list must match what this APK claims.
+def _run(cmd: list[str]) -> tuple[int, str]:
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    return result.returncode, result.stdout + result.stderr
+
+
+def _min_sdk_from_badging(aapt: str, apk: str) -> tuple[int | None, str]:
+    """minSdkVersion from `aapt2 dump badging`; tolerant of aapt/aapt2 wording."""
+    code, out = _run([aapt, "dump", "badging", apk])
+    if code != 0:
+        return None, out
+    # aapt prints sdkVersion:'21'; some builds print minSdkVersion:'21'.
+    match = re.search(r"(?:min)?[sS]dkVersion:'(\d+)'", out)
+    return (int(match.group(1)) if match else None), out
+
+
+def _min_sdk_from_xmltree(aapt: str, apk: str) -> tuple[int | None, str]:
+    """Fallback: read the attribute straight out of the binary manifest."""
+    code, out = _run(
+        [aapt, "dump", "xmltree", "--file", "AndroidManifest.xml", apk]
+    )
+    if code != 0:
+        return None, out
+    match = re.search(
+        r"minSdkVersion\(0x[0-9a-fA-F]+\)=\(type 0x10\)0x([0-9a-fA-F]+)", out
+    )
+    if not match:
+        match = re.search(r"minSdkVersion[^\n]*0x([0-9a-fA-F]+)", out)
+    return (int(match.group(1), 16) if match else None), out
+
+
+def verify_manifest(apk: str, expected_min_sdk: int, aapt: str, abi: str) -> None:
+    """minSdkVersion and the native ABI list must match what this APK claims.
 
     A "cannot install on any device" report is nearly always one of these two
     being wrong, so the release refuses to publish instead of trusting Gradle.
     """
-    result = subprocess.run(
-        [aapt, "dump", "badging", apk],
-        capture_output=True,
-        text=True,
-    )
-    out = result.stdout + result.stderr
-    if result.returncode != 0:
-        fail(f"{apk}: aapt2 dump badging failed (exit {result.returncode})")
-    match = re.search(r"sdkVersion:'(\d+)'", out)
-    if not match:
-        fail(f"{apk}: could not read minSdkVersion from the manifest")
-    min_sdk = int(match.group(1))
+    min_sdk, out = _min_sdk_from_badging(aapt, apk)
+    if min_sdk is None:
+        min_sdk, xml_out = _min_sdk_from_xmltree(aapt, apk)
+        out = out + "\n--- xmltree ---\n" + xml_out
+    if min_sdk is None:
+        # Print what the tools actually said; never guess a value.
+        snippet = "\n".join(out.splitlines()[:40])
+        fail(f"{apk}: could not read minSdkVersion from the manifest. aapt2 said:\n{snippet}")
     if min_sdk != expected_min_sdk:
         fail(f"{apk}: minSdkVersion is {min_sdk}, expected {expected_min_sdk}")
-    print(f"minSdkVersion {min_sdk}, native ABIs: " + ", ".join(sorted(
-        set(re.findall(r"native-code: '([^']+)'", out)) or ["none"]
-    )))
+
+    # Every ABI the APK claims must actually be listed in its manifest, and it
+    # must not claim any other: the universal APK is only universal for phones
+    # if both ARM ABIs are really inside it.
+    declared: set[str] = set()
+    for line in out.splitlines():
+        if line.startswith("native-code:"):
+            declared.update(re.findall(r"'([^']+)'", line))
+    expected = set(UNIVERSAL_ABIS if abi == "universal" else [abi])
+    if declared != expected:
+        fail(
+            f"{apk}: manifest declares ABIs {sorted(declared) or ['none']}, "
+            f"expected {sorted(expected)}"
+        )
+    print(f"minSdkVersion {min_sdk}, native ABIs: {', '.join(sorted(declared))}")
 
 
 def verify_signature(apk: str, apksigner: str) -> str:
@@ -184,7 +222,7 @@ def main() -> int:
     for apk in sources:
         abi = abi_of(apk)
         verify_archive(apk)
-        verify_manifest(apk, expected_min_sdk, aapt)
+        verify_manifest(apk, expected_min_sdk, aapt, abi)
         verify_cores(apk, abi)
         fingerprint = verify_signature(apk, apksigner)
         identities.setdefault(fingerprint, os.path.basename(apk))
