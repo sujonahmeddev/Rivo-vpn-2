@@ -15,6 +15,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.MainActivity
 import app.rivo.vpn.R
@@ -717,7 +718,8 @@ class RivoVpnService : VpnService() {
 
     private fun ensureNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java)
+            val nm = ContextCompat.getSystemService(this, NotificationManager::class.java)
+                ?: return
             val statusChannel = NotificationChannel(
                 CHANNEL_STATUS,
                 getString(R.string.vpn_notification_channel_name),
@@ -750,7 +752,8 @@ class RivoVpnService : VpnService() {
     }
 
     private fun updateNotification(text: String, @Suppress("UNUSED_PARAMETER") settings: AppSettings) {
-        val nm = getSystemService(NotificationManager::class.java)
+        val nm = ContextCompat.getSystemService(this, NotificationManager::class.java)
+            ?: return
         nm.notify(NOTIFICATION_ID, buildStatusNotification(text))
     }
 
@@ -769,7 +772,8 @@ class RivoVpnService : VpnService() {
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(ERROR_NOTIFICATION_ID, notification)
+        ContextCompat.getSystemService(this, NotificationManager::class.java)
+            ?.notify(ERROR_NOTIFICATION_ID, notification)
     }
 
     private fun buildStatusNotification(text: String): Notification {

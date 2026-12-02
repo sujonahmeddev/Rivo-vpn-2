@@ -23,12 +23,12 @@ phone and install it directly.
 - 64-bit ARM (`arm64-v8a`) ফোন — 2017-এর পরের প্রায় সব Android ফোন।
 - Samsung Galaxy (S8 ও পরের), Google Pixel (সব), OnePlus, Xiaomi/Redmi, Realme, Oppo, Vivo,
   Motorola, Nokia, Sony, Nothing, Asus, Infinix, Tecno, iTel — সব আধুনিক মডেল।
-- Android 6.0 (API 23) থেকে সর্বশেষ Android পর্যন্ত।
+- Android 5.0 (API 21) থেকে সর্বশেষ Android পর্যন্ত।
 - সবচেয়ে ছোট ফাইল, তাই সবচেয়ে দ্রুত ইনস্টল।
 
 Covers every **64-bit ARM** phone — effectively all Android phones released since ~2017,
 including Samsung Galaxy S8 and later, every Pixel, and current Xiaomi/Redmi, Realme, Oppo,
-Vivo, Motorola, Nokia, Sony and Nothing models, on Android 6.0 (API 23) through the latest
+Vivo, Motorola, Nokia, Sony and Nothing models, on Android 5.0 (API 21) through the latest
 release. Smallest download of the four.
 
 ### `rivo-vpn-<!--TAG-->-armeabi-v7a-older-32bit-phones.apk`
@@ -54,11 +54,25 @@ Only for **old 32-bit x86 emulators**. No modern phone uses this.
 
 ### `rivo-vpn-<!--TAG-->-universal-any-device-bigger-download.apk`
 
-- চারটি ABI একসাথে — **যেকোনো** ডিভাইসে চলবে, কিন্তু ফাইল অনেক বড় (≈150 MiB)।
-- নিজের ফোনের ABI জানা থাকলে এটি দরকার নেই; শুধু নিশ্চিত না হলে ব্যবহার করুন।
+- **যেকোনো ফোনে** ইনস্টল হবে — arm64 আর armv7 দুটোই ভেতরে আছে।
+- নিজের ফোনের ABI জানা থাকলে এটি দরকার নেই; ছোট ফাইলটি নিন — দ্রুত নামে, ইনস্টলও দ্রুত।
+- এমুলেটর/Intel ট্যাবলেটের জন্য এটি নয় — ওদের উপরের `x86` / `x86_64` ফাইল দিন।
 
-**All four ABIs in one file** — installs on **any** device, but far larger (≈150 MiB). Use it
-only if you cannot determine your phone's CPU; otherwise pick your ABI above.
+**Installs on any phone** — it contains both ARM ABIs (64-bit phones also run the 32-bit
+libraries). Prefer the smaller file for your CPU if you know it. This one does **not** cover
+x86 emulators or Intel/AMD tablets; use the per-ABI files above for those.
+
+## ইনস্টল না হলে · If the install fails
+
+| যা দেখাচ্ছে · What you see | করণীয় · What to do |
+|---|---|
+| "There was a problem parsing the package" | ফাইলটা অসম্পূর্ণ নেমেছে — আবার নামান, এবং `.sha256sum` দিয়ে মিলিয়ে নিন। মোবাইল ডেটায় বড় ফাইল প্রায়ই অসম্পূর্ণ নামে। |
+| "App not installed" | পুরোনো Rivo ভিন্ন কী দিয়ে সাইন করা ছিল, অথবা স্টোরেজ কম। পুরোনোটা আনইনস্টল করে নতুনটা দিন (কনফিগ হারাবেন)। |
+| "App not installed as package appears to be invalid" | ফাইলটির নাম বদলে গেছে (যেমন `...apk.1`)। নাম ঠিক করে `.apk` করুন। |
+| ইনস্টল অপশনই আসে না | ডিভাইস Android 5.0-এর নিচে। |
+
+**The universal APK is now ARM-only** (about half its old size) because a 131 MiB file was what
+failed to install on older phones. Every phone is covered by it; x86 emulators use their own files.
 
 ## ইনস্টল করার নিয়ম · How to install
 

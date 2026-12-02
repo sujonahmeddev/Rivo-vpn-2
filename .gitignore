@@ -22,3 +22,8 @@ debug.keystore
 # Python bytecode from .github/scripts helpers
 __pycache__/
 *.pyc
+
+# Staged APKs between the two release assembly passes (never committed).
+release-apks-raw/
+release-assets/
+release-body.md
