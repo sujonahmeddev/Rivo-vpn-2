@@ -68,10 +68,16 @@ object DiagnosticReport {
             add("  saved configs: ${configs.size}")
             add("  locked configs: $lockedCount")
             add("  configs allowing insecure TLS: $insecureCount")
-            configs.groupingBy { it.protocol.displayName }.eachCount().toSortedMap().forEach { (proto, count) ->
-                // A locked config's protocol must not be named.
-                if (proto.isBlank()) return@forEach
-                add("  protocol $proto: $count")
+            // A locked config's protocol must not be named, so it is counted
+            // separately instead of being grouped under its real name.
+            val unlockedByProtocol = configs.filterNot { it.locked }
+                .groupingBy { it.protocol.displayName }
+                .eachCount()
+                .toSortedMap()
+            unlockedByProtocol.forEach { (proto, count) -> add("  protocol $proto: $count") }
+            val lockedProtocols = configs.count { it.locked }
+            if (lockedProtocols > 0) {
+                add("  protocol kept private for locked configs: $lockedProtocols")
             }
             add("")
             add("Storage")

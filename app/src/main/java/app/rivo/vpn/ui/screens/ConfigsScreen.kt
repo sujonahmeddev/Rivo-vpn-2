@@ -789,7 +789,11 @@ fun ConfigsScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (cfg.protocol.usesSingBox) {
+                        // A locked config must not name its engine either: the
+                        // generic wording still tells the truth and says nothing.
+                        text = if (cfg.locked) {
+                            "Bundled engine available"
+                        } else if (cfg.protocol.usesSingBox) {
                             "Bundled sing-box core available"
                         } else {
                             "Built-in ${cfg.protocol.displayName} engine available"
