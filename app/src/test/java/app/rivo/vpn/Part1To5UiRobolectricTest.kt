@@ -283,9 +283,12 @@ class Part1To5UiRobolectricTest {
             .performClick()
         composeRule.waitForIdle()
 
-        // The save runs through a coroutine on the test dispatcher, so wait for
-        // the write to land instead of assuming it has.
-        val snap = waitForSettings(graph) { it.exportMessage == "Default Channel Note" }
+        // The save runs through a coroutine on the test dispatcher and writes the
+        // message and the link as two separate edits, so waiting for only one of
+        // them makes this test race the second.
+        val snap = waitForSettings(graph) {
+            it.exportMessage == "Default Channel Note" && it.exportLink == "https://rivo.example"
+        }
         assertEquals("Default Channel Note", snap.exportMessage)
         assertEquals("https://rivo.example", snap.exportLink)
 
