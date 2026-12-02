@@ -5,22 +5,23 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,14 +38,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
@@ -75,31 +74,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rivo.vpn.AppGraph
+import app.rivo.vpn.R
 import app.rivo.vpn.core.model.ConnectionStatus
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.HistoryResult
+import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.service.RivoVpnService
@@ -107,8 +105,11 @@ import app.rivo.vpn.ui.components.DetailRow
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoSectionLabel
+import app.rivo.vpn.ui.components.SenderMessageCard
 import app.rivo.vpn.ui.components.StatusDot
 import app.rivo.vpn.ui.theme.RivoColors
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 @Composable
@@ -256,18 +257,20 @@ fun HomeScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The app mark rather than a letter in a rounded box: the same
+            // geometry as the launcher icon and the splash screen, so the header
+            // cannot drift from the icon the user tapped.
             Box(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(RivoColors.PrimaryGradient),
+                    .background(RivoColors.SoftPurple),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "R",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black,
+                Image(
+                    painter = painterResource(R.drawable.ic_splash_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(38.dp),
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
@@ -373,9 +376,9 @@ fun HomeScreen(
             )
             ConnectionStatus.CONNECTING -> Triple(
                 "Establishing tunnel…",
-                connState.connectionStage?.let { stage ->
-                    if (lockedActive) Redactor.redact(stage) else stage
-                } ?: "Authenticating and negotiating keys",
+                connState.connectionStage
+                    ?.let { stage -> if (lockedActive) Redactor.scrubLockedStage(stage) else stage }
+                    ?: "Authenticating and negotiating keys",
                 RivoColors.PrimaryPurple,
             )
             ConnectionStatus.CONNECTED -> Triple(
@@ -402,24 +405,54 @@ fun HomeScreen(
             )
             ConnectionStatus.FAILED -> Triple(
                 "Connection failed",
-                "Tap the ring to try again",
+                // A locked file still explains itself — but without naming the
+                // protocol the lock exists to hide.
+                connState.errorMessage
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { reason -> if (lockedActive) Redactor.scrubLockedStage(reason) else reason }
+                    ?: "Tap the ring to try again",
                 RivoColors.Error,
             )
             ConnectionStatus.BLOCKED -> Triple(
                 "Kill switch — traffic blocked",
-                "Tap ring to reconnect or disconnect",
+                connState.errorMessage
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { reason -> if (lockedActive) Redactor.scrubLockedStage(reason) else reason }
+                    ?: "Tap ring to reconnect or disconnect",
                 RivoColors.Error,
             )
         }
-        // The ring already says CONNECT in the disconnected state, so the card
-        // repeated it and pushed the ring down the screen. Keep the card for the
-        // states where it is the only place the user learns what is happening
-        // (stage progress, a live host, a failure, a kill-switch block).
-        val showStatusCard = connState.status != ConnectionStatus.DISCONNECTED
+        // Connected is the moment to get out of the way: the blob turns green and
+        // breathes, the name stays in the "Selected configuration" row, and the
+        // card would only repeat it. Disconnected is the same story — the ring
+        // already says CONNECT. The card earns its space only where it is the one
+        // place the user learns something: a live stage, a failure, a kill-switch
+        // block, or the file name of a locked configuration while it links.
+        val showStatusCard = connState.status != ConnectionStatus.DISCONNECTED &&
+            connState.status != ConnectionStatus.CONNECTED
         // Never print the protocol for a locked configuration: the engine and the
         // config both know it, the user deliberately must not.
         val showProtocolBadge = !lockedActive &&
             (connState.activeProtocol != null || selectedConfig != null)
+
+        // A locked file shows only the name its sender typed — never a stage, a
+        // host, or a protocol, because the engine's stage words ("Verifying SSH
+        // host key") name the one thing the lock exists to hide.
+        val lockedConnecting = lockedActive &&
+            (connState.status == ConnectionStatus.CONNECTING ||
+                connState.status == ConnectionStatus.RECONNECTING)
+        val cardTitle = if (lockedConnecting) {
+            (connectedOrSelected?.name ?: connState.activeConfigName ?: "Protected").ifBlank {
+                "Protected"
+            }
+        } else {
+            statusTitle
+        }
+        val cardSubtitle = if (lockedConnecting) {
+            if (connState.status == ConnectionStatus.RECONNECTING) "Reconnecting…" else "Connecting…"
+        } else {
+            statusSubtitle
+        }
 
         if (showStatusCard) GlassCard(
             cornerRadius = 20.dp,
@@ -436,13 +469,15 @@ fun HomeScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = statusTitle,
+                        text = cardTitle,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = RivoColors.PrimaryText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = statusSubtitle,
+                        text = cardSubtitle,
                         fontSize = 12.sp,
                         color = RivoColors.SecondaryText,
                         maxLines = 2,
@@ -455,8 +490,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(14.dp))
 
         // 5.4 Glowing Ring Button
         Box(
@@ -524,6 +557,42 @@ fun HomeScreen(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Open Configs",
                     tint = RivoColors.SecondaryText,
+                )
+            }
+        }
+
+        // The sender's note is the reason the file was shared at all, so it shows
+        // on every connected session, not once and never again — and it sits
+        // directly under "Selected configuration", so the screen still opens with
+        // the ring. It is the same card the import dialog and the Export preview
+        // draw, so the three can never disagree.
+        val activeMessage = connectedOrSelected?.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
+        val activeLink = connectedOrSelected?.sourceLink?.trim().orEmpty()
+        // Files saved before the label existed carry none, so the button is named
+        // after the destination ("Join channel" for t.me) rather than printing a
+        // URL the recipient would have to copy by hand.
+        val activeLabel = connectedOrSelected?.sourceLinkLabel.orEmpty().ifBlank {
+            MessagePreset(
+                id = "home",
+                message = activeMessage.orEmpty(),
+                link = activeLink,
+            ).buttonLabel()
+        }
+        if (isConnected && activeMessage != null) {
+            // Wrapped rather than tagged in place: the card owns its own
+            // "sender_message_card" tag (the import dialog and the Export
+            // preview are addressed by it), and two tags on one layout node
+            // collapse into one — which is how a test could scroll to this
+            // block and still not find the card inside it.
+            Box(
+                modifier = Modifier
+                    .padding(top = 12.dp)
+                    .testTag("home_export_message_bar"),
+            ) {
+                SenderMessageCard(
+                    message = activeMessage,
+                    link = activeLink,
+                    label = activeLabel,
                 )
             }
         }
@@ -804,82 +873,16 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(24.dp))
         }
 
-        val activeMessage = connectedOrSelected?.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
-        val activeLink = connectedOrSelected?.sourceLink?.trim()?.takeIf { it.isNotEmpty() }
-        if (isConnected && activeMessage != null) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                    .testTag("home_export_message_bar"),
-                shape = RoundedCornerShape(14.dp),
-                color = RivoColors.SoftPurple,
-                border = BorderStroke(1.dp, RivoColors.PrimaryPurple.copy(alpha = 0.25f)),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = activeMessage,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = RivoColors.PrimaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (activeLink != null) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    val normalized = if (activeLink.startsWith("http://", ignoreCase = true) ||
-                                        activeLink.startsWith("https://", ignoreCase = true)
-                                    ) {
-                                        activeLink
-                                    } else {
-                                        "https://$activeLink"
-                                    }
-                                    runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        context.startActivity(intent)
-                                    }.onFailure {
-                                        Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                                .testTag("home_export_message_link"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = activeLink,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = RivoColors.PrimaryPurpleDark,
-                                textDecoration = TextDecoration.Underline,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 140.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open link",
-                                tint = RivoColors.PrimaryPurpleDark,
-                                modifier = Modifier.size(14.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
+
+/** Footprint of the connect control, including the orbit. */
+private val RING_BOX = 244.dp
+
+// Float maths in the blob shader: Math.PI is a Double, and mixing the two in one
+// expression is a compile error, not a rounding choice.
+private const val PI_F = Math.PI.toFloat()
+private const val TWO_PI = (Math.PI * 2).toFloat()
 
 @Composable
 private fun GlowingRingButton(
@@ -887,149 +890,202 @@ private fun GlowingRingButton(
     animationsEnabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val (primaryColor, secondaryColor, coreLabel) = when (status) {
-        ConnectionStatus.DISCONNECTED -> Triple(RivoColors.PrimaryPurple, RivoColors.SecondaryPurple, "CONNECT")
-        ConnectionStatus.CONNECTING -> Triple(RivoColors.PrimaryPurple, RivoColors.SecondaryPurple, "LINKING")
-        ConnectionStatus.CONNECTED -> Triple(RivoColors.Success, RivoColors.SuccessSecondary, "ACTIVE")
-        ConnectionStatus.RECONNECTING -> Triple(RivoColors.Warning, RivoColors.WarningSecondary, "RELINKING")
-        ConnectionStatus.DISCONNECTING -> Triple(RivoColors.MutedDot, RivoColors.MutedSecondary, "CLOSING")
-        ConnectionStatus.FAILED -> Triple(RivoColors.Error, RivoColors.ErrorSecondary, "RETRY")
-        ConnectionStatus.BLOCKED -> Triple(RivoColors.Error, RivoColors.ErrorSecondary, "BLOCKED")
-    }
-
-    val rotationDurationMs = when {
+    // Timings, written down rather than invented at the call site, so the build
+    // can be held against the design preview in branding/orbit-blob-final.html.
+    val orbitDurationMs = when {
         !animationsEnabled -> 600_000
-        status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING -> 1300
-        status == ConnectionStatus.DISCONNECTING -> 2600
-        else -> 9000
+        status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING -> 900
+        status == ConnectionStatus.FAILED || status == ConnectionStatus.BLOCKED -> 5_000
+        else -> 2_400
     }
-    val pulseDurationMs = when {
+    val breatheDurationMs = when {
         !animationsEnabled -> 600_000
-        status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING -> 650
-        else -> 2200
+        status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING -> 1_600
+        else -> 3_400
     }
+    val morphDurationMs = 5_000
 
-    val infiniteTransition = rememberInfiniteTransition(label = "ring")
-    val angle by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "orbit")
+    val spin by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = rotationDurationMs, easing = LinearEasing),
+            animation = tween(durationMillis = orbitDurationMs, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-        label = "ringRotation",
+        label = "orbitSpin",
     )
-    val pulse by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.04f,
+    val breathe by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = pulseDurationMs),
+            animation = tween(durationMillis = breatheDurationMs, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "ringPulse",
+        label = "blobBreathe",
+    )
+    val morph by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = morphDurationMs, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "blobMorph",
     )
 
-    val sweepDegrees = if (status == ConnectionStatus.CONNECTED) 360f else 265f
+    val connected = status == ConnectionStatus.CONNECTED
+    val failed = status == ConnectionStatus.FAILED || status == ConnectionStatus.BLOCKED
+    val busy = status == ConnectionStatus.CONNECTING || status == ConnectionStatus.RECONNECTING
+
+    // Connected: the track and all three satellites are gone. There is no closing
+    // ring — a green circle was tried and rejected, and once the status card is
+    // hidden the blob is the only thing left to say "you are up", so the blob
+    // itself turns green and keeps breathing.
+    val orbitAlpha by animateFloatAsState(
+        targetValue = if (connected) 0f else 1f,
+        animationSpec = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+        label = "orbitFade",
+    )
+
+    val blobColor = when {
+        connected -> RivoColors.Success
+        failed -> RivoColors.Error
+        busy -> RivoColors.PrimaryPurple
+        status == ConnectionStatus.DISCONNECTING -> RivoColors.MutedDot
+        else -> RivoColors.PrimaryPurple
+    }
+    val blobGlow = when {
+        connected -> RivoColors.SuccessSecondary
+        failed -> RivoColors.ErrorSecondary
+        else -> RivoColors.PrimaryPurpleLight
+    }
+
+    // A short shake on failure, then still: an endless shake reads as a stuck
+    // animation, and the RETRY label already says what to do.
+    val shakeOffsetPx = if (failed && animationsEnabled) {
+        sin(morph * TWO_PI * 6f) * 7f * (1f - morph.coerceAtLeast(0.5f)) * 2f
+    } else {
+        0f
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
 
     Box(
         modifier = Modifier
-            .size(244.dp)
-            .testTag("home_connect_ring"),
+            .size(RING_BOX)
+            .testTag("home_ring_button")
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val outerRadius = (size.minDimension / 2f) * 0.86f * if (animationsEnabled) pulse else 1f
-            val haloRadius = outerRadius + 10.dp.toPx()
+            val center = this.center
+            val minDim = size.minDimension
+            val trackRadius = minDim * 0.46f
 
+            // ---- orbit: one faint track, three satellites at different speeds
+            if (orbitAlpha > 0.01f) {
+                drawCircle(
+                    color = RivoColors.PrimaryPurple.copy(alpha = 0.16f * orbitAlpha),
+                    radius = trackRadius,
+                    center = center,
+                    style = Stroke(width = 1.6.dp.toPx()),
+                )
+                val satellites = listOf(
+                    Triple(5.2.dp, spin, RivoColors.PrimaryPurple),
+                    Triple(3.6.dp, -spin * 1.4f, RivoColors.SecondaryPurple),
+                    Triple(2.6.dp, spin * 0.78f, RivoColors.PrimaryPurpleLight),
+                )
+                satellites.forEach { (radiusDp, degrees, color) ->
+                    val theta = Math.toRadians(degrees.toDouble())
+                    drawCircle(
+                        color = color.copy(alpha = orbitAlpha),
+                        radius = radiusDp.toPx(),
+                        center = Offset(
+                            x = center.x + (trackRadius * cos(theta)).toFloat(),
+                            y = center.y + (trackRadius * sin(theta)).toFloat(),
+                        ),
+                    )
+                }
+            }
+
+            // ---- blob: a soft body whose outline never repeats exactly
+            val blobRadius = minDim * 0.155f *
+                (1f + 0.045f * sin(breathe * PI_F) + 0.02f * sin(morph * TWO_PI))
+            val glowRadius = blobRadius * 1.55f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        primaryColor.copy(alpha = 0.22f),
-                        secondaryColor.copy(alpha = 0.08f),
-                        Color.Transparent,
+                        blobGlow.copy(alpha = 0.20f),
+                        blobGlow.copy(alpha = 0f),
                     ),
-                    center = center,
-                    radius = haloRadius,
+                    center = center + Offset(shakeOffsetPx, 0f),
+                    radius = glowRadius,
                 ),
-                radius = haloRadius,
-                center = center,
+                radius = glowRadius,
+                center = center + Offset(shakeOffsetPx, 0f),
             )
-
-            val arcDiameter = outerRadius * 2f
-            val topLeft = Offset(center.x - outerRadius, center.y - outerRadius)
-            val arcSize = Size(arcDiameter, arcDiameter)
-
-            rotate(degrees = if (animationsEnabled) angle else 0f, pivot = center) {
-                drawArc(
-                    brush = Brush.sweepGradient(
-                        colors = listOf(
-                            primaryColor.copy(alpha = 0.1f),
-                            secondaryColor,
-                            primaryColor,
-                        ),
-                        center = center,
-                    ),
-                    startAngle = 0f,
-                    sweepAngle = sweepDegrees,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round),
-                )
+            val path = Path()
+            val steps = 72
+            for (i in 0..steps) {
+                val t = (i.toFloat() / steps) * TWO_PI
+                // Third and fifth harmonics: enough irregularity to look organic,
+                // not enough to look like a broken circle.
+                val r = blobRadius * (
+                    1f +
+                        0.05f * sin(3f * t + morph * TWO_PI) +
+                        0.03f * sin(5f * t - morph * 1.6f * TWO_PI)
+                    )
+                val x = center.x + shakeOffsetPx + r * cos(t)
+                val y = center.y + shakeOffsetPx + r * sin(t)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-
-            val innerRingRadius = 83.dp.toPx()
-            drawCircle(
-                color = primaryColor.copy(alpha = 0.25f),
-                radius = innerRingRadius,
-                center = center,
-                style = Stroke(width = 2.dp.toPx()),
+            path.close()
+            drawPath(
+                path = path,
+                brush = Brush.linearGradient(
+                    colors = listOf(blobColor, blobGlow),
+                    start = center - Offset(blobRadius, blobRadius),
+                    end = center + Offset(blobRadius, blobRadius),
+                ),
             )
         }
 
-        val interactionSource = remember { MutableInteractionSource() }
-        Surface(
-            modifier = Modifier
-                .size(150.dp)
-                .shadow(
-                    elevation = 14.dp,
-                    shape = CircleShape,
-                    ambientColor = primaryColor.copy(alpha = 0.35f),
-                    spotColor = primaryColor.copy(alpha = 0.35f),
-                )
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
-            shape = CircleShape,
-            color = Color.White,
-            border = BorderStroke(1.5.dp, primaryColor.copy(alpha = 0.18f)),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.PowerSettingsNew,
-                    contentDescription = coreLabel,
-                    tint = primaryColor,
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = coreLabel,
-                    color = primaryColor,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 3.sp,
-                )
-            }
+            Icon(
+                imageVector = Icons.Filled.PowerSettingsNew,
+                contentDescription = ringLabel(status),
+                tint = Color.White,
+                modifier = Modifier.size(34.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = ringLabel(status),
+                color = Color.White,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 2.sp,
+            )
         }
     }
+}
+
+/** The word on the blob. One place, so screen readers and the label agree. */
+private fun ringLabel(status: ConnectionStatus): String = when (status) {
+    ConnectionStatus.DISCONNECTED -> "CONNECT"
+    ConnectionStatus.CONNECTING -> "LINKING"
+    ConnectionStatus.CONNECTED -> "ACTIVE"
+    ConnectionStatus.RECONNECTING -> "RELINKING"
+    ConnectionStatus.DISCONNECTING -> "CLOSING"
+    ConnectionStatus.FAILED -> "RETRY"
+    ConnectionStatus.BLOCKED -> "BLOCKED"
 }
 
 @Composable

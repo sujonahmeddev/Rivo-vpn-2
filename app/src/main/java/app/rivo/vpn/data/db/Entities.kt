@@ -24,6 +24,8 @@ data class VpnConfigEntity(
     val locked: Boolean = false,
     val sourceMessage: String? = null,
     val sourceLink: String? = null,
+    /** What the recipient's button says; never the raw URL. */
+    val sourceLinkLabel: String? = null,
     /** Shadowsocks / Proxy sub-type name; null for every other protocol. */
     val subtype: String? = null,
     /** Protocol-specific values as a (ciphered) JSON object of strings. */

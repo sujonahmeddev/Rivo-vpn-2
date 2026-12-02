@@ -36,6 +36,12 @@ data class RivoPayload(
     val message: String? = null,
     val link: String? = null,
     /**
+     * What the recipient's button says. Never the raw URL — a `https://…` on a
+     * button reads as a broken link and exposes tracking parameters.
+     * Optional, so files written before this field still decode.
+     */
+    val linkLabel: String? = null,
+    /**
      * File title carried *inside* the encrypted payload. A locked file's
      * plaintext header carries no title, but the sender's own file name must
      * still reach the recipient, so it travels here instead.
@@ -53,6 +59,7 @@ data class RivoExportOptions(
     val locked: Boolean = false,
     val message: String? = null,
     val link: String? = null,
+    val linkLabel: String? = null,
 )
 
 sealed class RivoReadResult {
@@ -64,6 +71,7 @@ sealed class RivoReadResult {
         val viaPassword: Boolean = false,
         val message: String? = null,
         val link: String? = null,
+        val linkLabel: String? = null,
     ) : RivoReadResult()
 
     data object EmptyFile : RivoReadResult()
@@ -231,6 +239,9 @@ object RivoFileFormat {
 
         val cleanMessage = options.message?.trim()?.takeIf { it.isNotEmpty() }
         val cleanLink = options.link?.trim()?.takeIf { it.isNotEmpty() }
+        // A label with no link would reach the recipient as a button that goes
+        // nowhere, so it is only written alongside one.
+        val cleanLabel = options.linkLabel?.trim()?.takeIf { it.isNotEmpty() && cleanLink != null }
         val payloadBytes = json.encodeToString(
             RivoPayload(
                 schema = PAYLOAD_SCHEMA,
@@ -247,10 +258,12 @@ object RivoFileFormat {
                         locked = it.locked || options.locked,
                         sourceMessage = null,
                         sourceLink = null,
+                        sourceLinkLabel = null,
                     )
                 },
                 message = cleanMessage,
                 link = cleanLink,
+                linkLabel = cleanLabel,
                 title = cleanTitle,
             )
         ).toByteArray(Charsets.UTF_8)
@@ -435,6 +448,7 @@ object RivoFileFormat {
 
         val fileMessage = payload.message?.trim()?.takeIf { it.isNotEmpty() }
         val fileLink = payload.link?.trim()?.takeIf { it.isNotEmpty() }
+        val fileLinkLabel = payload.linkLabel?.trim()?.takeIf { it.isNotEmpty() }
         // The file's expiry becomes the config's own expiry, so the recipient's
         // list badge, details sheet and BestConfigFinder all see it. A config that
         // already carries an earlier expiry keeps the earlier one.
@@ -443,6 +457,7 @@ object RivoFileFormat {
             it.copy(
                 sourceMessage = fileMessage,
                 sourceLink = fileLink,
+                sourceLinkLabel = fileLinkLabel,
                 expiresAt = listOfNotNull(it.expiresAt, fileExpiry).minOrNull(),
             )
         }
@@ -463,6 +478,7 @@ object RivoFileFormat {
             viaPassword = viaPassword,
             message = fileMessage,
             link = fileLink,
+            linkLabel = fileLinkLabel,
         )
     }
 

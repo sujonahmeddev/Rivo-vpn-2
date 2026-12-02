@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConnectionHistoryEntity::class,
         ConnectionLogEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class RivoDatabase : RoomDatabase() {
@@ -45,13 +45,24 @@ abstract class RivoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v5 -> v6 adds the sender's button label. Purely additive: every row
+         * written before this keeps its message and link and reads back with an
+         * empty label, which falls back to a name derived from the link.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE configurations ADD COLUMN sourceLinkLabel TEXT")
+            }
+        }
+
         fun build(context: Context): RivoDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RivoDatabase::class.java,
                 "rivo_vpn.db",
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

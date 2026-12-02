@@ -2,6 +2,7 @@ package app.rivo.vpn
 
 import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -127,7 +128,19 @@ class Part1To5UiRobolectricTest {
             locked = true,
         )
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Protected connection").assertIsDisplayed()
+        // A connected Home says it once — the blob — and no longer repeats itself
+        // in a status card. What is left to check is that the locked file's row
+        // shows its name and nothing else.
+        assertTrue(
+            "a connected Home must not draw the status card",
+            composeRule.onAllNodesWithTag("home_status_card").fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("home_selected_config_row").performScrollTo().assertIsDisplayed()
+        assertTrue(
+            "the sender's file name is the one thing a locked file may show",
+            composeRule.onAllNodesWithText(locked.name, substring = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
         assertTrue(composeRule.onAllNodesWithText("198.51.100.42", substring = true).fetchSemanticsNodes().isEmpty())
         // Neither the endpoint nor the words "Locked configuration" may appear:
         // the second told anyone holding the phone that this is a locked file.
@@ -194,6 +207,10 @@ class Part1To5UiRobolectricTest {
         runBlocking {
             graph.configRepository.saveConfig(cfg)
             graph.settingsDataStore.setActiveConfigId(cfg.id)
+            // The message section can be switched off in Settings, and another
+            // test does exactly that. Turn it on explicitly here instead of
+            // depending on which class the runner happens to execute first.
+            graph.settingsDataStore.setExportMessageEnabled(true)
         }
         composeRule.waitForIdle()
 
@@ -212,7 +229,9 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_export_message_bar").assertIsDisplayed()
         composeRule.onNodeWithText("Subscribe for updates").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_export_message_link").performClick()
+        // The recipient taps a labelled pill, not the URL: the address itself is
+        // never rendered, which is what the sender's "Button label" is for.
+        composeRule.onNodeWithTag("sender_message_link").performClick()
         composeRule.waitForIdle()
 
         val linkIntent = shadowOf(composeRule.activity).nextStartedActivity
@@ -233,12 +252,21 @@ class Part1To5UiRobolectricTest {
         // Settings Export message persists to DataStore
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
-        // Settings is a list of collapsed sections now, so open the one that
-        // holds the two fields before touching them.
+        // Settings opens with General expanded. Closing it first puts the
+        // Messages section near the top of the list, so this test is about the
+        // fields persisting rather than about how far Compose scrolls to reach
+        // them.
+        composeRule.onNodeWithTag("settings_section_general")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_export_message")
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
+        // Assert the section really opened before scrolling inside it: a missing
+        // node and an unreachable node otherwise fail with the same message.
+        composeRule.onNodeWithTag("settings_export_message_input").assertExists()
         // Both fields start empty in this test, so typing is enough; keeping the
         // chain to the stable actions avoids version-specific text-clearance APIs.
         composeRule.onNodeWithTag("settings_export_message_input")
@@ -247,11 +275,20 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("settings_export_link_input")
             .performScrollTo()
             .performTextInput("https://rivo.example")
+        // Saving is an explicit action now: the fields are a draft until the user
+        // keeps them, so a half-typed message does not overwrite the library on
+        // every keystroke.
+        composeRule.onNodeWithTag("settings_save_preset")
+            .performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
 
-        // The screen persists each keystroke through a coroutine on the test
-        // dispatcher, so wait for the write to land instead of assuming it has.
-        val snap = waitForSettings(graph) { it.exportMessage == "Default Channel Note" }
+        // The save runs through a coroutine on the test dispatcher and writes the
+        // message and the link as two separate edits, so waiting for only one of
+        // them makes this test race the second.
+        val snap = waitForSettings(graph) {
+            it.exportMessage == "Default Channel Note" && it.exportLink == "https://rivo.example"
+        }
         assertEquals("Default Channel Note", snap.exportMessage)
         assertEquals("https://rivo.example", snap.exportLink)
 
@@ -264,8 +301,15 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("export_selection_continue_button").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Default Channel Note").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("https://rivo.example").performScrollTo().assertIsDisplayed()
+        // Checked through the fields, not by text: the same message also appears
+        // in the saved-preset chip and in the "Recipient sees this" preview, so a
+        // bare text match cannot say which one it found.
+        composeRule.onNodeWithTag("export_message_input")
+            .performScrollTo()
+            .assertTextContains("Default Channel Note")
+        composeRule.onNodeWithTag("export_link_input")
+            .performScrollTo()
+            .assertTextContains("https://rivo.example")
         composeRule.onNodeWithTag("export_message_input").performTextClearance()
         composeRule.onNodeWithTag("export_message_input").performTextInput("Per-export override")
         assertEquals("Default Channel Note", runBlocking { graph.settingsDataStore.getSnapshot().exportMessage })

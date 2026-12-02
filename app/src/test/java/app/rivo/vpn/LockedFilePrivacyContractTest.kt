@@ -172,4 +172,131 @@ class LockedFilePrivacyContractTest {
             report.contains("filterNot { it.locked }"),
         )
     }
+
+    // ---------------------------------------------------------------- v1.1.20
+
+    @Test
+    fun `home hides the status card once the tunnel is up`() {
+        // The card used to sit under the ring saying "Protected connection", which
+        // repeated what the green blob already says. It now earns its space only
+        // where it carries something the user cannot get elsewhere.
+        val home = sourceFiles().first { it.name == "HomeScreen.kt" }.readText()
+        assertTrue(
+            "HomeScreen must exclude CONNECTED from the status card",
+            home.contains("connState.status != ConnectionStatus.CONNECTED"),
+        )
+        assertTrue(
+            "and DISCONNECTED, so it is not shown on an idle screen either",
+            home.contains("connState.status != ConnectionStatus.DISCONNECTED"),
+        )
+    }
+
+    @Test
+    fun `connecting a locked file shows its file name and nothing else`() {
+        val home = sourceFiles().first { it.name == "HomeScreen.kt" }.readText()
+        assertTrue(
+            "a locked file mid-handshake must be keyed off lockedActive",
+            home.contains("val lockedConnecting = lockedActive"),
+        )
+        assertTrue(
+            "its subtitle must be a bare Connecting / Reconnecting, never a stage",
+            home.contains("\"Reconnecting…\"") || home.contains("Reconnecting…"),
+        )
+        assertTrue(
+            "engine stages are still scrubbed for locked files",
+            home.contains("Redactor.scrubLockedStage"),
+        )
+    }
+
+    @Test
+    fun `a locked file never offers password, recipients or expiry controls`() {
+        val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
+        val guardStart = export.indexOf("if (!expiryLockedBySender) {")
+        val guardEnd = export.indexOf("if (expiryLockedBySender) {", guardStart)
+        assertTrue("the three sender-owned controls must be behind one guard", guardStart > 0)
+        assertTrue("the guard must have a read-only counterpart", guardEnd > guardStart)
+        val guarded = export.substring(guardStart, guardEnd)
+        // Checking the tags is what makes this a contract: a later edit that moves
+        // a card out of the block fails here instead of shipping.
+        listOf(
+            "export_password_switch",
+            "export_password_input",
+            "export_recipient_input",
+            "export_expiry_summary",
+        ).forEach { tag ->
+            assertTrue("\"$tag\" must live inside the !expiryLockedBySender guard", guarded.contains(tag))
+        }
+    }
+
+    @Test
+    fun `the sender's expiry is shown read-only instead`() {
+        val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
+        val guardStart = export.indexOf("if (expiryLockedBySender) {")
+        assertTrue("a read-only card must exist", guardStart > 0)
+        // A wide enough window to hold the whole card; a source contract that
+        // breaks because a comment above it grew is a flaky test, not a bug.
+        val block = export.substring(guardStart, (guardStart + 3000).coerceAtMost(export.length))
+        assertTrue("it must say whose expiry it is", block.contains("Sender's expiry"))
+        assertTrue("and that it cannot be changed", block.contains("cannot be changed"))
+    }
+
+    @Test
+    fun `the raw URL is never rendered on the recipient's surfaces`() {
+        val card = sourceFiles().first { it.name == "SenderMessageCard.kt" }.readText()
+        assertTrue("the button text must come from buttonLabel()", card.contains("buttonLabel()"))
+        assertFalse("the link itself must never be the button's text", card.contains("text = rawLink"))
+        val home = sourceFiles().first { it.name == "HomeScreen.kt" }.readText()
+        assertFalse("Home must not print sourceLink directly", home.contains("text = activeLink"))
+    }
+
+    @Test
+    fun `every recipient surface draws the same message card`() {
+        listOf("ImportDialogHost.kt", "HomeScreen.kt", "ExportScreen.kt").forEach { name ->
+            val source = sourceFiles().first { it.name == name }.readText()
+            assertTrue(
+                "$name must render the shared SenderMessageCard so the preview cannot drift",
+                source.contains("SenderMessageCard("),
+            )
+        }
+    }
+
+    @Test
+    fun `turning the message section off hides it without editing sent files`() {
+        val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
+        assertTrue(
+            "the section is guarded by the setting",
+            export.contains("if (messageSectionEnabled) {"),
+        )
+        val settings = sourceFiles().first { it.name == "SettingsScreen.kt" }.readText()
+        assertTrue(
+            "Settings must say plainly what turning it off does",
+            settings.contains("Sent files keep theirs"),
+        )
+    }
+
+    @Test
+    fun `the message library ships empty`() {
+        // A house example message would be sent by people who never wrote one,
+        // advertising something the user never agreed to.
+        val model = sourceFiles().first { it.name == "AppSettings.kt" }.readText()
+        assertTrue(
+            "messagePresets must default to an empty list",
+            model.contains("val messagePresets: List<MessagePreset> = emptyList()"),
+        )
+    }
+
+    @Test
+    fun `the launch icon, splash and header all come from one geometry`() {
+        val home = sourceFiles().first { it.name == "HomeScreen.kt" }.readText()
+        assertTrue(
+            "Home's header must use the generated splash asset",
+            home.contains("R.drawable.ic_splash_logo"),
+        )
+        val themed = File(sourcesDir().parentFile, "res/mipmap-anydpi-v26/ic_launcher.xml")
+        assertTrue("the adaptive icon must exist", themed.isFile)
+        assertTrue(
+            "and it must declare a monochrome layer for themed icons",
+            themed.readText().contains("<monochrome android:drawable=\"@drawable/ic_launcher_monochrome\""),
+        )
+    }
 }

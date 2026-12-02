@@ -136,7 +136,11 @@ class LockedAndMigrationRobolectricTest {
 
         val roomDb = Room.databaseBuilder(context, RivoDatabase::class.java, dbFile.absolutePath)
             // The chain is walked from v3 through every later additive migration.
-            .addMigrations(RivoDatabase.MIGRATION_3_4, RivoDatabase.MIGRATION_4_5)
+            .addMigrations(
+                RivoDatabase.MIGRATION_3_4,
+                RivoDatabase.MIGRATION_4_5,
+                RivoDatabase.MIGRATION_5_6,
+            )
             .allowMainThreadQueries()
             .build()
         try {

@@ -10,6 +10,43 @@ phone and install it directly.
 > **Settings → About phone** এ `CPU` / `Processor` দেখুন (অথবা `adb shell getprop ro.product.cpu.abi`)।
 > Almost every phone sold since ~2017 is **arm64-v8a**.
 
+## এই রিলিজে নতুন কী · What's new in <!--TAG-->
+
+**Home আর সংযোগের স্ক্রিন এখন শান্ত।** Connected থাকলে সবুজ blob-ই একমাত্র সংকেত — কোনো
+আলাদা status কার্ড নেই, ring-এর উপরেও লেখা নেই। কার্ড আসে শুধু তখনই, যখন সেটাই একমাত্র
+জায়গা যেখানে কিছু জানার থাকে: সংযোগ হচ্ছে, আবার সংযোগ হচ্ছে, সংযোগ বিচ্ছিন্ন হচ্ছে,
+ব্যর্থ হয়েছে, বা kill-switch আটকে দিয়েছে।
+
+**Home quiets down.** While connected, the green blob is the only state signal — no
+separate status card and nothing written over the ring. The card appears only where it
+is the one place you learn something: connecting, reconnecting, disconnecting, failed,
+or blocked by the kill switch.
+
+**যে ফাইল পাঠিয়েছে, তার কথা এখন পৌঁছায়।** `.rivo` ফাইলে এখন sender-এর একটি বার্তা আর
+একটি লিঙ্ক থাকতে পারে — লিঙ্কটি কখনো URL হিসেবে দেখানো হয় না, বরং sender-এর দেওয়া
+শব্দে (যেমন "chanel") একটি বাটন হিসেবে আসে। বার্তাটি Import-এর সময় এবং Home-এ প্রতিবার
+সংযোগ করার সময় দেখা যায়। Settings → Messages-এ একাধিক বার্তা সেভ করে রাখা যায় এবং
+Export-এর সময় বেছে নেওয়া যায়।
+
+**The sender's message arrives.** A `.rivo` file can now carry a short note and a link.
+The URL is never printed: it arrives as a button labelled with the sender's own word.
+The note shows at import time and on Home on every connection. Settings → Messages keeps
+a library of notes to pick from at export time.
+
+**লক করা ফাইল আরও বেশি চুপ।** যে ফাইল লক করা, সেটি Import ও Home-এ শুধু তার নাম দেখায় —
+প্রোটোকল, হোস্ট, পোর্ট বা শংসাপত্র কিছুই নয়। আবার export করলেও Password, Recipients ও
+Expiry বদলানো যায় না; sender-এর সময়সীমা read-only হিসেবে দেখানো হয় এবং কখনো ছোট করা যায় না।
+
+**Locked files say less.** A locked file shows only the name its sender typed — never the
+protocol, host, port or credentials. Re-exporting it cannot change the password,
+recipients or expiry: the sender's expiry is shown read-only and can never be shortened.
+
+**নতুন লোগো ও স্প্ল্যাশ।** অ্যাপ আইকন এখন adaptive (Android 8+) ও monochrome (Android 13+
+themed icons), এবং পুরোনো ফোনেও চালু হওয়ার সময় লোগোটি দেখা যায়।
+
+**New mark and splash.** The launcher icon is adaptive and monochrome, and older devices
+now show the logo while the app starts.
+
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
 | ফাইল · File | আকার · Size | SHA-256 |
