@@ -3,7 +3,6 @@ package app.rivo.vpn
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -136,14 +135,17 @@ class SelectProtocolUiRobolectricTest {
 
         composeRule.onNodeWithTag("editor_help").performClick()
         composeRule.waitForIdle()
-        // VLESS help mentions its own fields...
-        composeRule.onNodeWithText("VLESS", substring = true).assertExists()
-        composeRule.onNodeWithText("UUID", substring = true).assertExists()
+        // Assertions are scoped to the dialog body. "VLESS" also appears in the
+        // header title behind the dialog and in the info card, so a bare
+        // onNodeWithText would either match several nodes or the wrong one.
+        val dialog = composeRule.onNodeWithTag("protocol_help_dialog", useUnmergedTree = true)
+        dialog.assertExists()
+        val body = dialog.fetchSemanticsNode()
+            .children
+            .joinToString(" ") { it.config.toString() }
+        assert("UUID" in body) { "VLESS help must explain UUID, got: $body" }
         // ...and must not show the DNSTT/DNS instructions.
-        assert(
-            composeRule.onAllNodesWithText("recursive DNS resolver", substring = true)
-                .fetchSemanticsNodes().isEmpty(),
-        ) { "DNS help must not appear in the VLESS editor" }
+        assert("recursive DNS resolver" !in body) { "DNS help must not appear in VLESS help: $body" }
     }
 
     @Test

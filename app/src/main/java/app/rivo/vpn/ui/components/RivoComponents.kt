@@ -763,7 +763,10 @@ fun ProtocolHelpDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.testTag("protocol_help_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 lines.forEachIndexed { index, line ->
                     Text(
                         text = line,
