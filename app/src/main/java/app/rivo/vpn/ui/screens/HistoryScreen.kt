@@ -128,6 +128,10 @@ fun HistoryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            // A cleared history used to empty the screen in one
+                            // frame with nothing to say it had. Keyed above, so
+                            // the rows can fade out and the survivors close up.
+                            .animateItem()
                             .padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -181,6 +185,7 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Clear connection history?", fontWeight = FontWeight.Bold) },
             text = { Text("All recorded sessions will be deleted from this device.") },
             confirmButton = {

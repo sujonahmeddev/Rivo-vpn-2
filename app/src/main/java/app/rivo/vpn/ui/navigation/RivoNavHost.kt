@@ -3,6 +3,13 @@ package app.rivo.vpn.ui.navigation
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -13,6 +20,8 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +30,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +41,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.rivo.vpn.AppGraph
+import app.rivo.vpn.core.model.AppSettings
+import app.rivo.vpn.core.model.ConnectionStatus
+import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.ui.components.LocalFeedback
 import app.rivo.vpn.ui.components.RivoBottomBar
 import app.rivo.vpn.ui.screens.AboutScreen
 import app.rivo.vpn.ui.screens.AddVpnScreen
@@ -53,9 +68,15 @@ import app.rivo.vpn.ui.screens.SettingsScreen
 import app.rivo.vpn.ui.screens.SplitTunnelingScreen
 import app.rivo.vpn.ui.screens.ToolDetailScreen
 import app.rivo.vpn.ui.screens.ToolsScreen
-import app.rivo.vpn.core.model.VpnConfig
-import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.ui.sound.LocalSound
+import app.rivo.vpn.ui.sound.RivoSound
+import app.rivo.vpn.ui.sound.RivoSoundEngine
+import app.rivo.vpn.ui.sound.SoundHost
+import app.rivo.vpn.ui.sound.SoundSettings
+import app.rivo.vpn.ui.theme.LocalMotion
+import app.rivo.vpn.ui.theme.ProvideMotion
 import app.rivo.vpn.ui.theme.RivoColors
+import app.rivo.vpn.ui.theme.RivoEasing
 import kotlinx.coroutines.launch
 
 /**
@@ -82,15 +103,133 @@ private fun openEditorForId(
     navController.navigate(editorRoute(id))
 }
 
+/**
+ * The app shell: one setting decides whether anything in the app may move, and
+ * this is where that decision is made.
+ *
+ * Kept as a thin wrapper so the whole of [RivoAppShellContent] - navigation,
+ * snackbar, dialogs, every screen - reads the same [LocalMotion]. Previously
+ * only Home consulted the setting, so turning animations off left every other
+ * screen moving.
+ */
 @Composable
 fun RivoAppShell(graph: AppGraph) {
+    val settings by graph.settingsDataStore.settingsFlow
+        .collectAsStateWithLifecycle(initialValue = AppSettings())
+
+    // The engine owns a SoundPool, so it is created once for the whole app and
+    // released with the composition, never per screen.
+    val context = LocalContext.current
+    val engine = remember(context) { RivoSoundEngine(context) }
+    DisposableEffect(engine) {
+        onDispose { engine.release() }
+    }
+
+    // The settings the engine may act on, as one comparable value: a
+    // LaunchedEffect keyed on this restarts exactly when one switch changes,
+    // and does nothing when an unrelated setting (DNS, MTU, presets) does.
+    val soundSettings = remember(
+        settings.soundEffectsEnabled,
+        settings.soundOnConnect,
+        settings.soundOnError,
+    ) {
+        SoundSettings(
+            effectsEnabled = settings.soundEffectsEnabled,
+            onConnect = settings.soundOnConnect,
+            onError = settings.soundOnError,
+        )
+    }
+
+    val connection by graph.connectionStateHolder.state.collectAsStateWithLifecycle()
+
+    // One sound per state change, played from the state itself rather than from
+    // each screen's button: a connection that succeeds after a reconnect (with
+    // no button pressed at all) still announces itself, and a button that only
+    // *asks* to connect cannot play a success sound for something that then
+    // fails.
+    LaunchedEffect(connection.status) {
+        when (connection.status) {
+            ConnectionStatus.CONNECTED -> engine.play(RivoSound.CONNECT, soundSettings)
+            ConnectionStatus.FAILED, ConnectionStatus.BLOCKED ->
+                engine.play(RivoSound.ERROR, soundSettings)
+            else -> Unit
+        }
+    }
+    // Turning sounds back on clears the debounce window, so the next event is
+    // audible immediately instead of being swallowed by a stale timestamp.
+    LaunchedEffect(settings.soundEffectsEnabled) {
+        if (settings.soundEffectsEnabled) engine.resetDebounce()
+    }
+
+    ProvideMotion(enabled = settings.animationsEnabled) {
+        // One confirmation surface for the whole app (see LocalFeedback): the
+        // shell owns the snackbar host, so every screen reports through it
+        // instead of each one deciding between a Toast and a snackbar.
+        val feedbackScope = rememberCoroutineScope()
+        val feedbackHost = remember { SnackbarHostState() }
+        val soundHost = remember(engine, soundSettings, settings.hapticFeedback) {
+            SoundHost(
+                play = { sound -> engine.play(sound, soundSettings) },
+                tapsAudible = soundSettings.effectsEnabled &&
+                    (soundSettings.onConnect || soundSettings.onError),
+                hapticsEnabled = settings.hapticFeedback,
+            )
+        }
+        CompositionLocalProvider(
+            LocalFeedback provides { message: String ->
+                feedbackScope.launch { feedbackHost.showSnackbar(message) }
+            },
+            LocalSound provides soundHost,
+        ) {
+            RivoAppShellContent(graph = graph, snackbarHostState = feedbackHost)
+        }
+    }
+}
+
+@Composable
+private fun RivoAppShellContent(
+    graph: AppGraph,
+    /**
+     * The same host the screens reach through [LocalFeedback]. Passed in rather
+     * than created here so a screen's "Saved" and the shell's "Exported to …"
+     * cannot end up in two different queues, one of which is invisible.
+     */
+    snackbarHostState: SnackbarHostState,
+) {
     val navController = rememberNavController()
-    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in Routes.TAB_ROUTES
+
+    // How screens replace each other. Without this the NavHost swapped one full
+    // screen for another between frames, which is what made every tap feel like
+    // the app had restarted rather than navigated.
+    //
+    // Three distinct movements, because they mean different things:
+    //   * a tab is a sideways peer -> short cross-fade, no direction to imply;
+    //   * going deeper is forward -> slide in from the right;
+    //   * coming back is undo   -> slide out to the right, slightly faster, so
+    //     "back" feels like retracing rather than a new arrival.
+    // All three collapse to zero duration when the user turned animations off.
+    val motion = LocalMotion.current
+    val moment = if (motion.enabled) 1 else 0
+
+    val tabEnter: EnterTransition = fadeIn(tween(180 * moment, easing = RivoEasing))
+    val tabExit: ExitTransition = fadeOut(tween(120 * moment, easing = RivoEasing))
+
+    val pushEnter: EnterTransition = slideInHorizontally(
+        animationSpec = tween(300 * moment, easing = RivoEasing),
+        initialOffsetX = { full -> full / 5 },
+    ) + fadeIn(tween(220 * moment, easing = RivoEasing))
+    val pushExit: ExitTransition = fadeOut(tween(160 * moment, easing = RivoEasing))
+
+    val popEnter: EnterTransition = fadeIn(tween(200 * moment, easing = RivoEasing))
+    val popExit: ExitTransition = slideOutHorizontally(
+        animationSpec = tween(240 * moment, easing = RivoEasing),
+        targetOffsetX = { full -> full / 5 },
+    ) + fadeOut(tween(200 * moment, easing = RivoEasing))
 
     val pendingImports by graph.pendingImportUris.collectAsStateWithLifecycle()
     val pendingByteImports by graph.pendingImportBytes.collectAsStateWithLifecycle()
@@ -135,6 +274,9 @@ fun RivoAppShell(graph: AppGraph) {
         }
     }
 
+    // No key() on the transitions: motionEnabled is read during composition, so
+    // a change re-runs this scope and the transition lambdas below already hold
+    // the new duration by the time the next navigation starts.
     Scaffold(
         containerColor = RivoColors.Background,
         contentWindowInsets = WindowInsets.systemBars,
@@ -173,8 +315,20 @@ fun RivoAppShell(graph: AppGraph) {
         NavHost(
             navController = navController,
             startDestination = Routes.HOME,
+            // The same three movements as the per-entry defaults above, applied
+            // once here so all 23 destinations agree instead of each screen
+            // getting whatever the Navigation library picked.
+            enterTransition = { pushEnter },
+            exitTransition = { pushExit },
+            popEnterTransition = { popEnter },
+            popExitTransition = { popExit },
         ) {
-            composable(Routes.HOME) {
+            composable(
+                Routes.HOME,
+                // A tab is a peer, not a child: it cross-fades.
+                enterTransition = { tabEnter },
+                exitTransition = { tabExit },
+            ) {
                 HomeScreen(
                     graph = graph,
                     onOpenLogs = { navController.navigate(Routes.LOGS) },
@@ -185,7 +339,12 @@ fun RivoAppShell(graph: AppGraph) {
                 )
             }
 
-            composable(Routes.CONFIGS) {
+            composable(
+                Routes.CONFIGS,
+                // A tab is a peer, not a child: it cross-fades.
+                enterTransition = { tabEnter },
+                exitTransition = { tabExit },
+            ) {
                 ConfigsScreen(
                     graph = graph,
                     onOpenAddVpn = { navController.navigate(Routes.ADD_VPN) },
@@ -203,14 +362,24 @@ fun RivoAppShell(graph: AppGraph) {
                 )
             }
 
-            composable(Routes.TOOLS) {
+            composable(
+                Routes.TOOLS,
+                // A tab is a peer, not a child: it cross-fades.
+                enterTransition = { tabEnter },
+                exitTransition = { tabExit },
+            ) {
                 ToolsScreen(
                     onOpenTool = { toolId -> navController.navigate(Routes.tool(toolId)) },
                     modifier = Modifier.padding(innerPadding),
                 )
             }
 
-            composable(Routes.SETTINGS) {
+            composable(
+                Routes.SETTINGS,
+                // A tab is a peer, not a child: it cross-fades.
+                enterTransition = { tabEnter },
+                exitTransition = { tabExit },
+            ) {
                 SettingsScreen(
                     graph = graph,
                     onOpenPerApp = { navController.navigate(Routes.PER_APP) },

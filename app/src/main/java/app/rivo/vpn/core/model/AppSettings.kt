@@ -9,6 +9,12 @@ data class AppSettings(
     val language: String = "en",
     val animationsEnabled: Boolean = true,
     val hapticFeedback: Boolean = true,
+    /** Master switch for the short UI and connection sounds. */
+    val soundEffectsEnabled: Boolean = true,
+    /** The rising chime when the tunnel comes up. */
+    val soundOnConnect: Boolean = true,
+    /** The falling pair of notes when it fails or is blocked. */
+    val soundOnError: Boolean = true,
     val notifyConnection: Boolean = true,
     val notifyTraffic: Boolean = false,
     val notifyError: Boolean = true,

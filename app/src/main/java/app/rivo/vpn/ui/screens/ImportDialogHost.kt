@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -314,6 +315,7 @@ fun ImportDialogHost(graph: AppGraph) {
             AlertDialog(
                 onDismissRequest = {},
                 containerColor = RivoColors.Card,
+                shape = RoundedCornerShape(22.dp),
                 title = { Text("Reading file…", fontWeight = FontWeight.Bold) },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -336,6 +338,7 @@ fun ImportDialogHost(graph: AppGraph) {
             AlertDialog(
                 onDismissRequest = ::finishCurrent,
                 containerColor = RivoColors.Card,
+                shape = RoundedCornerShape(22.dp),
                 title = { Text("Password-protected file", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -383,6 +386,7 @@ fun ImportDialogHost(graph: AppGraph) {
             AlertDialog(
                 onDismissRequest = ::finishCurrent,
                 containerColor = RivoColors.Card,
+                shape = RoundedCornerShape(22.dp),
                 title = { Text("Import complete", fontWeight = FontWeight.Bold) },
                 text = {
                     Column(
@@ -495,6 +499,7 @@ fun ImportDialogHost(graph: AppGraph) {
             AlertDialog(
                 onDismissRequest = ::finishCurrent,
                 containerColor = RivoColors.Card,
+                shape = RoundedCornerShape(22.dp),
                 title = { Text(state.dialogTitle, fontWeight = FontWeight.Bold) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

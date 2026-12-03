@@ -3,7 +3,6 @@ package app.rivo.vpn.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,11 +58,12 @@ import app.rivo.vpn.core.model.LogLevel
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.ui.components.EmptyState
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private enum class LogLevelFilter(val label: String) {
     ALL("ALL"),
@@ -80,6 +80,10 @@ fun LogsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
     val scope = rememberCoroutineScope()
     val logs by graph.logRepository.logsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -127,7 +131,7 @@ fun LogsScreen(
                         }
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("RIVO logs", payload))
-                        Toast.makeText(context, "Logs copied", Toast.LENGTH_SHORT).show()
+                        say("Logs copied")
                     },
                 ) {
                     Icon(
@@ -256,6 +260,7 @@ fun LogsScreen(
         AlertDialog(
             onDismissRequest = { showClearDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Clear all logs?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Delete stored logs from this device?")

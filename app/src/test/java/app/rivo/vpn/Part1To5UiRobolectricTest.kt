@@ -1,9 +1,12 @@
 package app.rivo.vpn
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -267,6 +270,13 @@ class Part1To5UiRobolectricTest {
         // Assert the section really opened before scrolling inside it: a missing
         // node and an unreachable node otherwise fail with the same message.
         composeRule.onNodeWithTag("settings_export_message_input").assertExists()
+        // The section now expands with an animation (Settings -> Animations),
+        // so the field exists before it has been given its height. Scrolling to
+        // it in the same frame as the expansion finds a zero-height box and
+        // fails with "Action performScrollTo() failed"; letting the expansion
+        // settle first is what the user sees happen anyway.
+        composeRule.mainClock.advanceTimeBy(500)
+        composeRule.waitForIdle()
         // Both fields start empty in this test, so typing is enough; keeping the
         // chain to the stable actions avoids version-specific text-clearance APIs.
         composeRule.onNodeWithTag("settings_export_message_input")
@@ -299,17 +309,45 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_config_card_msg-cfg-1").performClick()
         composeRule.onNodeWithTag("export_selection_continue_button").performClick()
+        // The screen arrives on a slide-in (motion), so it is present before it
+        // is at its final offset. Scrolling inside it during the transition
+        // finds a box that is still moving; settle first, as a user would.
+        composeRule.mainClock.advanceTimeBy(500)
         composeRule.waitForIdle()
 
         // Checked through the fields, not by text: the same message also appears
         // in the saved-preset chip and in the "Recipient sees this" preview, so a
         // bare text match cannot say which one it found.
-        composeRule.onNodeWithTag("export_message_input")
-            .performScrollTo()
-            .assertTextContains("Default Channel Note")
-        composeRule.onNodeWithTag("export_link_input")
-            .performScrollTo()
-            .assertTextContains("https://rivo.example")
+        //
+        // The body of this screen is now keyed on `resolving`, so it composes
+        // after the selection has been read rather than inside a column that was
+        // measured while empty. Give that a couple of frames before scrolling.
+        repeat(3) {
+            composeRule.mainClock.advanceTimeBy(200)
+            composeRule.waitForIdle()
+        }
+        // The screen prefills from Settings in a LaunchedEffect; give the
+        // DataStore read time to land before reading the fields.
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { graph.settingsDataStore.getSnapshot().exportMessage } == "Default Channel Note"
+        }
+        repeat(2) {
+            composeRule.mainClock.advanceTimeBy(200)
+            composeRule.waitForIdle()
+        }
+        // Read the field values from the semantics report rather than through
+        // assertTextContains: the export form is a long verticalScroll Column and
+        // the message section sits below the fold, so a matcher that requires the
+        // node to be laid out can fail even though the value is set.
+        fun fieldValue(tag: String): String {
+            val values = composeRule.onAllNodesWithTag(tag)
+                .fetchSemanticsNodes()
+                .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.EditableText)?.text }
+            assertEquals("expected exactly one node for $tag", 1, values.size)
+            return values.first()
+        }
+        assertEquals("Default Channel Note", fieldValue("export_message_input"))
+        assertEquals("https://rivo.example", fieldValue("export_link_input"))
         composeRule.onNodeWithTag("export_message_input").performTextClearance()
         composeRule.onNodeWithTag("export_message_input").performTextInput("Per-export override")
         assertEquals("Default Channel Note", runBlocking { graph.settingsDataStore.getSnapshot().exportMessage })
@@ -324,4 +362,45 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("qr_share_counter").assertIsDisplayed()
         composeRule.onNodeWithTag("qr_share_image").assertIsDisplayed()
     }
+
+    /**
+     * A failure is one sentence in one place.
+     *
+     * Home used to draw a dismissable banner *and* the status card, both showing
+     * connState.errorMessage, so the same sentence appeared twice. The banner is
+     * gone; this pins that a FAILED state still says its piece exactly once and
+     * that the words are the card's, not a copy of them.
+     */
+    @Test
+    fun `Part 1 - a failed connection is reported once, by the status card`() {
+        val app = ApplicationProvider.getApplicationContext<RivoApplication>()
+        val graph = app.appGraph
+        val reason = "Handshake timed out while contacting the node"
+        graph.connectionStateHolder.setFailed(reason)
+        composeRule.waitForIdle()
+
+        // The one surface that reports it.
+        composeRule.onNodeWithTag("home_status_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Connection failed").assertIsDisplayed()
+        assertEquals(
+            "the reason must be shown once, not twice",
+            1,
+            composeRule.onAllNodesWithText(reason).fetchSemanticsNodes().size,
+        )
+
+        // ...and the old banner is not merely hidden, it is gone.
+        assertTrue(
+            "the duplicate error banner must not exist",
+            composeRule.onAllNodesWithTag("home_error_banner").fetchSemanticsNodes().isEmpty(),
+        )
+
+        // Nothing on the card may dismiss the failure: connecting again is the
+        // only way out of it.
+        assertTrue(
+            "a failure must not be dismissable",
+            composeRule.onAllNodesWithContentDescription("Dismiss error")
+                .fetchSemanticsNodes().isEmpty(),
+        )
+    }
+
 }

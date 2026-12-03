@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,7 +36,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rivo.vpn.core.model.MessagePreset
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
+import app.rivo.vpn.ui.theme.pressFeedback
 
 /**
  * The sender's note, as the recipient sees it.
@@ -61,6 +65,9 @@ fun SenderMessageCard(
     onLinkClick: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    // Refusals ("no app can open this link") use the app's snackbar like every
+    // other confirmation, instead of a system Toast drawn by another process.
+    val say = rememberSayer()
     val body = message.trim()
     val rawLink = link.trim()
     val preset = MessagePreset(id = "inline", message = body, link = rawLink, label = label)
@@ -118,7 +125,7 @@ fun SenderMessageCard(
                     if (onLinkClick != null) {
                         onLinkClick(normalized)
                     } else {
-                        openSenderLink(context, normalized)
+                        openSenderLink(context, normalized, onError = say)
                     }
                 },
             )
@@ -128,13 +135,18 @@ fun SenderMessageCard(
 
 @Composable
 private fun LinkPill(text: String, onClick: () -> Unit) {
+    // The button under the sender's note is the one place in the app a recipient
+    // is asked to leave it, so it gets press feedback like every other control
+    // rather than a ripple that the purple fill swallows.
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             // A long custom label must not push the arrow off the card.
             .widthIn(max = 240.dp)
             .clip(RoundedCornerShape(50))
             .background(RivoColors.PrimaryPurple)
-            .clickable(onClick = onClick)
+            .pressFeedback(interaction, pressedScale = 0.95f)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 9.dp)
             .testTag("sender_message_link"),
     ) {
@@ -159,9 +171,20 @@ private fun LinkPill(text: String, onClick: () -> Unit) {
 }
 
 /** Opens a sender-supplied link, refusing anything that is not http(s). */
-fun openSenderLink(context: Context, raw: String) {
+fun openSenderLink(
+    context: Context,
+    raw: String,
+    /**
+     * How to report a refusal. Defaulted to a Toast so a headless caller (and
+     * the existing tests) keeps working, but every screen passes the app's own
+     * snackbar through [LocalFeedback] so this matches the rest of the app.
+     */
+    onError: (String) -> Unit = { message ->
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    },
+) {
     if (!MessagePreset.isSafeLink(raw)) {
-        Toast.makeText(context, "This link cannot be opened", Toast.LENGTH_SHORT).show()
+        onError("This link cannot be opened")
         return
     }
     val normalized = MessagePreset.normalizeLink(raw)
@@ -171,8 +194,8 @@ fun openSenderLink(context: Context, raw: String) {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     } catch (error: ActivityNotFoundException) {
-        Toast.makeText(context, "No app can open this link", Toast.LENGTH_SHORT).show()
+        onError("No app can open this link")
     } catch (error: SecurityException) {
-        Toast.makeText(context, "This link cannot be opened", Toast.LENGTH_SHORT).show()
+        onError("This link cannot be opened")
     }
 }

@@ -2,7 +2,6 @@ package app.rivo.vpn.ui.screens
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +76,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.R
 import app.rivo.vpn.core.fileformat.RivoExportOptions
@@ -88,13 +88,14 @@ import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoSwitch
-import app.rivo.vpn.ui.components.SenderMessageCard
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.components.SenderMessageCard
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /** Neutral name used for a locked export, so the filename reveals nothing. */
 private const val DEFAULT_EXPORT_NAME = "Rivo export"
@@ -123,6 +124,10 @@ fun ExportScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
     val scope = rememberCoroutineScope()
 
     var resolving by remember { mutableStateOf(true) }
@@ -161,6 +166,13 @@ fun ExportScreen(
     // section; it never edits files already on someone's phone.
     var messageSectionEnabled by remember { mutableStateOf(true) }
     var prefillLoaded by remember { mutableStateOf(false) }
+    // The prefill below reads Settings once, in a LaunchedEffect. Nothing told
+    // Compose to recompose when that read finished, so the fields could keep
+    // the values they were born with (empty) until some unrelated state
+    // changed - in a test, often never. Observing the same DataStore flow means
+    // the fields populate as soon as the values exist.
+    val settingsSnapshot by graph.settingsDataStore.settingsFlow
+        .collectAsStateWithLifecycle(initialValue = null)
 
     var launchingSaf by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
@@ -168,7 +180,8 @@ fun ExportScreen(
     var exportCancelledMessage by remember { mutableStateOf<String?>(null) }
     var exportErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(target) {
+    LaunchedEffect(target, settingsSnapshot) {
+        if (settingsSnapshot == null) return@LaunchedEffect
         resolving = true
         passwordProtectEnabled = false
         expiryDays = 0
@@ -241,7 +254,7 @@ fun ExportScreen(
         }
 
         if (!prefillLoaded) {
-            val snap = graph.settingsDataStore.getSnapshot()
+            val snap = settingsSnapshot ?: graph.settingsDataStore.getSnapshot()
             presets = snap.messagePresets
             messageSectionEnabled = snap.exportMessageEnabled
             val startingPreset = snap.messagePresets.firstOrNull { it.id == snap.activeMessagePresetId }
@@ -913,11 +926,7 @@ fun ExportScreen(
                                                 graph.settingsDataStore.setMessagePresets(presets)
                                                 graph.settingsDataStore.setActiveMessagePresetId(preset.id)
                                             }
-                                            Toast.makeText(
-                                                context,
-                                                "Saved — next time it is one tap",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
+                                            say("Saved — next time it is one tap")
                                         }
                                         .testTag("export_save_preset"),
                                 ) {
@@ -1229,6 +1238,7 @@ private fun CustomExpiryDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RivoColors.Card,
+        shape = RoundedCornerShape(22.dp),
         title = { Text("Custom expiry", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,10 +1,18 @@
 package app.rivo.vpn.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -62,7 +71,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.ui.sound.rememberTapFeedback
+import app.rivo.vpn.ui.theme.LocalMotion
 import app.rivo.vpn.ui.theme.RivoColors
+import app.rivo.vpn.ui.theme.pressFeedback
 
 @Composable
 fun GlassCard(
@@ -75,13 +87,25 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(cornerRadius)
+    val tapFeedback = rememberTapFeedback()
     val clickModifier = if (onClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
-        Modifier.clickable(
-            interactionSource = interactionSource,
-            indication = null, // Tappable glass cards have NO ripple per design spec
-            onClick = onClick,
-        )
+        Modifier
+            // Still NO ripple (design spec), but a card that neither rippled
+            // nor moved looked dead: on a glass surface you could not tell a
+            // tap from a scroll. It now dips 2.5% while pressed. Scale is not a
+            // ripple - nothing is painted - and it is driven only by the press
+            // gesture, so it cannot imply data that is not there.
+            .pressFeedback(interactionSource)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+            ) {
+                // The card has no ripple and no colour change on press, so the
+                // sound/haptic is the only confirmation the tap landed.
+                tapFeedback()
+                onClick()
+            }
     } else {
         Modifier
     }
@@ -182,9 +206,15 @@ fun RivoSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    // A switch is the one control whose entire purpose is its state, and it had
+    // no sound and no tick: flipping it made a colour change and nothing else.
+    val tapFeedback = rememberTapFeedback()
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = {
+            tapFeedback()
+            onCheckedChange(it)
+        },
         enabled = enabled,
         colors = SwitchDefaults.colors(
             checkedThumbColor = RivoColors.SwitchOffThumb,
@@ -245,6 +275,7 @@ fun PasteShareLinkDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
+        shape = RoundedCornerShape(22.dp),
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = {
             Column {
@@ -561,6 +592,19 @@ fun RivoBottomBar(
             }
         }
 
+        // The "+" is the app's biggest tap target and, until now, the quietest:
+        // it opened the plus menu with no acknowledgement beyond a ripple that
+        // the flood of white icon hides. It now sinks while pressed and the
+        // icon turns a little as the sheet comes up, so the gesture and the
+        // result are visibly one action.
+        val addInteraction = remember { MutableInteractionSource() }
+        val addTapFeedback = rememberTapFeedback()
+        val addPressed by addInteraction.collectIsPressedAsState()
+        val addRotation by animateFloatAsState(
+            targetValue = if (addPressed) 45f else 0f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+            label = "addRotation",
+        )
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -575,7 +619,17 @@ fun RivoBottomBar(
                 .clip(CircleShape)
                 .background(RivoColors.PrimaryGradient)
                 .border(2.dp, Color.White, CircleShape)
-                .clickable(onClick = onAddClick)
+                .pressFeedback(addInteraction, pressedScale = 0.92f)
+                .clickable(
+                    interactionSource = addInteraction,
+                    // The "+" keeps its ripple (unlike glass cards): it is a
+                    // raised, unmistakable button, and the ripple reading on the
+                    // purple fill is the clearest cue it has.
+                    indication = LocalIndication.current,
+                ) {
+                    addTapFeedback()
+                    onAddClick()
+                }
                 .testTag("bottom_bar_add_button"),
             contentAlignment = Alignment.Center,
         ) {
@@ -583,7 +637,9 @@ fun RivoBottomBar(
                 imageVector = Icons.Filled.Add,
                 contentDescription = "Add VPN",
                 tint = Color.White,
-                modifier = Modifier.size(34.dp),
+                modifier = Modifier
+                    .size(34.dp)
+                    .graphicsLayer { rotationZ = addRotation },
             )
         }
     }
@@ -597,16 +653,44 @@ private fun BottomBarItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val color = if (selected) RivoColors.PrimaryPurple else RivoColors.SecondaryText
+    val settings = LocalMotion.current
+
+    // The bar deliberately has no ripple (a ripple across a 56dp target painted
+    // a grey square over the icon). Without one, a tap gave no feedback at all
+    // until the next screen finished composing. Three cheap signals fix that
+    // without adding a ripple back:
+    //   * the icon springs up a little while the finger is down (pressFeedback),
+    //   * the colour travels to purple instead of snapping,
+    //   * the selected tab's icon sits slightly proud of the others.
     val interactionSource = remember { MutableInteractionSource() }
+    val tapFeedback = rememberTapFeedback()
+    val color by animateColorAsState(
+        targetValue = if (selected) RivoColors.PrimaryPurple else RivoColors.SecondaryText,
+        animationSpec = tween(if (settings.enabled) 200 else 0),
+        label = "bottomBarColor",
+    )
+    val iconLift by animateDpAsState(
+        targetValue = if (selected) 1.dp else 0.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "bottomBarLift",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "bottomBarScale",
+    )
+
     Column(
         modifier = modifier
             .height(56.dp)
+            .pressFeedback(interactionSource, pressedScale = 0.94f)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
-            ),
+            ) {
+                tapFeedback()
+                onClick()
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -614,7 +698,13 @@ private fun BottomBarItem(
             imageVector = icon,
             contentDescription = label,
             tint = color,
-            modifier = Modifier.size(23.dp),
+            modifier = Modifier
+                .size(23.dp)
+                .offset(y = -iconLift)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
@@ -640,6 +730,7 @@ fun NewCollectionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RivoColors.Card,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Text(
                 text = title,
@@ -723,6 +814,7 @@ fun DnsHelpDialog(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RivoColors.Card,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Text(
                 text = "DNS Address",
@@ -798,6 +890,7 @@ fun ProtocolHelpDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RivoColors.Card,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Text(
                 text = title,

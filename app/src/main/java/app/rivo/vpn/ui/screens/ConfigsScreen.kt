@@ -1,7 +1,6 @@
 package app.rivo.vpn.ui.screens
 
 import android.net.VpnService
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,8 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -109,6 +108,7 @@ import app.rivo.vpn.ui.components.NewCollectionDialog
 import app.rivo.vpn.ui.components.PasteShareLinkDialog
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.parseHexColor
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.launch
 
@@ -143,6 +143,10 @@ fun ConfigsScreen(
     onImportLink: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
     val scope = rememberCoroutineScope()
     var showPasteLinkDialog by remember { mutableStateOf(false) }
 
@@ -528,6 +532,11 @@ fun ConfigsScreen(
                     ) {
                         items(filteredConfigs, key = { it.id }) { cfg ->
                             val isSelected = cfg.id in selectedIds
+                            // Deleting or importing a config used to make the
+                            // list snap: the rows below jumped up with no sign
+                            // that anything had left. animateItem moves the
+                            // survivors and fades the arrival/removal, so the
+                            // eye can follow what changed.
                             ConfigItemCard(
                                 config = cfg,
                                 isActive = cfg.id == effectiveActiveId,
@@ -557,6 +566,10 @@ fun ConfigsScreen(
                                 },
                                 onExport = { onOpenExport("ids:${cfg.id}") },
                                 onDelete = { deleteTarget = cfg },
+                                // Keyed above, so Compose knows which row is
+                                // which; this makes the list animate the move
+                                // instead of redrawing it.
+                                modifier = Modifier.animateItem(),
                             )
                         }
                     }
@@ -600,7 +613,9 @@ fun ConfigsScreen(
                             GlassCard(
                                 cornerRadius = 18.dp,
                                 contentPadding = PaddingValues(14.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateItem(),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1041,6 +1056,7 @@ fun ConfigsScreen(
         AlertDialog(
             onDismissRequest = { renameTarget = null },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Rename configuration", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -1077,6 +1093,7 @@ fun ConfigsScreen(
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Delete \"${cfg.name}\"?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Permanently deletes this configuration.")
@@ -1105,6 +1122,7 @@ fun ConfigsScreen(
         AlertDialog(
             onDismissRequest = { showBulkDeleteDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Delete $count configuration(s)?", fontWeight = FontWeight.Bold) },
             text = { Text("This permanently removes the selected configurations.") },
             confirmButton = {
@@ -1140,11 +1158,7 @@ fun ConfigsScreen(
                 scope.launch {
                     graph.settingsDataStore.setActiveConfigId(winnerId)
                     if (VpnService.prepare(context) != null) {
-                        Toast.makeText(
-                            context,
-                            "Grant the VPN permission from the Home screen once, then try again",
-                            Toast.LENGTH_LONG,
-                        ).show()
+                        say("Grant the VPN permission from the Home screen once, then try again")
                     } else {
                         RivoVpnService.startConnect(context, winnerId)
                         showAutoBestDialog = false
@@ -1171,6 +1185,7 @@ fun ConfigsScreen(
         AlertDialog(
             onDismissRequest = { renameCollectionTarget = null },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Rename collection", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -1207,6 +1222,7 @@ fun ConfigsScreen(
         AlertDialog(
             onDismissRequest = { deleteCollectionTarget = null },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Delete collection \"${col.name}\"?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Removes collection; configs remain.")
@@ -1268,6 +1284,7 @@ private fun ConfigItemCard(
     onDuplicate: () -> Unit,
     onExport: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val expiryText = Formatters.formatRelativeExpiry(config.expiresAt)
@@ -1277,7 +1294,7 @@ private fun ConfigItemCard(
         cornerRadius = 18.dp,
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
         onClick = onTap,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("config_card_${config.id}"),
     ) {
@@ -1480,6 +1497,7 @@ private fun AutoBestConfigDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RivoColors.Card,
+        shape = RoundedCornerShape(22.dp),
         title = { Text("Auto Best Config", fontWeight = FontWeight.Bold) },
         text = {
             Column(

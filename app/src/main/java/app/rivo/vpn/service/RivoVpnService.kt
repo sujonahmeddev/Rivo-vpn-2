@@ -149,7 +149,7 @@ class RivoVpnService : VpnService() {
                 graph.connectionStateHolder.setFailed(safeErr, config.id, config.name, safeHost, config.protocol, config.locked)
                 recordFailureHistory(config, safeErr)
                 if (settings.notifyError) {
-                    postErrorNotification(safeErr)
+                    postErrorNotification(safeErr, settings.soundOnError)
                 }
                 stopForegroundCompat()
                 stopSelf()
@@ -160,7 +160,7 @@ class RivoVpnService : VpnService() {
             if (!ok && !userInitiatedStop.get()) {
                 val error = graph.connectionStateHolder.state.value.errorMessage ?: "Connection failed"
                 if (settings.notifyError) {
-                    postErrorNotification(error)
+                    postErrorNotification(error, settings.soundOnError)
                 }
                 if (graph.connectionStateHolder.state.value.status != ConnectionStatus.BLOCKED) {
                     stopForegroundCompat()
@@ -471,7 +471,7 @@ class RivoVpnService : VpnService() {
                 graph.connectionStateHolder.setFailed(err, config.id, config.name, safeHost, config.protocol, config.locked)
                 recordFailureHistory(config, err)
                 if (settings.notifyError) {
-                    postErrorNotification(err)
+                    postErrorNotification(err, settings.soundOnError)
                 }
                 stopForegroundCompat()
                 stopSelf()
@@ -502,7 +502,7 @@ class RivoVpnService : VpnService() {
         )
         startForegroundWithNotification("Kill switch — traffic blocked ($routingLabel)", settings)
         if (settings.notifyError) {
-            postErrorNotification("Kill switch engaged: traffic is blocked")
+            postErrorNotification("Kill switch engaged: traffic is blocked", settings.soundOnError)
         }
     }
 
@@ -750,12 +750,24 @@ class RivoVpnService : VpnService() {
             ).apply {
                 description = getString(R.string.vpn_notification_channel_description)
                 setShowBadge(false)
+                // The status channel is updated on every traffic tick and on
+                // every stage change. Any sound here would be a metronome.
+                setSound(null, null)
+                enableVibration(false)
             }
             val errorChannel = NotificationChannel(
                 CHANNEL_ERRORS,
                 "Rivo VPN alerts",
                 NotificationManager.IMPORTANCE_DEFAULT,
-            )
+            ).apply {
+                description = "A connection failed or was blocked"
+                setShowBadge(false)
+                // An alert that appears silently is an alert that is found
+                // hours later, so this one keeps its sound and adds a short
+                // vibration. The user can silence it per channel in Android.
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 120)
+            }
             nm.createNotificationChannel(statusChannel)
             nm.createNotificationChannel(errorChannel)
         }
@@ -780,7 +792,7 @@ class RivoVpnService : VpnService() {
         nm.notify(NOTIFICATION_ID, buildStatusNotification(text))
     }
 
-    private fun postErrorNotification(error: String) {
+    private fun postErrorNotification(error: String, withSound: Boolean) {
         val openIntent = PendingIntent.getActivity(
             this,
             10,
@@ -794,6 +806,10 @@ class RivoVpnService : VpnService() {
             .setStyle(NotificationCompat.BigTextStyle().bigText(error))
             .setContentIntent(openIntent)
             .setAutoCancel(true)
+            // The "Sound on failure" switch decides how this alert announces
+            // itself. setSilent is a per-notification override, which is why the
+            // channel above can keep its sound for users who want it.
+            .setSilent(!withSound)
             .build()
         ContextCompat.getSystemService(this, NotificationManager::class.java)
             ?.notify(ERROR_NOTIFICATION_ID, notification)

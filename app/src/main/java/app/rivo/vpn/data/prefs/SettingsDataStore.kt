@@ -30,6 +30,9 @@ class SettingsDataStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
+        val SOUND_EFFECTS = booleanPreferencesKey("sound_effects_enabled")
+        val SOUND_ON_CONNECT = booleanPreferencesKey("sound_on_connect")
+        val SOUND_ON_ERROR = booleanPreferencesKey("sound_on_error")
         val NOTIFY_CONNECTION = booleanPreferencesKey("notify_connection")
         val NOTIFY_TRAFFIC = booleanPreferencesKey("notify_traffic")
         val NOTIFY_ERROR = booleanPreferencesKey("notify_error")
@@ -61,6 +64,9 @@ class SettingsDataStore(private val context: Context) {
             language = prefs[Keys.LANGUAGE] ?: "en",
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+            soundEffectsEnabled = prefs[Keys.SOUND_EFFECTS] ?: true,
+            soundOnConnect = prefs[Keys.SOUND_ON_CONNECT] ?: true,
+            soundOnError = prefs[Keys.SOUND_ON_ERROR] ?: true,
             notifyConnection = prefs[Keys.NOTIFY_CONNECTION] ?: true,
             notifyTraffic = prefs[Keys.NOTIFY_TRAFFIC] ?: false,
             notifyError = prefs[Keys.NOTIFY_ERROR] ?: true,
@@ -99,6 +105,9 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setAnimationsEnabled(enabled: Boolean) = edit { it[Keys.ANIMATIONS_ENABLED] = enabled }
     suspend fun setHapticFeedback(enabled: Boolean) = edit { it[Keys.HAPTIC_FEEDBACK] = enabled }
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) = edit { it[Keys.SOUND_EFFECTS] = enabled }
+    suspend fun setSoundOnConnect(enabled: Boolean) = edit { it[Keys.SOUND_ON_CONNECT] = enabled }
+    suspend fun setSoundOnError(enabled: Boolean) = edit { it[Keys.SOUND_ON_ERROR] = enabled }
     suspend fun setNotifyConnection(enabled: Boolean) = edit { it[Keys.NOTIFY_CONNECTION] = enabled }
     suspend fun setNotifyTraffic(enabled: Boolean) = edit { it[Keys.NOTIFY_TRAFFIC] = enabled }
     suspend fun setNotifyError(enabled: Boolean) = edit { it[Keys.NOTIFY_ERROR] = enabled }

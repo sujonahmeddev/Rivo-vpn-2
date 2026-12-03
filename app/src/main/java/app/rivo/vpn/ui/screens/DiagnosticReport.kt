@@ -90,6 +90,10 @@ object DiagnosticReport {
                 add("Settings (non-identifying values only)")
                 add("  animations: ${settings.animationsEnabled}")
                 add("  haptics: ${settings.hapticFeedback}")
+                add(
+                    "  sound: master=${settings.soundEffectsEnabled} " +
+                        "connect=${settings.soundOnConnect} error=${settings.soundOnError}",
+                )
                 add("  auto connect: ${settings.autoConnect}")
                 add("  auto reconnect: ${settings.autoReconnect}")
                 add("  kill switch: ${settings.killSwitchEnabled}")
