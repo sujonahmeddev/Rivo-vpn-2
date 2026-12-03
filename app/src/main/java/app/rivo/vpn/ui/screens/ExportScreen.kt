@@ -2,6 +2,7 @@ package app.rivo.vpn.ui.screens
 
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -76,7 +77,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.R
 import app.rivo.vpn.core.fileformat.RivoExportOptions
@@ -166,13 +166,6 @@ fun ExportScreen(
     // section; it never edits files already on someone's phone.
     var messageSectionEnabled by remember { mutableStateOf(true) }
     var prefillLoaded by remember { mutableStateOf(false) }
-    // The prefill below reads Settings once, in a LaunchedEffect. Nothing told
-    // Compose to recompose when that read finished, so the fields could keep
-    // the values they were born with (empty) until some unrelated state
-    // changed - in a test, often never. Observing the same DataStore flow means
-    // the fields populate as soon as the values exist.
-    val settingsSnapshot by graph.settingsDataStore.settingsFlow
-        .collectAsStateWithLifecycle(initialValue = null)
 
     var launchingSaf by remember { mutableStateOf(false) }
     var writing by remember { mutableStateOf(false) }
@@ -180,8 +173,7 @@ fun ExportScreen(
     var exportCancelledMessage by remember { mutableStateOf<String?>(null) }
     var exportErrorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(target, settingsSnapshot) {
-        if (settingsSnapshot == null) return@LaunchedEffect
+    LaunchedEffect(target) {
         resolving = true
         passwordProtectEnabled = false
         expiryDays = 0
@@ -254,7 +246,7 @@ fun ExportScreen(
         }
 
         if (!prefillLoaded) {
-            val snap = settingsSnapshot ?: graph.settingsDataStore.getSnapshot()
+            val snap = graph.settingsDataStore.getSnapshot()
             presets = snap.messagePresets
             messageSectionEnabled = snap.exportMessageEnabled
             val startingPreset = snap.messagePresets.firstOrNull { it.id == snap.activeMessagePresetId }

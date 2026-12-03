@@ -1,8 +1,6 @@
 package app.rivo.vpn
 
 import android.content.Intent
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -309,45 +307,23 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_config_card_msg-cfg-1").performClick()
         composeRule.onNodeWithTag("export_selection_continue_button").performClick()
-        // The screen arrives on a slide-in (motion), so it is present before it
-        // is at its final offset. Scrolling inside it during the transition
-        // finds a box that is still moving; settle first, as a user would.
-        composeRule.mainClock.advanceTimeBy(500)
-        composeRule.waitForIdle()
+        // Every screen now arrives on a short transition; scrolling inside one
+        // while it is still moving fails with "Action performScrollTo() failed".
+        // Let the arrival finish first, as a user does before touching it.
+        repeat(4) {
+            composeRule.mainClock.advanceTimeBy(150)
+            composeRule.waitForIdle()
+        }
 
         // Checked through the fields, not by text: the same message also appears
         // in the saved-preset chip and in the "Recipient sees this" preview, so a
         // bare text match cannot say which one it found.
-        //
-        // The body of this screen is now keyed on `resolving`, so it composes
-        // after the selection has been read rather than inside a column that was
-        // measured while empty. Give that a couple of frames before scrolling.
-        repeat(3) {
-            composeRule.mainClock.advanceTimeBy(200)
-            composeRule.waitForIdle()
-        }
-        // The screen prefills from Settings in a LaunchedEffect; give the
-        // DataStore read time to land before reading the fields.
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            runBlocking { graph.settingsDataStore.getSnapshot().exportMessage } == "Default Channel Note"
-        }
-        repeat(2) {
-            composeRule.mainClock.advanceTimeBy(200)
-            composeRule.waitForIdle()
-        }
-        // Read the field values from the semantics report rather than through
-        // assertTextContains: the export form is a long verticalScroll Column and
-        // the message section sits below the fold, so a matcher that requires the
-        // node to be laid out can fail even though the value is set.
-        fun fieldValue(tag: String): String {
-            val values = composeRule.onAllNodesWithTag(tag)
-                .fetchSemanticsNodes()
-                .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.EditableText)?.text }
-            assertEquals("expected exactly one node for $tag", 1, values.size)
-            return values.first()
-        }
-        assertEquals("Default Channel Note", fieldValue("export_message_input"))
-        assertEquals("https://rivo.example", fieldValue("export_link_input"))
+        composeRule.onNodeWithTag("export_message_input")
+            .performScrollTo()
+            .assertTextContains("Default Channel Note")
+        composeRule.onNodeWithTag("export_link_input")
+            .performScrollTo()
+            .assertTextContains("https://rivo.example")
         composeRule.onNodeWithTag("export_message_input").performTextClearance()
         composeRule.onNodeWithTag("export_message_input").performTextInput("Per-export override")
         assertEquals("Default Channel Note", runBlocking { graph.settingsDataStore.getSnapshot().exportMessage })
