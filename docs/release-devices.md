@@ -12,40 +12,38 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
-**Home আর সংযোগের স্ক্রিন এখন শান্ত।** Connected থাকলে সবুজ blob-ই একমাত্র সংকেত — কোনো
-আলাদা status কার্ড নেই, ring-এর উপরেও লেখা নেই। কার্ড আসে শুধু তখনই, যখন সেটাই একমাত্র
-জায়গা যেখানে কিছু জানার থাকে: সংযোগ হচ্ছে, আবার সংযোগ হচ্ছে, সংযোগ বিচ্ছিন্ন হচ্ছে,
-ব্যর্থ হয়েছে, বা kill-switch আটকে দিয়েছে।
+**সব জায়গায় স্পর্শের অনুভূতি।** আগে অ্যাপের অনেক জায়গায় কিছু চাপলে কোনো সাড়া মিলত না।
+এখন প্রতিটি বাটন, কার্ড, ট্যাব, সুইচ, ডায়ালগ আর লিস্ট আইটেম চাপলে ছোট করে দেবে এবং ফিরে
+আসবে, আর স্ক্রিন বদলালে হঠাৎ লাফ না দিয়ে ঢুকে আসবে। Settings → General → **Animations** থেকে বন্ধ করা যায়।
 
-**Home quiets down.** While connected, the green blob is the only state signal — no
-separate status card and nothing written over the ring. The card appears only where it
-is the one place you learn something: connecting, reconnecting, disconnecting, failed,
-or blocked by the kill switch.
+**Every touch answers.** Many places in the app used to give no response at all when
+tapped. Now every button, card, tab, switch, dialog and list item scales down and settles
+back, and screens glide in instead of jumping. Turn it off under Settings → General →
+**Animations**.
 
-**যে ফাইল পাঠিয়েছে, তার কথা এখন পৌঁছায়।** `.rivo` ফাইলে এখন sender-এর একটি বার্তা আর
-একটি লিঙ্ক থাকতে পারে — লিঙ্কটি কখনো URL হিসেবে দেখানো হয় না, বরং sender-এর দেওয়া
-শব্দে (যেমন "chanel") একটি বাটন হিসেবে আসে। বার্তাটি Import-এর সময় এবং Home-এ প্রতিবার
-সংযোগ করার সময় দেখা যায়। Settings → Messages-এ একাধিক বার্তা সেভ করে রাখা যায় এবং
-Export-এর সময় বেছে নেওয়া যায়।
+**অ্যাপের নিজের শব্দ।** এখন স্পর্শে ছোট tick, সংযোগ হলে একটি সংকেত এবং ব্যর্থ হলে অন্য একটি
+সংকেত বাজে। শব্দগুলো এই অ্যাপের জন্যই বানানো — কোনো লাইসেন্স নেই, কোনো ইন্টারনেট লাগে না।
+শব্দের সাথে হাত কাঁপুনিও মেলে। ফোন silent বা vibrate মোডে থাকলে অ্যাপ নিজেই শব্দ বন্ধ রাখে।
 
-**The sender's message arrives.** A `.rivo` file can now carry a short note and a link.
-The URL is never printed: it arrives as a button labelled with the sender's own word.
-The note shows at import time and on Home on every connection. Settings → Messages keeps
-a library of notes to pick from at export time.
+**The app has a voice.** A short tick on touch, one tone when the tunnel comes up, a
+different one when it fails. The sounds are made for this app — no licence, no network.
+Haptics match them. In silent or vibrate mode the app stays quiet on its own.
 
-**লক করা ফাইল আরও বেশি চুপ।** যে ফাইল লক করা, সেটি Import ও Home-এ শুধু তার নাম দেখায় —
-প্রোটোকল, হোস্ট, পোর্ট বা শংসাপত্র কিছুই নয়। আবার export করলেও Password, Recipients ও
-Expiry বদলানো যায় না; sender-এর সময়সীমা read-only হিসেবে দেখানো হয় এবং কখনো ছোট করা যায় না।
+**আলাদা করে বন্ধ করা যায়।** Settings → General-এ **Sound effects** ও **Haptic feedback**
+আলাদা আলাদা বন্ধ করা যায়; **Sound on connect** ও **Sound on failure**-এরও নিজস্ব সুইচ আছে। নোটিফিকেশনেও আলাদা চ্যানেল: সংযোগের
+অবস্থা চুপচাপ, আর সতর্কতা শব্দ ও কাঁপনসহ।
 
-**Locked files say less.** A locked file shows only the name its sender typed — never the
-protocol, host, port or credentials. Re-exporting it cannot change the password,
-recipients or expiry: the sender's expiry is shown read-only and can never be shortened.
+**Switched one by one.** Under Settings → General, **Sound effects** and **Haptic feedback**
+turn off independently, and **Sound on connect** and **Sound on failure** have their own
+switches. Notifications use
+separate channels: status stays silent, alerts get sound and vibration.
 
-**নতুন লোগো ও স্প্ল্যাশ।** অ্যাপ আইকন এখন adaptive (Android 8+) ও monochrome (Android 13+
-themed icons), এবং পুরোনো ফোনেও চালু হওয়ার সময় লোগোটি দেখা যায়।
+**একটাই ব্যর্থতার জায়গা।** Home-এ ব্যর্থ হলে আগে দুটি আলাদা লাল বার্তা দেখা যেত; এখন শুধু
+স্ট্যাটাস কার্ডটিই থাকে — বন্ধও করা যায় না, আর আবার সংযোগ করলেই নিজে থেকে সরে যায়।
 
-**New mark and splash.** The launcher icon is adaptive and monochrome, and older devices
-now show the logo while the app starts.
+**One failure surface.** A failure on Home used to show two separate red messages; now the
+status card is the only one — it cannot be dismissed, and it clears itself when you
+connect again.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
