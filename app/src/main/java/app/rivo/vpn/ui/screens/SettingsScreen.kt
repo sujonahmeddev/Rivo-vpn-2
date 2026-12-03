@@ -2,10 +2,16 @@ package app.rivo.vpn.ui.screens
 
 import android.content.pm.PackageManager
 import android.os.Build
-import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,6 +40,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.EnhancedEncryption
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
@@ -41,6 +48,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Router
@@ -50,6 +58,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -75,7 +84,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -89,14 +100,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.AppSettings
 import app.rivo.vpn.core.model.Formatters
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import app.rivo.vpn.ui.components.RivoSectionLabel
 import app.rivo.vpn.core.model.MessagePreset
+import app.rivo.vpn.ui.components.RivoSectionLabel
 import app.rivo.vpn.ui.components.RivoSwitch
+import app.rivo.vpn.ui.components.rememberSayer
+import app.rivo.vpn.ui.theme.LocalMotion
 import app.rivo.vpn.ui.theme.RivoColors
+import app.rivo.vpn.ui.theme.RivoEasing
+import app.rivo.vpn.ui.theme.pressFeedback
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
@@ -109,6 +124,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
     val scope = rememberCoroutineScope()
     val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
     val loadedSettings by remember(graph) {
@@ -252,6 +271,35 @@ fun SettingsScreen(
                 subtitle = null,
                 checked = settings.hapticFeedback,
                 onCheckedChange = { scope.launch { graph.settingsDataStore.setHapticFeedback(it) } },
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            // Sound is split into three switches on purpose: "I want to hear it
+            // connect" and "I want a click on every button" are different
+            // wishes, and the second one is the one people turn off first.
+            SettingsSwitchRow(
+                icon = Icons.Filled.VolumeUp,
+                title = "Sound effects",
+                subtitle = "Taps, and the sounds below",
+                checked = settings.soundEffectsEnabled,
+                onCheckedChange = { scope.launch { graph.settingsDataStore.setSoundEffectsEnabled(it) } },
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            SettingsSwitchRow(
+                icon = Icons.Filled.NotificationsActive,
+                title = "Sound on connect",
+                subtitle = "When the tunnel comes up",
+                checked = settings.soundOnConnect,
+                enabled = settings.soundEffectsEnabled,
+                onCheckedChange = { scope.launch { graph.settingsDataStore.setSoundOnConnect(it) } },
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            SettingsSwitchRow(
+                icon = Icons.Filled.ErrorOutline,
+                title = "Sound on failure",
+                subtitle = "When a connection fails",
+                checked = settings.soundOnError,
+                enabled = settings.soundEffectsEnabled,
+                onCheckedChange = { scope.launch { graph.settingsDataStore.setSoundOnError(it) } },
             )
         }
 
@@ -585,7 +633,10 @@ fun SettingsScreen(
                                 graph.settingsDataStore.setExportLink(preset.link)
                                 graph.settingsDataStore.setExportLinkLabel(preset.label)
                             }
-                            Toast.makeText(context, "Saved", Toast.LENGTH_SHORT).show()
+                            // Same surface as every other confirmation in the
+                            // app (see rememberSayer): a Toast ignored the app's
+                            // colour and shape and landed over the bottom bar.
+                            say("Message saved")
                         },
                         enabled = canSave,
                         shape = RoundedCornerShape(14.dp),
@@ -788,6 +839,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showEncryptionDetails = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Stored credential encryption", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -827,6 +879,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showTransportDetails = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Transport verification", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
@@ -879,6 +932,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showStorageDetails = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Where my data lives", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -922,6 +976,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showDnsDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Tunnel DNS resolver", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -993,6 +1048,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showMtuDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Tunnel MTU", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1069,6 +1125,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showTimeoutDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Connect timeout", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1140,6 +1197,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showSsidsDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Selected Wi-Fi networks", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1184,6 +1242,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Clear connection history?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Delete all recorded sessions from this device?")
@@ -1211,6 +1270,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearLogsDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Clear logs?", fontWeight = FontWeight.Bold) },
             text = {
                 Text("Delete stored logs from this device?")
@@ -1273,12 +1333,22 @@ private fun SettingsAccordion(
     content: @Composable () -> Unit,
 ) {
     val open = openSection == section
+    val motionEnabled = LocalMotion.current.enabled
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = tween(if (motionEnabled) 220 else 0, easing = RivoEasing),
+        label = "accordionChevron",
+    )
+    val headerInteraction = remember { MutableInteractionSource() }
     Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .clickable { onToggle(section) }
+                .pressFeedback(headerInteraction, pressedScale = 0.99f)
+                .clickable(interactionSource = headerInteraction, indication = null) {
+                    onToggle(section)
+                }
                 .testTag(testTag),
             shape = RoundedCornerShape(18.dp),
             color = Color.White,
@@ -1308,19 +1378,35 @@ private fun SettingsAccordion(
                             )
                         }
                     }
+                    // The chevron turns, it does not swap: two different glyphs
+                    // popping in read as a different control rather than the
+                    // same one changing state.
                     Icon(
-                        imageVector = if (open) {
-                            Icons.Filled.ExpandLess
-                        } else {
-                            Icons.Filled.ExpandMore
-                        },
+                        imageVector = Icons.Filled.ExpandMore,
                         contentDescription = if (open) "$title collapsed" else "$title expanded",
                         tint = RivoColors.SecondaryText,
+                        modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
                     )
                 }
-                if (open) {
-                    content()
-                    Spacer(modifier = Modifier.height(4.dp))
+                // The content grows and shrinks INSIDE the same white card, so
+                // an open section still reads as one surface with its header.
+                // (Growing it outside the card put the rows on the page
+                // background, which looked like a separate list.)
+                AnimatedVisibility(
+                    visible = open,
+                    enter = expandVertically(
+                        animationSpec = tween(if (motionEnabled) 220 else 0, easing = RivoEasing),
+                        expandFrom = Alignment.Top,
+                    ) + fadeIn(tween(if (motionEnabled) 160 else 0, easing = RivoEasing)),
+                    exit = shrinkVertically(
+                        animationSpec = tween(if (motionEnabled) 160 else 0, easing = RivoEasing),
+                        shrinkTowards = Alignment.Top,
+                    ) + fadeOut(tween(if (motionEnabled) 100 else 0, easing = RivoEasing)),
+                ) {
+                    Column {
+                        content()
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
                 }
             }
         }
@@ -1369,6 +1455,8 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String? = null,
+    /** A dependent switch (e.g. the two sound sounds) dims with its master. */
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
@@ -1379,7 +1467,7 @@ private fun SettingsSwitchRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = RivoColors.PrimaryPurple,
+            tint = if (enabled) RivoColors.PrimaryPurple else RivoColors.SecondaryText,
             modifier = Modifier.size(21.dp),
         )
         Spacer(modifier = Modifier.width(12.dp))
@@ -1399,6 +1487,7 @@ private fun SettingsSwitchRow(
         RivoSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            enabled = enabled,
             modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
         )
     }

@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
 
 /**
@@ -78,6 +78,10 @@ fun AboutScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
 
     val versionPair = remember(context) {
         runCatching {
@@ -126,18 +130,14 @@ fun AboutScreen(
         val browserIntent = Intent(Intent.ACTION_VIEW, uri)
         if (runCatching { context.startActivity(browserIntent) }.isFailure) {
             copyToClipboard(label, label, url)
-            Toast.makeText(
-                context,
-                "No app could open $label — link copied instead",
-                Toast.LENGTH_SHORT,
-            ).show()
+            say("No app could open $label — link copied instead")
         }
     }
 
     fun openBrowserUrl(url: String) {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         if (runCatching { context.startActivity(intent) }.isFailure) {
-            Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show()
+            say("No browser available")
         }
     }
 
@@ -380,6 +380,7 @@ fun AboutScreen(
         AlertDialog(
             onDismissRequest = { showPrivacyDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Privacy Policy", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
@@ -399,6 +400,7 @@ fun AboutScreen(
         AlertDialog(
             onDismissRequest = { showTermsDialog = false },
             containerColor = RivoColors.Card,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Terms of Service", fontWeight = FontWeight.Bold) },
             text = {
                 Text(

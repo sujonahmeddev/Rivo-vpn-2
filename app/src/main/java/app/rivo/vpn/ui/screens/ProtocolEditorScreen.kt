@@ -642,6 +642,7 @@ private fun PasteLinkDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color.White,
+        shape = RoundedCornerShape(22.dp),
         title = { Text("Paste ${protocol.displayName} link", fontWeight = FontWeight.Bold) },
         text = {
             Column {

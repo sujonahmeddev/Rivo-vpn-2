@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,13 +88,14 @@ import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoSwitch
-import app.rivo.vpn.ui.components.SenderMessageCard
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.components.SenderMessageCard
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /** Neutral name used for a locked export, so the filename reveals nothing. */
 private const val DEFAULT_EXPORT_NAME = "Rivo export"
@@ -123,6 +124,10 @@ fun ExportScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
     val scope = rememberCoroutineScope()
 
     var resolving by remember { mutableStateOf(true) }
@@ -913,11 +918,7 @@ fun ExportScreen(
                                                 graph.settingsDataStore.setMessagePresets(presets)
                                                 graph.settingsDataStore.setActiveMessagePresetId(preset.id)
                                             }
-                                            Toast.makeText(
-                                                context,
-                                                "Saved — next time it is one tap",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
+                                            say("Saved — next time it is one tap")
                                         }
                                         .testTag("export_save_preset"),
                                 ) {
@@ -1229,6 +1230,7 @@ private fun CustomExpiryDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = RivoColors.Card,
+        shape = RoundedCornerShape(22.dp),
         title = { Text("Custom expiry", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

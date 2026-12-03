@@ -8,17 +8,22 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -47,7 +52,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
@@ -57,7 +61,6 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnLock
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,8 +110,12 @@ import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoSectionLabel
 import app.rivo.vpn.ui.components.SenderMessageCard
 import app.rivo.vpn.ui.components.StatusDot
+import app.rivo.vpn.ui.components.rememberSayer
 import app.rivo.vpn.ui.theme.RivoColors
+import app.rivo.vpn.ui.theme.RivoEasing
+import app.rivo.vpn.ui.theme.motion
 import kotlin.math.cos
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -123,6 +130,10 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    // Confirmations go through the shell's snackbar, not a system Toast.
+    // rememberSayer() keeps that surface when one exists and only falls back
+    // to a Toast when this screen is composed outside the app shell.
+    val say = rememberSayer()
 
     val connState by graph.connectionStateHolder.state.collectAsStateWithLifecycle()
     val throughputSamples by graph.connectionStateHolder.throughputSamples.collectAsStateWithLifecycle()
@@ -324,50 +335,23 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 5.2 Error banner
-        if (connState.status == ConnectionStatus.FAILED && !connState.errorMessage.isNullOrBlank()) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { graph.connectionStateHolder.clearErrorToDisconnected() }
-                    .testTag("home_error_banner"),
-                shape = RoundedCornerShape(16.dp),
-                color = RivoColors.ErrorTintBg,
-                border = BorderStroke(1.dp, RivoColors.Error.copy(alpha = 0.35f)),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Warning,
-                        contentDescription = "Error",
-                        tint = RivoColors.Error,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = connState.errorMessage.orEmpty(),
-                        color = RivoColors.Error,
-                        fontSize = 13.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "Dismiss error",
-                        tint = RivoColors.Error,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
+        // 5.2 No error banner.
+        //
+        // There used to be one here, and it printed connState.errorMessage — the
+        // same string the status card below prints for the same state. A failed
+        // connection therefore showed the identical sentence twice, one above the
+        // other, with only the first one dismissable. The card is the better of
+        // the two: it carries the state name, the colour of the state dot, and a
+        // locked file's scrubbed wording. So the banner is gone rather than
+        // duplicated, and FAILED is handled in exactly one place below.
 
         // 5.3 Status glass card
         // Never print the protocol for a locked configuration (see below); the
         // flag is read here because the subtitle text needs it.
         val lockedActive = connState.activeLocked
+        // Zero when the user turned animations off, so the card still appears and
+        // disappears - it just does so instantly.
+        val statusCardMotion = if (settings.animationsEnabled) 220 else 0
         val (statusTitle, statusSubtitle, dotColor) = when (connState.status) {
             ConnectionStatus.DISCONNECTED -> Triple(
                 "Disconnected",
@@ -405,6 +389,10 @@ fun HomeScreen(
             )
             ConnectionStatus.FAILED -> Triple(
                 "Connection failed",
+                // The card is the only place a failure is reported now, so it
+                // must not be dismissable: a toast you can swipe away is how a
+                // failed tunnel gets forgotten about. It clears when the user
+                // connects again, which is the only honest way to clear it.
                 // A locked file still explains itself — but without naming the
                 // protocol the lock exists to hide.
                 connState.errorMessage
@@ -454,39 +442,55 @@ fun HomeScreen(
             statusSubtitle
         }
 
-        if (showStatusCard) GlassCard(
-            cornerRadius = 20.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("home_status_card"),
+        // The card slides in and out rather than appearing: a failure arriving
+        // between frames made Home look like it had re-laid itself out, which
+        // reads as a glitch rather than as news. It keeps its slot in the layout
+        // (animateContentSize on the column) so the ring below does not jump.
+        AnimatedVisibility(
+            visible = showStatusCard,
+            enter = expandVertically(
+                animationSpec = tween(statusCardMotion, easing = RivoEasing),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(tween(statusCardMotion, easing = RivoEasing)),
+            exit = shrinkVertically(
+                animationSpec = tween(statusCardMotion, easing = RivoEasing),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(tween(statusCardMotion / 2, easing = RivoEasing)),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+            GlassCard(
+                cornerRadius = 20.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_status_card"),
             ) {
-                StatusDot(color = dotColor)
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = cardTitle,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        color = RivoColors.PrimaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = cardSubtitle,
-                        fontSize = 12.sp,
-                        color = RivoColors.SecondaryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (showProtocolBadge) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    ProtocolBadge(selectedConfig?.badgeLabel ?: (connState.activeProtocol ?: VpnProtocol.DNSTT).displayName)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusDot(color = dotColor)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = cardTitle,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = RivoColors.PrimaryText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = cardSubtitle,
+                            fontSize = 12.sp,
+                            color = RivoColors.SecondaryText,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (showProtocolBadge) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        ProtocolBadge(selectedConfig?.badgeLabel ?: (connState.activeProtocol ?: VpnProtocol.DNSTT).displayName)
+                    }
                 }
             }
         }
@@ -498,7 +502,10 @@ fun HomeScreen(
         ) {
             GlowingRingButton(
                 status = connState.status,
-                animationsEnabled = settings.animationsEnabled,
+                // Read the ambient switch too, so the ring cannot disagree with
+                // the rest of the app if a screen is ever hosted somewhere that
+                // does not provide the same setting.
+                animationsEnabled = settings.animationsEnabled && motion().enabled,
                 onClick = ::handleRingTap,
             )
         }
@@ -607,14 +614,18 @@ fun HomeScreen(
             StatTile(
                 icon = Icons.Filled.ArrowDownward,
                 iconTint = RivoColors.PrimaryPurple,
-                value = if (isConnected) Formatters.formatSpeed(connState.speedDownBps) else "0 B/s",
+                count = if (isConnected) connState.speedDownBps else null,
+                text = Formatters.formatSpeed(0L),
+                formatter = Formatters::formatSpeed,
                 label = "Download",
                 modifier = Modifier.weight(1f),
             )
             StatTile(
                 icon = Icons.Filled.ArrowUpward,
                 iconTint = RivoColors.SecondaryPurple,
-                value = if (isConnected) Formatters.formatSpeed(connState.speedUpBps) else "0 B/s",
+                count = if (isConnected) connState.speedUpBps else null,
+                text = Formatters.formatSpeed(0L),
+                formatter = Formatters::formatSpeed,
                 label = "Upload",
                 modifier = Modifier.weight(1f),
             )
@@ -627,14 +638,25 @@ fun HomeScreen(
             StatTile(
                 icon = Icons.Filled.Timer,
                 iconTint = RivoColors.Warning,
-                value = durationText,
+                // A clock must not count up smoothly: it ticks. Only the seconds
+                // value is passed through, so the visible text is exactly the
+                // elapsed time and never an interpolated fraction of a second.
+                count = if (isConnected) {
+                    connState.sessionStartedAt?.let { (nowSeconds - it / 1000L).coerceAtLeast(0L) }
+                } else {
+                    null
+                },
+                text = durationText,
+                formatter = Formatters::formatDuration,
                 label = "Duration",
                 modifier = Modifier.weight(1f),
             )
             StatTile(
                 icon = Icons.Filled.Speed,
                 iconTint = RivoColors.Success,
-                value = if (isConnected) Formatters.formatPing(connState.pingMs) else "—",
+                count = if (isConnected && connState.pingMs >= 0L) connState.pingMs else null,
+                text = "—",
+                formatter = Formatters::formatPing,
                 label = "Ping",
                 modifier = Modifier.weight(1f),
             )
@@ -698,7 +720,7 @@ fun HomeScreen(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Public IP", publicIpDisplay))
-                                Toast.makeText(context, "Public IP copied", Toast.LENGTH_SHORT).show()
+                                say("Public IP copied")
                             },
                             modifier = Modifier.size(24.dp),
                         ) {
@@ -1092,10 +1114,48 @@ private fun ringLabel(status: ConnectionStatus): String = when (status) {
 private fun StatTile(
     icon: ImageVector,
     iconTint: Color,
-    value: String,
+    /**
+     * The number to show, when it is a number. A Long rather than a String on
+     * purpose: a formatted String cannot be animated between values (there is no
+     * "half way between 1.2 MB/s and 2.8 MB/s" on screen), but the underlying
+     * counts can be. Pass null for values that are text ("—" before a session
+     * exists) and [text] is used instead.
+     */
+    count: Long? = null,
+    text: String? = null,
+    formatter: (Long) -> String = { it.toString() },
     label: String,
     modifier: Modifier = Modifier,
 ) {
+    // Only the *display* travels; the real value is whatever the state holds.
+    // This matters in this app specifically: the app's whole job is to report
+    // true numbers, so a counter that animates must land exactly on the measured
+    // value and never invent an intermediate reading that was never observed.
+    // It starts at the first value it sees, so opening Home does not count up
+    // from zero as if traffic had just started.
+    var shown by remember { mutableStateOf<Long?>(count) }
+    // Read outside LaunchedEffect: motion() is @Composable, and inside the
+    // effect it would be a composable call from a coroutine.
+    val numberMotion = motion().number
+    LaunchedEffect(count, numberMotion) {
+        val target = count
+        if (target == null) {
+            shown = null
+        } else if (shown == null) {
+            shown = target
+        } else {
+            // Long has no built-in VectorConverter, hence the explicit one; the
+            // counter still lands exactly on the measured value because the last
+            // frame is the target itself.
+            animate(
+                initialValue = (shown ?: target).toFloat(),
+                targetValue = target.toFloat(),
+                animationSpec = tween(numberMotion, easing = RivoEasing),
+            ) { value, _ -> shown = value.roundToLong() }
+        }
+    }
+    val display = shown?.let(formatter) ?: text.orEmpty()
+    val value = display
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp),
