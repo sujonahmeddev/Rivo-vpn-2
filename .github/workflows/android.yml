@@ -222,19 +222,35 @@ jobs:
           PY
           )"
           echo "Robolectric runtimes: $VERSION"
+          # This step is an optimisation, not a requirement: Gradle fetches the
+          # same jars itself if they are missing. So it must never be able to
+          # hold the job hostage, and a partial download must never be left
+          # behind where Robolectric would happily load a truncated jar (that is
+          # exactly how a run failed once with "Path is not a file").
+          #
+          # Budget: at most ~2 minutes per jar, no long retry ladder.
+          downloaded=0
           for V in $VERSION; do
             URL="https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$V/android-all-instrumented-$V.jar"
-            for attempt in 1 2 3 4 5; do
-              if curl -fsSL --retry 3 --retry-delay 5 --max-time 300 -o "$DIR/android-all-instrumented-$V.jar.part" "$URL"; then
+            if curl -fsSL --retry 1 --connect-timeout 10 --max-time 120 \
+                 -o "$DIR/android-all-instrumented-$V.jar.part" "$URL"; then
+              # A jar smaller than 20 MB is not a real android-all artifact.
+              size=$(stat -c%s "$DIR/android-all-instrumented-$V.jar.part")
+              if [ "$size" -gt 20000000 ]; then
                 mv "$DIR/android-all-instrumented-$V.jar.part" "$DIR/android-all-instrumented-$V.jar"
-                echo "downloaded $V ($(stat -c%s "$DIR/android-all-instrumented-$V.jar") bytes)"
-                break
+                echo "downloaded $V ($size bytes)"
+                downloaded=$((downloaded + 1))
+              else
+                echo "::warning::downloaded $V but it is only $size bytes; discarding"
+                rm -f "$DIR/android-all-instrumented-$V.jar.part"
               fi
-              echo "attempt $attempt for $V failed; retrying"
-              sleep $((attempt * 5))
-            done
+            else
+              echo "::warning::could not pre-download $V; Gradle will fetch it at test time"
+              rm -f "$DIR/android-all-instrumented-$V.jar.part"
+            fi
           done
-          ls -l "$DIR"
+          ls -l "$DIR" || true
+          echo "pre-downloaded $downloaded jar(s); this step is best-effort"
           echo "ROBOLECTRIC_DEPS_DIR=$DIR" >> "$GITHUB_ENV"
 
       - name: Ensure a debug keystore exists
@@ -281,6 +297,10 @@ jobs:
             app/build/reports/tests/testDebugUnitTest/
             app/build/test-results/testDebugUnitTest/
             app/build/reports/lint-results-debug.*
+            # A failing UI test can write a semantics dump here; the GitHub
+            # annotation truncates long messages, so the full tree is needed.
+            app/build/diag-*.txt
+            app/diag-*.txt
           if-no-files-found: ignore
           retention-days: 14
 
