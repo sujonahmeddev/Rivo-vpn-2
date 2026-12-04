@@ -50,7 +50,11 @@ class LogRepository(private val logDao: LogDao) {
         // leak and nothing to scrub.
         if (Redactor.isLockedSession()) return
         val safeMessage = Redactor.redact(message)
-        val safeTag = tag
+        // The tag is where the protocol hid in plain sight: "DNSTT+SSH", "SSH",
+        // "sing-box". Messages were scrubbed and the tag was not, so the name of
+        // the protocol still reached the ring. Route it through the same gate
+        // rather than trusting each caller to remember.
+        val safeTag = Redactor.safeTag(tag)
         val ts = System.currentTimeMillis()
         val entry = LogEntry(timestamp = ts, level = level, tag = safeTag, message = safeMessage)
         memoryRing.update { current ->

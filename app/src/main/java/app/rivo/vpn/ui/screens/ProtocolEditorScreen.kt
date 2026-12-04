@@ -46,12 +46,12 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -331,7 +331,7 @@ fun ProtocolEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
+                    RivoIconButton(
                         onClick = onBack,
                         modifier = Modifier.testTag("editor_back"),
                     ) {
@@ -489,7 +489,7 @@ fun ProtocolEditorScreen(
                         },
                         trailingIcon = if (isSecret) {
                             {
-                                IconButton(onClick = { showSecretKeys[spec.key] = !visible }) {
+                                RivoIconButton(onClick = { showSecretKeys[spec.key] = !visible }) {
                                     Icon(
                                         imageVector = if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                         contentDescription = if (visible) "Hide value" else "Show value",
@@ -674,7 +674,7 @@ private fun PasteLinkDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            RivoTextButton(
                 onClick = {
                     when (val result = ShareLinkCodec.parse(link, protocol)) {
                         is ShareLinkResult.Success -> onApply(link, null, result.config)
@@ -687,7 +687,7 @@ private fun PasteLinkDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = RivoColors.SecondaryText) }
+            RivoTextButton(onClick = onDismiss) { Text("Cancel", color = RivoColors.SecondaryText) }
         },
     )
 }

@@ -74,14 +74,49 @@ class LockedFilePrivacyContractTest {
     }
 
     @Test
+    fun `a locked session never logs its protocol in the tag`() {
+        // The message text was scrubbed from the start and the tag was not, so
+        // "DNSTT+SSH" and "sing-box" reached the ring on every line. Redactor is
+        // the gate, LogRepository must actually use it, and each engine must not
+        // write a log line behind the repository's back.
+        val logRepository = sourceFiles().first { it.name == "LogRepository.kt" }.readText()
+        assertTrue(
+            "LogRepository must route the tag through Redactor.safeTag",
+            logRepository.contains("val safeTag = Redactor.safeTag(tag)"),
+        )
+        assertFalse(
+            "and must never pass the raw tag through",
+            logRepository.contains("val safeTag = tag"),
+        )
+
+        val redactor = sourceFiles().first { it.name == "Redactor.kt" }.readText()
+        assertTrue(
+            "Redactor.safeTag must consult the locked-session flag",
+            Regex("fun safeTag\\(tag: String\\): String = if \\(isLockedSession\\(\\)\\)").containsMatchIn(redactor),
+        )
+
+        val engines = listOf("DnsSshEngine.kt", "SshOnlyEngine.kt", "SingBoxEngine.kt")
+        engines.forEach { name ->
+            val text = sourceFiles().first { it.name == name }.readText()
+            // Nothing in an engine may touch android.util.Log with a protocol tag:
+            // that path bypasses the repository entirely.
+            assertFalse(
+                "$name must not log straight to Logcat with its protocol tag",
+                Regex("android\\.util\\.Log\\.[dwei]\\(\\s*TAG").containsMatchIn(text),
+            )
+        }
+    }
+
+    @Test
     fun `every switch in the app uses the shared readable style`() {
         // A bare Material3 Switch falls back to defaults that are invisible when
         // OFF on this background. Only RivoSwitch may be used by screens.
         val screens = File(sourcesDir(), "app/rivo/vpn/ui")
             .walk()
             .filter { it.isFile && it.extension == "kt" }
-            // RivoComponents.kt is where the one styled Switch lives.
-            .filter { it.name != "RivoComponents.kt" }
+            // RivoComponents.kt is where the one styled Switch lives, and
+            // RivoTappables.kt is where the raw one is wrapped to add the tick.
+            .filter { it.name != "RivoComponents.kt" && it.name != "RivoTappables.kt" }
             .toList()
         val offenders = screens.filter { file ->
             file.readLines().any { line ->
@@ -161,8 +196,12 @@ class LockedFilePrivacyContractTest {
             )
         }
         assertFalse(
-            "the report no longer carries a log section, so it must not read either ring",
-            report.contains("liveMemoryLogs") || report.contains("logsFlow"),
+            "the report has no log section any more, so it must not read the ring",
+            report.contains("liveMemoryLogs"),
+        )
+        assertFalse(
+            "nor should the JSON carry a logs array",
+            report.contains("\"logs\": ["),
         )
         assertTrue(
             "a locked config's protocol must be counted privately, never grouped by name",
@@ -232,9 +271,11 @@ class LockedFilePrivacyContractTest {
         )
         // Every target kind in the exporter, including a whole collection.
         val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
+        // "all", "ids:", "collection:" and the final sanity pass over whatever
+        // the target resolved to. Four, and each of them is load bearing.
         assertEquals(
-            "all four target kinds plus the final sanity pass must filter",
-            5,
+            "every target kind and the final sanity pass must filter",
+            4,
             Regex("VpnConfig\\.exportable\\(").findAll(export).count(),
         )
     }

@@ -26,10 +26,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,7 +80,7 @@ fun HistoryScreen(
             subtitle = "${history.size} sessions",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showClearDialog = true }) {
+                RivoIconButton(onClick = { showClearDialog = true }) {
                     Icon(
                         imageVector = Icons.Filled.DeleteSweep,
                         contentDescription = "Clear history",
@@ -206,7 +206,7 @@ fun HistoryScreen(
             title = { Text("Clear connection history?", fontWeight = FontWeight.Bold) },
             text = { Text("All recorded sessions will be deleted from this device.") },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         scope.launch { graph.historyRepository.clearAll() }
                         showClearDialog = false
@@ -216,7 +216,7 @@ fun HistoryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                RivoTextButton(onClick = { showClearDialog = false }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },

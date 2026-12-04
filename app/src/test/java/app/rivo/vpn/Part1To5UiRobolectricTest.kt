@@ -166,12 +166,16 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithText("Edit").fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Rename").fetchSemanticsNodes().isEmpty())
-        composeRule.onNodeWithText("Export").assertIsDisplayed()
+        // Export is gone too now: a file its sender locked is used, never passed
+        // on. The menu has no action for it at all, rather than a disabled one -
+        // the old test asserted the opposite, which is the bug that shipped.
+        assertTrue(
+            "a locked file must have no Export action",
+            composeRule.onAllNodesWithText("Export").fetchSemanticsNodes().isEmpty(),
+        )
 
-        // Dismiss menu & open detail sheet
-        composeRule.onNodeWithText("Export").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("top_bar_back").performClick()
+        // Dismiss menu, then open the detail sheet.
+        composeRule.onNodeWithTag("config_menu_ui-locked-1").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("config_card_ui-locked-1").performClick()

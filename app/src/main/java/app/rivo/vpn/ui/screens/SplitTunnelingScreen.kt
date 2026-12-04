@@ -20,7 +20,8 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import app.rivo.vpn.ui.theme.rememberRivoTap
+import app.rivo.vpn.ui.components.RivoRadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -220,14 +221,18 @@ private fun RoutingModeRadioRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val tap = rememberRivoTap()
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = {
+                tap()
+                onClick()
+            })
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(
+        RivoRadioButton(
             selected = selected,
             onClick = onClick,
             colors = RadioButtonDefaults.colors(selectedColor = RivoColors.PrimaryPurple),

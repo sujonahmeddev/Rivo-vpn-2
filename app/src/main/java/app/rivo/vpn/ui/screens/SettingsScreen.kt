@@ -60,19 +60,20 @@ import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.rivo.vpn.ui.theme.rememberRivoTap
+import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
+import app.rivo.vpn.ui.components.RivoRadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -534,7 +535,7 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                IconButton(
+                                RivoIconButton(
                                     onClick = {
                                         val removed = presets.filterNot { it.id == preset.id }
                                         presets = removed
@@ -605,7 +606,7 @@ fun SettingsScreen(
                     )
 
                     val canSave = exportMessage.trim().isNotEmpty() || exportLink.trim().isNotEmpty()
-                    Button(
+                    RivoButton(
                         onClick = {
                             val preset = MessagePreset(
                                 id = editingPresetId
@@ -842,7 +843,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showEncryptionDetails = false }) {
+                RivoTextButton(onClick = { showEncryptionDetails = false }) {
                     Text("Close", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -896,7 +897,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTransportDetails = false }) {
+                RivoTextButton(onClick = { showTransportDetails = false }) {
                     Text("Close", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -933,7 +934,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showStorageDetails = false }) {
+                RivoTextButton(onClick = { showStorageDetails = false }) {
                     Text("Close", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -967,7 +968,7 @@ fun SettingsScreen(
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(
+                            RivoRadioButton(
                                 selected = settings.dns == ip,
                                 onClick = {
                                     customDns = ip
@@ -989,7 +990,7 @@ fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    RivoButton(
                         onClick = {
                             val clean = customDns.trim()
                             if (clean.isNotEmpty()) {
@@ -1004,7 +1005,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showDnsDialog = false }) {
+                RivoTextButton(onClick = { showDnsDialog = false }) {
                     Text("Done", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -1040,7 +1041,7 @@ fun SettingsScreen(
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(
+                            RivoRadioButton(
                                 selected = settings.mtu == valMtu,
                                 onClick = {
                                     customMtu = valMtu.toString()
@@ -1066,7 +1067,7 @@ fun SettingsScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    RivoButton(
                         onClick = {
                             val parsed = customMtu.trim().toIntOrNull()
                             if (parsed == null) {
@@ -1084,7 +1085,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showMtuDialog = false }) {
+                RivoTextButton(onClick = { showMtuDialog = false }) {
                     Text("Done", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -1117,7 +1118,7 @@ fun SettingsScreen(
                                 .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(
+                            RivoRadioButton(
                                 selected = settings.connectTimeoutSeconds == sec,
                                 onClick = {
                                     customSec = sec.toString()
@@ -1140,7 +1141,7 @@ fun SettingsScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    RivoButton(
                         onClick = {
                             val parsed = customSec.trim().toIntOrNull()
                             if (parsed == null) {
@@ -1158,7 +1159,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTimeoutDialog = false }) {
+                RivoTextButton(onClick = { showTimeoutDialog = false }) {
                     Text("Done", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -1192,7 +1193,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         val set = rawSsids.split(',')
                             .map { it.trim() }
@@ -1206,7 +1207,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSsidsDialog = false }) {
+                RivoTextButton(onClick = { showSsidsDialog = false }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1224,7 +1225,7 @@ fun SettingsScreen(
                 Text("Delete all recorded sessions from this device?")
             },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         scope.launch { graph.historyRepository.clearAll() }
                         showClearHistoryDialog = false
@@ -1234,7 +1235,7 @@ fun SettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearHistoryDialog = false }) {
+                RivoTextButton(onClick = { showClearHistoryDialog = false }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1289,6 +1290,7 @@ private fun SettingsAccordion(
         label = "accordionChevron",
     )
     val headerInteraction = remember { MutableInteractionSource() }
+    val accordionTap = rememberRivoTap()
     Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier
@@ -1296,6 +1298,7 @@ private fun SettingsAccordion(
                 .clip(RoundedCornerShape(18.dp))
                 .pressFeedback(headerInteraction, pressedScale = 0.99f)
                 .clickable(interactionSource = headerInteraction, indication = null) {
+                    accordionTap()
                     onToggle(section)
                 }
                 .testTag(testTag),
@@ -1467,11 +1470,15 @@ private fun SettingsNavRow(
     onClick: () -> Unit,
     testTag: String? = null,
 ) {
+    val tap = rememberRivoTap()
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-            .clickable(onClick = onClick)
+            .clickable(onClick = {
+                tap()
+                onClick()
+            })
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -28,13 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.Checkbox
+import app.rivo.vpn.ui.components.RivoCheckbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -64,6 +64,7 @@ import app.rivo.vpn.ui.components.EmptyState
 import app.rivo.vpn.ui.components.ProtocolBadge
 import app.rivo.vpn.ui.components.RivoGradientPillButton
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.theme.rememberRivoTap
 import app.rivo.vpn.ui.theme.RivoColors
 import kotlinx.coroutines.flow.map
 
@@ -172,7 +173,7 @@ fun ExportSelectionScreen(
                         fontSize = 13.sp,
                         modifier = Modifier.testTag("export_selection_count"),
                     )
-                    TextButton(
+                    RivoTextButton(
                         onClick = {
                             selectedIds = if (allSelected) {
                                 emptySet()
@@ -259,6 +260,7 @@ private fun ExportSelectableConfigCard(
     onToggle: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val cardTap = rememberRivoTap()
     val isPressed by interactionSource.collectIsPressedAsState()
     val highlighted = selected || isPressed
 
@@ -287,7 +289,10 @@ private fun ExportSelectableConfigCard(
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = RivoColors.PrimaryPurple),
-                onClick = onToggle,
+                onClick = {
+                    cardTap()
+                    onToggle()
+                },
             )
             .testTag("export_config_card_${config.id}"),
         shape = RoundedCornerShape(18.dp),
@@ -301,7 +306,7 @@ private fun ExportSelectableConfigCard(
                 .padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Checkbox(
+            RivoCheckbox(
                 checked = selected,
                 onCheckedChange = { onToggle() },
                 colors = CheckboxDefaults.colors(

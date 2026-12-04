@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,7 +75,7 @@ fun CollectionDetailScreen(
             subtitle = "${members.size} configuration(s)",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { onOpenExport("collection:$collectionId") }) {
+                RivoIconButton(onClick = { onOpenExport("collection:$collectionId") }) {
                     Icon(
                         imageVector = Icons.Filled.Upload,
                         contentDescription = "Export collection",
@@ -153,7 +153,7 @@ fun CollectionDetailScreen(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
-                            IconButton(
+                            RivoIconButton(
                                 onClick = {
                                     scope.launch {
                                         graph.configRepository.moveToCollection(listOf(cfg.id), null)

@@ -41,19 +41,19 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import app.rivo.vpn.ui.components.RivoFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import app.rivo.vpn.ui.components.RivoIconButton
+import app.rivo.vpn.ui.components.RivoOutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -598,7 +598,7 @@ fun ExportScreen(
                                         .testTag("export_recipient_input"),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Button(
+                                RivoButton(
                                     onClick = {
                                         val normalized = DeviceTokenCodec.normalize(recipientInput)
                                         when {
@@ -663,7 +663,7 @@ fun ExportScreen(
                                                     color = RivoColors.PrimaryPurpleDark,
                                                     modifier = Modifier.weight(1f),
                                                 )
-                                                IconButton(
+                                                RivoIconButton(
                                                     onClick = { recipients = recipients.filterNot { it == token } },
                                                     modifier = Modifier.testTag("export_remove_recipient_$index"),
                                                 ) {
@@ -694,7 +694,7 @@ fun ExportScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 EXPIRY_PRESETS.forEach { (days, label) ->
-                                    FilterChip(
+                                    RivoFilterChip(
                                         selected = expiryDays == days,
                                         enabled = !expiryLockedBySender,
                                         onClick = { expiryDays = days },
@@ -705,7 +705,7 @@ fun ExportScreen(
                                         ),
                                     )
                                 }
-                                FilterChip(
+                                RivoFilterChip(
                                     selected = expiryDays !in EXPIRY_PRESET_DAYS,
                                     enabled = !expiryLockedBySender,
                                     onClick = { showCustomExpiryDialog = true },
@@ -1044,12 +1044,12 @@ fun ExportScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(
+                        RivoButton(
                             onClick = {
-                                if (writing || launchingSaf) return@Button
+                                if (writing || launchingSaf) return@RivoButton
                                 if (passwordProtectEnabled && password.length < 6) {
                                     passwordError = "Password must be at least 6 characters"
-                                    return@Button
+                                    return@RivoButton
                                 }
                                 val suggested = deriveExportFileName(fileTitle)
                                 launchingSaf = true
@@ -1092,12 +1092,12 @@ fun ExportScreen(
                             }
                         }
 
-                        OutlinedButton(
+                        RivoOutlinedButton(
                             onClick = {
-                                if (writing || launchingSaf) return@OutlinedButton
+                                if (writing || launchingSaf) return@RivoOutlinedButton
                                 if (passwordProtectEnabled && password.length < 6) {
                                     passwordError = "Password must be at least 6 characters"
-                                    return@OutlinedButton
+                                    return@RivoOutlinedButton
                                 }
                                 writing = true
                                 exportErrorMessage = null
@@ -1274,7 +1274,7 @@ private fun CustomExpiryDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            RivoTextButton(
                 onClick = {
                     val days = daysInput.toIntOrNull()
                     if (days == null || days < 1 || days > MAX_EXPIRY_DAYS) {
@@ -1290,7 +1290,7 @@ private fun CustomExpiryDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            RivoTextButton(onClick = onDismiss) {
                 Text("Cancel", color = RivoColors.SecondaryText)
             }
         },

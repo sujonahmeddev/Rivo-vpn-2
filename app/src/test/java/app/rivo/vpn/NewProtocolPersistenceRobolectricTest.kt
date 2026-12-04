@@ -348,6 +348,7 @@ class NewProtocolPersistenceRobolectricTest {
                 RivoDatabase.MIGRATION_3_4,
                 RivoDatabase.MIGRATION_4_5,
                 RivoDatabase.MIGRATION_5_6,
+                RivoDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()

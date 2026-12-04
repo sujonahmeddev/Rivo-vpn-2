@@ -129,6 +129,13 @@ object Redactor {
      */
     fun safeTagForLocked(): String = "Tunnel"
 
+    /**
+     * The tag a log line may carry. Engines pass their protocol name, which is
+     * the one field a scrubber was never pointed at, so while a locked file is
+     * active the tag becomes a word that names nothing.
+     */
+    fun safeTag(tag: String): String = if (isLockedSession()) safeTagForLocked() else tag
+
     private fun collectLockedLiterals(
         config: VpnConfig,
         extraLiterals: Collection<String>,

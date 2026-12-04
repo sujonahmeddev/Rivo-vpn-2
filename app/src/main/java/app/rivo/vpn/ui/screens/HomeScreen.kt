@@ -61,7 +61,8 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.theme.rememberRivoTap
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -133,6 +134,8 @@ fun HomeScreen(
     val say = rememberSayer()
 
     val connState by graph.connectionStateHolder.state.collectAsStateWithLifecycle()
+    // One handle for every hand-drawn surface on this screen (see rivoTappable).
+    val rowTap = rememberRivoTap()
     val throughputSamples by graph.connectionStateHolder.throughputSamples.collectAsStateWithLifecycle()
     val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(
         initialValue = app.rivo.vpn.core.model.AppSettings()
@@ -296,7 +299,7 @@ fun HomeScreen(
                     color = RivoColors.SecondaryText,
                 )
             }
-            IconButton(
+            RivoIconButton(
                 onClick = onOpenSettingsTab,
                 modifier = Modifier.testTag("home_settings_button"),
             ) {
@@ -498,7 +501,10 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onOpenConfigsTab)
+                .clickable(onClick = {
+                    rowTap()
+                    onOpenConfigsTab()
+                })
                 .testTag("home_selected_config_row"),
             shape = RoundedCornerShape(18.dp),
             color = RivoColors.Card,
@@ -697,7 +703,7 @@ fun HomeScreen(
                 value = publicIpDisplay,
                 trailingContent = if (canCopyIp) {
                     {
-                        IconButton(
+                        RivoIconButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Public IP", publicIpDisplay))
@@ -755,7 +761,10 @@ fun HomeScreen(
                 fontSize = 13.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenHistory)
+                    .clickable(onClick = {
+                        rowTap()
+                        onOpenHistory()
+                    })
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
@@ -921,6 +930,7 @@ private fun GlowingRingButton(
     }
 
     val interactionSource = remember { MutableInteractionSource() }
+    val ringTap = rememberRivoTap()
 
     Box(
         modifier = Modifier
@@ -929,7 +939,13 @@ private fun GlowingRingButton(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    // The ring is the app's biggest target, and the only one whose
+                    // whole job is to be pressed: it answers with a tick and an
+                    // inward squeeze, never a ripple.
+                    ringTap()
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {

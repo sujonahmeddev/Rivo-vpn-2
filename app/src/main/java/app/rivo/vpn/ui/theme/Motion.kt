@@ -13,11 +13,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import app.rivo.vpn.ui.sound.rememberTapFeedback
 
 /**
  * One place that decides how long anything in this app is allowed to move.
@@ -144,4 +149,55 @@ suspend fun popIn(
     }
     animatable.snapTo(from)
     animatable.animateTo(1f, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy))
+}
+
+/**
+ * A tap on a surface that already has its own `clickable`: adds the tick and the
+ * press dip without changing the gesture or the ripple.
+ *
+ * Used by rows, cards and chips that draw themselves instead of using a Material
+ * button. The tap sound is asked for here rather than at each call site, so the
+ * "every tap answers" rule holds for hand-drawn surfaces too.
+ */
+fun Modifier.rivoTappable(
+    interactionSource: MutableInteractionSource,
+    pressedScale: Float = 0.98f,
+): Modifier = this.pressFeedback(interactionSource, pressedScale)
+
+/**
+ * The rest of a tap for a hand-drawn surface: a tick, and a hint of movement.
+ *
+ * Call it from the `onClick` of a `.clickable` whose interaction source is the
+ * one passed to [rivoTappable]; together they are the whole response.
+ */
+@Composable
+fun rememberRivoTap(): () -> Unit = rememberTapFeedback()
+
+/**
+ * Lets a screen's own content arrive instead of appearing.
+ *
+ * A navigation transition only moves the *container*: when the incoming screen
+ * has already drawn its final state, the eye sees the container slide and the
+ * contents pop into place at the end of it, which is why transitions alone look
+ * cheap. A short rise plus a fade, starting a beat after the container lands,
+ * makes the contents look like they belong to the movement.
+ *
+ * One modifier, applied once per screen root, so a new screen gets it by
+ * including the same call rather than by remembering a list of durations.
+ */
+@Composable
+fun Modifier.screenEnter(): Modifier {
+    val settings = LocalMotion.current
+    if (!settings.enabled) return this
+    var appeared by remember { mutableStateOf(false) }
+    val progress by animateFloatAsState(
+        targetValue = if (appeared) 1f else 0f,
+        animationSpec = tween(durationMillis = settings.enter + 80, easing = RivoEasing),
+        label = "screenEnter",
+    )
+    LaunchedEffect(Unit) { appeared = true }
+    return this.graphicsLayer {
+        alpha = progress
+        translationY = (1f - progress) * 28f
+    }
 }

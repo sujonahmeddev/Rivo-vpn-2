@@ -22,9 +22,14 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -185,6 +190,40 @@ fun RivoAppShell(graph: AppGraph) {
     }
 }
 
+
+/**
+ * Gives one destination's contents their own arrival.
+ *
+ * Keyed on the route so it plays on every navigation into a screen, not once per
+ * activity, and drawn *inside* the container transition so the two movements
+ * combine: the container slides, its contents rise and fade a beat behind it.
+ */
+@Composable
+private fun ArrivingScreen(route: String?, content: @Composable () -> Unit) {
+    val motion = LocalMotion.current
+    if (!motion.enabled) {
+        content()
+        return
+    }
+    var arrived by remember(route) { mutableStateOf(false) }
+    val progress by animateFloatAsState(
+        targetValue = if (arrived) 1f else 0f,
+        animationSpec = tween(240, easing = RivoEasing),
+        label = "arrivingScreen",
+    )
+    LaunchedEffect(route) { arrived = true }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = progress
+                translationY = (1f - progress) * 26f
+            },
+    ) {
+        content()
+    }
+}
+
 @Composable
 private fun RivoAppShellContent(
     graph: AppGraph,
@@ -202,33 +241,76 @@ private fun RivoAppShellContent(
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in Routes.TAB_ROUTES
 
-    // How screens replace each other. Without this the NavHost swapped one full
-    // screen for another between frames, which is what made every tap feel like
-    // the app had restarted rather than navigated.
+    // How screens replace each other.
     //
-    // Three distinct movements, because they mean different things:
-    //   * a tab is a sideways peer -> short cross-fade, no direction to imply;
-    //   * going deeper is forward -> slide in from the right;
-    //   * coming back is undo   -> slide out to the right, slightly faster, so
-    //     "back" feels like retracing rather than a new arrival.
-    // All three collapse to zero duration when the user turned animations off.
+    // This is the part the user reported as broken - "I tap Configs and the
+    // screen is simply there". It was: both sides of a tab switch were a pure
+    // cross-fade between two screens with the same background colour, which reads
+    // as nothing happening. A cross-fade also cannot say *where* you went, and
+    // with no movement the eye has no thread to follow, so the change lands as a
+    // jump cut.
+    //
+    // Three movements now, each stating something different:
+    //   * a tab is a sideways peer -> the content slides a little in the
+    //     direction you travelled (right when the tab index grows) and fades,
+    //     so moving right feels like moving right;
+    //   * going deeper is forward -> a full-width slide in from the right with
+    //     the outgoing screen drifting back and dimming, the standard
+    //     "a new page is on top" gesture;
+    //   * coming back is undo -> the reverse, faster, so it reads as retracing.
+    // All of it collapses to zero duration when the user turned animations off.
     val motion = LocalMotion.current
     val moment = if (motion.enabled) 1 else 0
 
-    val tabEnter: EnterTransition = fadeIn(tween(180 * moment, easing = RivoEasing))
-    val tabExit: ExitTransition = fadeOut(tween(120 * moment, easing = RivoEasing))
+    // Which way a tab move goes. Read from the destination itself, so the
+    // animation matches the bottom bar's left-to-right order rather than being
+    // the same slide in both directions.
+    val tabOrder = listOf(Routes.HOME, Routes.CONFIGS, Routes.TOOLS, Routes.SETTINGS)
+    val enteringTabIndex = tabOrder.indexOf(backStackEntry?.destination?.route ?: Routes.HOME)
+    val previousTabIndex = remember { mutableIntStateOf(0) }
+    // +1 when moving right, -1 when moving left. Read during composition, before
+    // the transition lambdas run.
+    val tabDirection = when {
+        enteringTabIndex < 0 || previousTabIndex.intValue < 0 -> 1
+        enteringTabIndex >= previousTabIndex.intValue -> 1
+        else -> -1
+    }
+    LaunchedEffect(enteringTabIndex) {
+        if (enteringTabIndex >= 0) previousTabIndex.intValue = enteringTabIndex
+    }
 
-    val pushEnter: EnterTransition = slideInHorizontally(
-        animationSpec = tween(300 * moment, easing = RivoEasing),
-        initialOffsetX = { full -> full / 5 },
+    // A tab is a peer, not a child: a short sideways drift plus a fade. Full
+    // width would imply a hierarchy change; a quarter of the width reads as a
+    // step to the side.
+    val tabEnter: EnterTransition = slideInHorizontally(
+        animationSpec = tween(260 * moment, easing = RivoEasing),
+        initialOffsetX = { full -> (full / 4) * tabDirection },
     ) + fadeIn(tween(220 * moment, easing = RivoEasing))
-    val pushExit: ExitTransition = fadeOut(tween(160 * moment, easing = RivoEasing))
+    val tabExit: ExitTransition = slideOutHorizontally(
+        animationSpec = tween(200 * moment, easing = RivoEasing),
+        targetOffsetX = { full -> (-full / 5) * tabDirection },
+    ) + fadeOut(tween(170 * moment, easing = RivoEasing))
 
-    val popEnter: EnterTransition = fadeIn(tween(200 * moment, easing = RivoEasing))
+    // A new page on top: the incoming screen travels the whole width.
+    val pushEnter: EnterTransition = slideInHorizontally(
+        animationSpec = tween(320 * moment, easing = RivoEasing),
+        initialOffsetX = { full -> full },
+    ) + fadeIn(tween(180 * moment, easing = RivoEasing))
+    // The screen underneath steps back instead of vanishing, which is what makes
+    // the incoming page read as being above it.
+    val pushExit: ExitTransition = slideOutHorizontally(
+        animationSpec = tween(320 * moment, easing = RivoEasing),
+        targetOffsetX = { full -> -full / 8 },
+    ) + fadeOut(tween(320 * moment, easing = RivoEasing))
+
+    val popEnter: EnterTransition = slideInHorizontally(
+        animationSpec = tween(260 * moment, easing = RivoEasing),
+        initialOffsetX = { full -> -full / 8 },
+    ) + fadeIn(tween(200 * moment, easing = RivoEasing))
     val popExit: ExitTransition = slideOutHorizontally(
-        animationSpec = tween(240 * moment, easing = RivoEasing),
-        targetOffsetX = { full -> full / 5 },
-    ) + fadeOut(tween(200 * moment, easing = RivoEasing))
+        animationSpec = tween(260 * moment, easing = RivoEasing),
+        targetOffsetX = { full -> full },
+    ) + fadeOut(tween(240 * moment, easing = RivoEasing))
 
     val pendingImports by graph.pendingImportUris.collectAsStateWithLifecycle()
     val pendingByteImports by graph.pendingImportBytes.collectAsStateWithLifecycle()
@@ -328,13 +410,15 @@ private fun RivoAppShellContent(
                 enterTransition = { tabEnter },
                 exitTransition = { tabExit },
             ) {
-                HomeScreen(
-                    graph = graph,
-                    onOpenSettingsTab = { navigateToTab(navController, Routes.SETTINGS) },
-                    onOpenConfigsTab = { navigateToTab(navController, Routes.CONFIGS) },
-                    onOpenHistory = { navController.navigate(Routes.HISTORY) },
-                    modifier = Modifier.padding(innerPadding),
-                )
+                ArrivingScreen(route = Routes.HOME) {
+                    HomeScreen(
+                        graph = graph,
+                        onOpenSettingsTab = { navigateToTab(navController, Routes.SETTINGS) },
+                        onOpenConfigsTab = { navigateToTab(navController, Routes.CONFIGS) },
+                        onOpenHistory = { navController.navigate(Routes.HISTORY) },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
             }
 
             composable(
@@ -343,21 +427,23 @@ private fun RivoAppShellContent(
                 enterTransition = { tabEnter },
                 exitTransition = { tabExit },
             ) {
-                ConfigsScreen(
-                    graph = graph,
-                    onOpenAddVpn = { navController.navigate(Routes.ADD_VPN) },
-                    onOpenImportPicker = openImportPicker,
-                    onOpenExport = { target -> navController.navigate(Routes.export(target)) },
-                    onEditConfig = { id -> openEditorForId(navController, id) },
-                    onOpenQrScanner = { navigateSingleTop(Routes.QR_SCAN) },
-                    onImportLink = { link ->
-                        graph.enqueueImportLink(link)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Reading share link…")
-                        }
-                    },
-                    modifier = Modifier.padding(innerPadding),
-                )
+                ArrivingScreen(route = Routes.CONFIGS) {
+                    ConfigsScreen(
+                        graph = graph,
+                        onOpenAddVpn = { navController.navigate(Routes.ADD_VPN) },
+                        onOpenImportPicker = openImportPicker,
+                        onOpenExport = { target -> navController.navigate(Routes.export(target)) },
+                        onEditConfig = { id -> openEditorForId(navController, id) },
+                        onOpenQrScanner = { navigateSingleTop(Routes.QR_SCAN) },
+                        onImportLink = { link ->
+                            graph.enqueueImportLink(link)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Reading share link…")
+                            }
+                        },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
             }
 
             composable(
@@ -366,10 +452,12 @@ private fun RivoAppShellContent(
                 enterTransition = { tabEnter },
                 exitTransition = { tabExit },
             ) {
-                ToolsScreen(
-                    onOpenTool = { toolId -> navController.navigate(Routes.tool(toolId)) },
-                    modifier = Modifier.padding(innerPadding),
-                )
+                ArrivingScreen(route = Routes.TOOLS) {
+                    ToolsScreen(
+                        onOpenTool = { toolId -> navController.navigate(Routes.tool(toolId)) },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
             }
 
             composable(
@@ -378,14 +466,16 @@ private fun RivoAppShellContent(
                 enterTransition = { tabEnter },
                 exitTransition = { tabExit },
             ) {
-                SettingsScreen(
-                    graph = graph,
-                    onOpenPerApp = { navController.navigate(Routes.PER_APP) },
-                    onOpenSplitTunneling = { navController.navigate(Routes.SPLIT_TUNNELING) },
-                    onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
-                    onOpenAbout = { navController.navigate(Routes.ABOUT) },
-                    modifier = Modifier.padding(innerPadding),
-                )
+                ArrivingScreen(route = Routes.SETTINGS) {
+                    SettingsScreen(
+                        graph = graph,
+                        onOpenPerApp = { navController.navigate(Routes.PER_APP) },
+                        onOpenSplitTunneling = { navController.navigate(Routes.SPLIT_TUNNELING) },
+                        onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
+                        onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                        modifier = Modifier.padding(innerPadding),
+                    )
+                }
             }
 
             composable(Routes.PLUS_MENU) {
