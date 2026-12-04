@@ -31,6 +31,23 @@ object Redactor {
 
     private val activeLockedLiterals = AtomicReference<List<String>>(emptyList())
 
+    /**
+     * True for as long as a *locked* session is in play, independent of whether
+     * the literal list happens to be armed right now.
+     *
+     * The engines clear that list at the end of each attempt, which is right for
+     * scrubbing (a reconnect re-arms it) but wrong for deciding whether to record
+     * anything at all: it would let a locked session start logging again in the
+     * gaps. The VPN service owns this flag for the whole session instead.
+     */
+    private val lockedSession = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun setLockedSession(locked: Boolean) {
+        lockedSession.set(locked)
+    }
+
+    fun isLockedSession(): Boolean = lockedSession.get()
+
     fun isSensitiveKey(key: String): Boolean {
         if (key.equals("publicKey", ignoreCase = true) || key.equals("hostKeyFingerprint", ignoreCase = true)) {
             return false

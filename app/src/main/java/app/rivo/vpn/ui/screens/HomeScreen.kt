@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,7 +54,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Speed
@@ -122,7 +120,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(
     graph: AppGraph,
-    onOpenLogs: () -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenConfigsTab: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -299,28 +296,6 @@ fun HomeScreen(
                     color = RivoColors.SecondaryText,
                 )
             }
-            Box {
-                IconButton(
-                    onClick = onOpenLogs,
-                    modifier = Modifier.testTag("home_logs_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Notifications,
-                        contentDescription = "Logs",
-                        tint = RivoColors.PrimaryText,
-                    )
-                }
-                if (connState.status == ConnectionStatus.FAILED) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 10.dp, end = 10.dp)
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(RivoColors.Error),
-                    )
-                }
-            }
             IconButton(
                 onClick = onOpenSettingsTab,
                 modifier = Modifier.testTag("home_settings_button"),
@@ -348,7 +323,13 @@ fun HomeScreen(
         // 5.3 Status glass card
         // Never print the protocol for a locked configuration (see below); the
         // flag is read here because the subtitle text needs it.
-        val lockedActive = connState.activeLocked
+        //
+        // Read from the configuration when it is known, and from the state flag
+        // only as a fallback. The flag alone was not enough: every state setter
+        // defaults `locked` to false, and one failure path forgot to pass it, so a
+        // locked file could reach this screen looking ordinary and print its
+        // protocol. A file cannot forget what it is.
+        val lockedActive = selectedConfig?.locked == true || connState.activeLocked
         // Zero when the user turned animations off, so the card still appears and
         // disappears - it just does so instantly.
         val statusCardMotion = if (settings.animationsEnabled) 220 else 0
@@ -837,58 +818,6 @@ fun HomeScreen(
                         HorizontalDivider(color = RivoColors.Hairline)
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 5.10 Connection logs shortcut row
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onOpenLogs),
-            shape = RoundedCornerShape(18.dp),
-            color = RivoColors.Card,
-            border = BorderStroke(1.dp, RivoColors.Border),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(RivoColors.SoftPurple),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = null,
-                        tint = RivoColors.PrimaryPurple,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Connection logs",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = RivoColors.PrimaryText,
-                    )
-                    Text(
-                        text = "Live engine and tunnel events",
-                        fontSize = 12.sp,
-                        color = RivoColors.SecondaryText,
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open Logs",
-                    tint = RivoColors.SecondaryText,
-                )
             }
         }
 

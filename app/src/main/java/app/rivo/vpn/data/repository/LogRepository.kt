@@ -40,10 +40,17 @@ class LogRepository(private val logDao: LogDao) {
     fun error(tag: String, message: String) = log(LogLevel.ERROR, tag, message)
 
     fun log(level: LogLevel, tag: String, message: String) {
+        // A locked file writes no log at all.
+        //
+        // Scrubbing was the old rule, and it was not enough: the engine tags its
+        // lines with the protocol ("DNSTT+SSH", "sing-box"), the stage text names
+        // it again, and every scrubber had to be right about every phrasing. The
+        // user's rule is simpler and cannot be half-done - while a locked file is
+        // in play, nothing about the session is recorded, so there is no line to
+        // leak and nothing to scrub.
+        if (Redactor.isLockedSession()) return
         val safeMessage = Redactor.redact(message)
-        // While a locked configuration is in play the engine tag itself
-        // ("DNSTT+SSH") would name the protocol on every line.
-        val safeTag = if (Redactor.isLockedActive() && tag.contains("+")) "Tunnel" else tag
+        val safeTag = tag
         val ts = System.currentTimeMillis()
         val entry = LogEntry(timestamp = ts, level = level, tag = safeTag, message = safeMessage)
         memoryRing.update { current ->
@@ -64,5 +71,6 @@ class LogRepository(private val logDao: LogDao) {
 
     suspend fun clearAll() {
         logDao.clearAll()
+        memoryRing.value = emptyList()
     }
 }

@@ -5,20 +5,25 @@ import android.content.Context
 import android.content.pm.PackageManager
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.rivo.vpn.core.model.HistoryResult
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.CredentialCipher
 import app.rivo.vpn.data.db.RivoDatabase
 import app.rivo.vpn.data.prefs.SettingsDataStore
 import app.rivo.vpn.data.repository.ConfigRepository
+import app.rivo.vpn.data.repository.HistoryRepository
 import app.rivo.vpn.engine.EngineValidator
 import app.rivo.vpn.engine.dnstt.DnsttBinaryLocator
 import app.rivo.vpn.engine.dnstt.DnsttBinaryResult
 import app.rivo.vpn.service.BootReceiver
+import app.rivo.vpn.service.ConnectionStateHolder
 import app.rivo.vpn.service.RivoVpnService
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -136,4 +141,74 @@ class RivoPersistenceAndServiceRobolectricTest {
         )
         assertTrue(bootReceiverInfo.enabled)
     }
+    // ------------------------------------------------- history for locked files
+
+    @Test
+    fun `a locked session stores no protocol label, whichever caller forgets`() = runTest {
+        val repo = HistoryRepository(db.historyDao())
+        repo.recordSession(
+            configId = "locked-1",
+            configName = "free Internet",
+            // The caller *does* pass a protocol label, as the service used to.
+            protocolLabel = "DNSTT + SSH",
+            host = "[locked]",
+            startedAt = 1_000L,
+            durationSeconds = 7L,
+            bytesUp = 13_500L,
+            bytesDown = 5_300L,
+            result = HistoryResult.SUCCESS,
+            locked = true,
+        )
+        val row = repo.historyFlow.first().single()
+        assertEquals("", row.protocolLabel)
+        assertTrue("the row must remember that it was locked", row.locked)
+    }
+
+    @Test
+    fun `an ordinary session still records its protocol`() = runTest {
+        val repo = HistoryRepository(db.historyDao())
+        repo.recordSession(
+            configId = "cfg-1",
+            configName = "Office",
+            protocolLabel = "VLESS",
+            host = "edge.example.com",
+            startedAt = 1_000L,
+            durationSeconds = 60L,
+            bytesUp = 1L,
+            bytesDown = 2L,
+            result = HistoryResult.SUCCESS,
+        )
+        val row = repo.historyFlow.first().single()
+        assertEquals("VLESS", row.protocolLabel)
+        assertFalse(row.locked)
+    }
+
+    @Test
+    fun `a locked flag cannot be lost by a later state update`() {
+        val holder = ConnectionStateHolder()
+        holder.setConnecting(
+            configId = "locked-1",
+            configName = "free Internet",
+            host = "Protected",
+            protocol = VpnProtocol.DNSTT,
+            locked = true,
+        )
+        // setBlocked rebuilds the state and has no `locked` parameter; the repair
+        // is what keeps Home's protocol row hidden after a kill-switch block.
+        holder.setBlocked(message = "Kill switch active", configId = "locked-1", configName = "free Internet")
+        holder.markActiveLocked(true)
+        assertTrue(holder.state.value.activeLocked)
+
+        // And a real failure must carry it in the first place.
+        holder.setFailed(
+            "could not connect",
+            "locked-1",
+            "free Internet",
+            "Protected",
+            VpnProtocol.DNSTT,
+            true,
+        )
+        assertTrue(holder.state.value.activeLocked)
+    }
+
 }

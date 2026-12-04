@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Animation
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Autorenew
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CellTower
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
@@ -119,7 +118,6 @@ fun SettingsScreen(
     onOpenPerApp: () -> Unit,
     onOpenSplitTunneling: () -> Unit,
     onOpenDeviceAccess: () -> Unit,
-    onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -172,7 +170,6 @@ fun SettingsScreen(
     var showTimeoutDialog by remember { mutableStateOf(false) }
     var showSsidsDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
-    var showClearLogsDialog by remember { mutableStateOf(false) }
     var showEncryptionDetails by remember { mutableStateOf(false) }
     var showTransportDetails by remember { mutableStateOf(false) }
     var showStorageDetails by remember { mutableStateOf(false) }
@@ -744,20 +741,6 @@ fun SettingsScreen(
                 subtitle = null,
                 onClick = { showClearHistoryDialog = true },
             )
-            HorizontalDivider(color = RivoColors.Hairline)
-            SettingsNavRow(
-                icon = Icons.Filled.DeleteSweep,
-                title = "Clear logs",
-                subtitle = null,
-                onClick = { showClearLogsDialog = true },
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            SettingsNavRow(
-                icon = Icons.Filled.History,
-                title = "Open log viewer",
-                subtitle = null,
-                onClick = onOpenLogs,
-            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -767,22 +750,15 @@ fun SettingsScreen(
         SettingsAccordion(
             section = SettingsSection.DIAGNOSTICS,
             title = "Debug & diagnostics",
-            summary = "Logs, diagnostic report",
+            summary = "Diagnostic report",
             openSection = openSection,
             onToggle = ::toggle,
             testTag = "settings_section_diagnostics",
         ) {
             SettingsNavRow(
-                icon = Icons.Filled.BugReport,
-                title = "Debug logs",
-                subtitle = "Connection & engine logs",
-                onClick = onOpenLogs,
-            )
-            HorizontalDivider(color = RivoColors.Hairline)
-            SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "Export diagnostic report",
-                subtitle = sharing ?: "Device info, settings and logs — no credentials",
+                subtitle = sharing ?: "Device info and settings — no credentials",
                 onClick = { shareReport() },
                 testTag = "settings_diagnostic_report",
             )
@@ -1265,33 +1241,6 @@ fun SettingsScreen(
         )
     }
 
-    // Clear logs dialog
-    if (showClearLogsDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearLogsDialog = false },
-            containerColor = RivoColors.Card,
-            shape = RoundedCornerShape(22.dp),
-            title = { Text("Clear logs?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Delete stored logs from this device?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch { graph.logRepository.clearAll() }
-                        showClearLogsDialog = false
-                    },
-                ) {
-                    Text("Clear logs", color = RivoColors.Error, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearLogsDialog = false }) {
-                    Text("Cancel", color = RivoColors.SecondaryText)
-                }
-            },
-        )
-    }
 }
 
 /** Sections on the Settings screen; exactly one may be open at a time. */

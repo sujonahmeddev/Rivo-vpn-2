@@ -21,6 +21,9 @@ class HistoryRepository(private val historyDao: HistoryDao) {
                 bytesUp = entity.bytesUp,
                 bytesDown = entity.bytesDown,
                 result = runCatching { HistoryResult.valueOf(entity.result) }.getOrDefault(HistoryResult.STOPPED),
+                // A locked row has no label to show, even if an older build
+                // stored one: the flag, not the text, is the source of truth.
+                locked = entity.locked || entity.protocolLabel.isEmpty(),
             )
         }
     }
@@ -35,18 +38,25 @@ class HistoryRepository(private val historyDao: HistoryDao) {
         bytesUp: Long,
         bytesDown: Long,
         result: HistoryResult,
+        /**
+         * Set by the service when the session used a locked file. Its protocol is
+         * then not stored: the history screen is a screen the recipient opens,
+         * and naming the protocol there would undo the lock they were given.
+         */
+        locked: Boolean = false,
     ) {
         historyDao.insert(
             ConnectionHistoryEntity(
                 configId = configId,
                 configName = configName,
-                protocolLabel = protocolLabel,
+                protocolLabel = if (locked) "" else protocolLabel,
                 host = host,
                 startedAt = startedAt,
                 durationSeconds = durationSeconds.coerceAtLeast(0L),
                 bytesUp = bytesUp.coerceAtLeast(0L),
                 bytesDown = bytesDown.coerceAtLeast(0L),
                 result = result.name,
+                locked = locked,
             )
         )
     }

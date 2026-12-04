@@ -104,17 +104,6 @@ object DiagnosticReport {
                 add("  dns resolver configured: ${if (settings.dns.isBlank()) "default" else "custom"}")
                 add("")
             }
-            add("Recent logs (${logs.size}, redacted)")
-            if (logs.isEmpty()) {
-                add("  (no log entries)")
-            } else {
-                logs.forEach { entry ->
-                    add(
-                        "  ${Formatters.formatDateTime(entry.timestamp)} [${entry.level.name}] " +
-                            "${entry.tag}: ${entry.message}",
-                    )
-                }
-            }
         }
 
         val json = buildString {
@@ -127,13 +116,6 @@ object DiagnosticReport {
             append("\"insecureTls\": $insecureCount},\n")
             append("  \"storage\": {\"keystoreBacked\": ${facts.keystoreBacked}, ")
             append("\"seedPresent\": ${facts.seedPresent}, \"databaseBytes\": ${facts.databaseBytes}},\n")
-            append("  \"logs\": [\n")
-            logs.forEachIndexed { index, entry ->
-                val comma = if (index == logs.lastIndex) "" else ","
-                append("    {\"t\": ${entry.timestamp}, \"level\": \"${entry.level.name}\", ")
-                append("\"tag\": \"${entry.tag.escapeJson()}\", \"message\": \"${entry.message.escapeJson()}\"}$comma\n")
-            }
-            append("  ]\n")
             append("}\n")
         }
 

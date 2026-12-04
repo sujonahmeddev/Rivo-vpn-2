@@ -52,6 +52,14 @@ data class ConnectionHistoryEntity(
     val bytesUp: Long,
     val bytesDown: Long,
     val result: String,
+    /**
+     * True when the session used a file its sender locked.
+     *
+     * The protocol label of such a session is not stored at all (see
+     * HistoryRepository), and this column is what lets the screen say so instead
+     * of showing a blank badge.
+     */
+    val locked: Boolean = false,
 )
 
 @Entity(tableName = "connection_logs")

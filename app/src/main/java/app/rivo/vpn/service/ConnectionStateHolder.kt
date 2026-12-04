@@ -139,6 +139,18 @@ class ConnectionStateHolder {
         }
     }
 
+    /**
+     * Marks the configuration in play as locked *without* touching the status.
+     *
+     * Every setter used to carry its own `locked =` default of false, so any one
+     * of them that forgot the flag (a failure path did) silently re-enabled the
+     * protocol row on Home for a locked file. This is the repair that cannot be
+     * forgotten, and it is idempotent.
+     */
+    fun markActiveLocked(locked: Boolean) {
+        _state.update { if (it.activeLocked == locked) it else it.copy(activeLocked = locked) }
+    }
+
     fun clearErrorToDisconnected() {
         _state.update {
             if (it.status == ConnectionStatus.FAILED) {

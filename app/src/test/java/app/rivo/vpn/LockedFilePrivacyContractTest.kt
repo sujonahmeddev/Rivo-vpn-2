@@ -1,5 +1,6 @@
 package app.rivo.vpn
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,9 +160,9 @@ class LockedFilePrivacyContractTest {
                 report.contains(forbidden),
             )
         }
-        assertTrue(
-            "the report must read the already-redacted live log ring, never the raw DAO rows",
-            report.contains("liveMemoryLogs"),
+        assertFalse(
+            "the report no longer carries a log section, so it must not read either ring",
+            report.contains("liveMemoryLogs") || report.contains("logsFlow"),
         )
         assertTrue(
             "a locked config's protocol must be counted privately, never grouped by name",
@@ -209,35 +210,83 @@ class LockedFilePrivacyContractTest {
     }
 
     @Test
-    fun `a locked file never offers password, recipients or expiry controls`() {
+    fun `a locked file is never offered for export anywhere`() {
+        // The user's rule: a locked file is imported to be used, never passed on.
+        // There used to be a guard here that hid the password/recipients/expiry
+        // controls — it was the right idea in the wrong place, because the file
+        // could still reach the composer (and did, whenever the sender had set no
+        // expiry). The file now never gets that far.
+        val selection = sourceFiles().first { it.name == "ExportSelectionScreen.kt" }.readText()
+        assertTrue(
+            "the selection list must filter locked files out",
+            selection.contains("VpnConfig.exportable("),
+        )
+        val configs = sourceFiles().first { it.name == "ConfigsScreen.kt" }.readText()
+        assertTrue(
+            "the row menu must not offer Export for a locked file",
+            configs.contains("if (config.canBeExported)"),
+        )
+        assertTrue(
+            "bulk export must drop locked ids",
+            configs.contains(".filter { it.id in selectedIds && it.canBeExported }"),
+        )
+        // Every target kind in the exporter, including a whole collection.
         val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
-        val guardStart = export.indexOf("if (!expiryLockedBySender) {")
-        val guardEnd = export.indexOf("if (expiryLockedBySender) {", guardStart)
-        assertTrue("the three sender-owned controls must be behind one guard", guardStart > 0)
-        assertTrue("the guard must have a read-only counterpart", guardEnd > guardStart)
-        val guarded = export.substring(guardStart, guardEnd)
-        // Checking the tags is what makes this a contract: a later edit that moves
-        // a card out of the block fails here instead of shipping.
-        listOf(
-            "export_password_switch",
-            "export_password_input",
-            "export_recipient_input",
-            "export_expiry_summary",
-        ).forEach { tag ->
-            assertTrue("\"$tag\" must live inside the !expiryLockedBySender guard", guarded.contains(tag))
-        }
+        assertEquals(
+            "all four target kinds plus the final sanity pass must filter",
+            5,
+            Regex("VpnConfig\\.exportable\\(").findAll(export).count(),
+        )
     }
 
     @Test
-    fun `the sender's expiry is shown read-only instead`() {
-        val export = sourceFiles().first { it.name == "ExportScreen.kt" }.readText()
-        val guardStart = export.indexOf("if (expiryLockedBySender) {")
-        assertTrue("a read-only card must exist", guardStart > 0)
-        // A wide enough window to hold the whole card; a source contract that
-        // breaks because a comment above it grew is a flaky test, not a bug.
-        val block = export.substring(guardStart, (guardStart + 3000).coerceAtMost(export.length))
-        assertTrue("it must say whose expiry it is", block.contains("Sender's expiry"))
-        assertTrue("and that it cannot be changed", block.contains("cannot be changed"))
+    fun `the file writer refuses a locked config outright`() {
+        val format = File(sourcesDir(), "app/rivo/vpn/core/fileformat/RivoFileFormat.kt").readText()
+        assertTrue(
+            "RivoFileFormat.write must reject a locked config, so a caller that " +
+                "forgets a filter cannot leak one",
+            format.contains("require(configs.none { it.locked })"),
+        )
+    }
+
+    @Test
+    fun `a locked session records no log line, and there is no log viewer left`() {
+        val repo = File(sourcesDir(), "app/rivo/vpn/data/repository/LogRepository.kt").readText()
+        assertTrue(
+            "LogRepository must drop every line while a locked session is in play",
+            repo.contains("if (Redactor.isLockedSession()) return"),
+        )
+        val screens = File(sourcesDir(), "app/rivo/vpn/ui")
+            .walk()
+            .filter { it.isFile && it.extension == "kt" }
+            .map { it.name }
+            .toSet()
+        assertFalse("the Logs screen was removed", screens.contains("LogsScreen.kt"))
+        val nav = sourceFiles().first { it.name == "RivoNavHost.kt" }.readText()
+        assertFalse("no route may still point at a log viewer", nav.contains("Routes.LOGS"))
+        val home = sourceFiles().first { it.name == "HomeScreen.kt" }.readText()
+        assertFalse("Home must not link to a log viewer", home.contains("onOpenLogs"))
+        val settings = sourceFiles().first { it.name == "SettingsScreen.kt" }.readText()
+        assertFalse("Settings must not offer Debug logs", settings.contains("Debug logs"))
+        assertFalse("nor a log viewer row", settings.contains("Open log viewer"))
+    }
+
+    @Test
+    fun `a locked file shows its name and a padlock, never its protocol marker`() {
+        val configs = sourceFiles().first { it.name == "ConfigsScreen.kt" }.readText()
+        assertFalse(
+            "the 'DN' / 'VL' marker names the protocol, so it must not be printed for a locked file",
+            configs.contains("config.protocol.shortCode"),
+        )
+        assertTrue(
+            "a padlock takes its place",
+            configs.contains("if (config.locked) {") && configs.contains("Icons.Filled.Lock"),
+        )
+        val model = sourceFiles().first { it.name == "VpnConfig.kt" }.readText()
+        assertTrue(
+            "and the model offers a safe accessor for anything that must be printed",
+            model.contains("val safeProtocolLabel: String") && model.contains("val safeShortCode: String"),
+        )
     }
 
     @Test

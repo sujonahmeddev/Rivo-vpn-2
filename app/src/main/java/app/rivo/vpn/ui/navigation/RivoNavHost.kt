@@ -58,7 +58,6 @@ import app.rivo.vpn.ui.screens.ExportSelectionScreen
 import app.rivo.vpn.ui.screens.HistoryScreen
 import app.rivo.vpn.ui.screens.HomeScreen
 import app.rivo.vpn.ui.screens.ImportDialogHost
-import app.rivo.vpn.ui.screens.LogsScreen
 import app.rivo.vpn.ui.screens.PerAppRoutingScreen
 import app.rivo.vpn.ui.screens.PlusMenuScreen
 import app.rivo.vpn.ui.screens.ProtocolEditorScreen
@@ -331,7 +330,6 @@ private fun RivoAppShellContent(
             ) {
                 HomeScreen(
                     graph = graph,
-                    onOpenLogs = { navController.navigate(Routes.LOGS) },
                     onOpenSettingsTab = { navigateToTab(navController, Routes.SETTINGS) },
                     onOpenConfigsTab = { navigateToTab(navController, Routes.CONFIGS) },
                     onOpenHistory = { navController.navigate(Routes.HISTORY) },
@@ -385,7 +383,6 @@ private fun RivoAppShellContent(
                     onOpenPerApp = { navController.navigate(Routes.PER_APP) },
                     onOpenSplitTunneling = { navController.navigate(Routes.SPLIT_TUNNELING) },
                     onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
-                    onOpenLogs = { navController.navigate(Routes.LOGS) },
                     onOpenAbout = { navController.navigate(Routes.ABOUT) },
                     modifier = Modifier.padding(innerPadding),
                 )
@@ -637,13 +634,6 @@ private fun RivoAppShellContent(
                     graph = graph,
                     onBack = { navController.popBackStack() },
                     onOpenPerApp = { navController.navigate(Routes.PER_APP) },
-                )
-            }
-
-            composable(Routes.LOGS) {
-                LogsScreen(
-                    graph = graph,
-                    onBack = { navController.popBackStack() },
                 )
             }
 

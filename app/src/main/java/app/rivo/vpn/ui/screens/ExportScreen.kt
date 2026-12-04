@@ -129,6 +129,10 @@ fun ExportScreen(
     val scope = rememberCoroutineScope()
 
     var resolving by remember { mutableStateOf(true) }
+    // True when the target resolved to nothing because everything in it was
+    // locked. Kept in state, not in the effect, because the empty state is drawn
+    // during composition.
+    var lockedLeftOut by remember { mutableStateOf(false) }
     var resolvedLabel by remember { mutableStateOf("") }
     var resolvedConfigs by remember { mutableStateOf<List<VpnConfig>>(emptyList()) }
     var resolvedCollectionName by remember { mutableStateOf<String?>(null) }
@@ -222,7 +226,7 @@ fun ExportScreen(
         // Belt and braces: whatever the target said, nothing that was locked by
         // its sender may leave this screen.
         resolvedConfigs = VpnConfig.exportable(resolvedConfigs)
-        val lockedLeftOut = resolvedConfigs.isEmpty() && hasLocked
+        lockedLeftOut = resolvedConfigs.isEmpty() && hasLocked
 
         // A derived title (a config or collection name) must never land in a
         // locked file's filename, because that name is visible to anyone who
