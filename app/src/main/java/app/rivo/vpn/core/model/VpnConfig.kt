@@ -81,6 +81,33 @@ data class VpnConfig(
     val badgeLabel: String
         get() = if (locked) LOCKED_BADGE else protocol.badgeLabel(subtype)
 
+    /**
+     * The protocol, safe to print anywhere.
+     *
+     * A locked file was imported from someone else: its whole point is that the
+     * person holding it uses it and never learns — and never passes on — which
+     * protocol it speaks or where it points. Call sites that used to print
+     * `protocol.displayName` directly (the History badge, Home's details card,
+     * the log lines) each had to remember that rule, and most of them did not.
+     * Reading this instead makes forgetting impossible.
+     */
+    val safeProtocolLabel: String
+        get() = if (locked) LOCKED_BADGE else protocol.displayName
+
+    /** Short list marker ("DN", "VL"…). A locked file shows no marker at all. */
+    val safeShortCode: String
+        get() = if (locked) "" else protocol.shortCode
+
+    /**
+     * False for a file its sender locked.
+     *
+     * Such a file may be used but never passed on: forwarding it would hand the
+     * sender's credentials to someone the sender never chose. Every export path
+     * checks this before offering the file, and the exporter checks it again.
+     */
+    val canBeExported: Boolean
+        get() = !locked
+
     // ---------------------------------------------------------------------
     // DNSTT + SSH extras (unchanged keys)
     // ---------------------------------------------------------------------
@@ -232,6 +259,15 @@ data class VpnConfig(
     companion object {
         /** Neutral badge text for a locked configuration. */
         const val LOCKED_BADGE = "LOCKED"
+
+        /**
+         * Drops every locked file from a list that is about to be shared.
+         *
+         * Used by the export selection, the collection exporter and the config
+         * list's own "export" actions, so the rule is stated once instead of
+         * once per screen.
+         */
+        fun exportable(configs: List<VpnConfig>): List<VpnConfig> = configs.filter { it.canBeExported }
 
         const val EXTRA_NAMESERVER = "nameserver"
         const val EXTRA_PUBLIC_KEY = "publicKey"

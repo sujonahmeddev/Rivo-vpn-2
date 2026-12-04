@@ -80,7 +80,12 @@ fun ExportSelectionScreen(
     val configsState by graph.configRepository.configsFlow
         .map<List<VpnConfig>, List<VpnConfig>?> { it }
         .collectAsStateWithLifecycle(initialValue = null)
-    val configs = configsState.orEmpty()
+    // A locked file is imported to be *used*, never passed on: forwarding it
+    // would hand the sender's credentials to someone the sender never chose.
+    // It is therefore absent from this list altogether rather than shown and
+    // rejected at the end, so no tap can ever reach the exporter with one.
+    val configs = VpnConfig.exportable(configsState.orEmpty())
+    val hiddenLockedCount = configsState.orEmpty().size - configs.size
     val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(initialValue = AppSettings())
 
     var selectedIds by rememberSaveable { mutableStateOf(emptySet<String>()) }
@@ -88,7 +93,9 @@ fun ExportSelectionScreen(
 
     LaunchedEffect(configsState) {
         val loaded = configsState ?: return@LaunchedEffect
-        val validIds = loaded.mapTo(mutableSetOf()) { it.id }
+        // Only exportable ids may stay selected, so a file that was locked by a
+        // re-import while this screen was open cannot ride along.
+        val validIds = loaded.filter { it.canBeExported }.mapTo(mutableSetOf()) { it.id }
         val filtered = selectedIds.intersect(validIds)
         if (filtered.size != selectedIds.size) {
             selectedIds = filtered
@@ -131,13 +138,24 @@ fun ExportSelectionScreen(
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    EmptyState(
-                        icon = Icons.Filled.Upload,
-                        title = stringResource(R.string.export_select_empty_title),
-                        subtitle = stringResource(R.string.export_select_empty_subtitle),
-                        actionLabel = stringResource(R.string.export_select_empty_action),
-                        onAction = onOpenCustomSetup,
-                    )
+                    // "You have no configurations" would be a lie when the user
+                    // does have files — they are just all locked, and locked
+                    // files can never be passed on. Say which case this is.
+                    if (hiddenLockedCount > 0) {
+                        EmptyState(
+                            icon = Icons.Filled.Lock,
+                            title = stringResource(R.string.export_select_all_locked_title),
+                            subtitle = stringResource(R.string.export_select_all_locked_subtitle),
+                        )
+                    } else {
+                        EmptyState(
+                            icon = Icons.Filled.Upload,
+                            title = stringResource(R.string.export_select_empty_title),
+                            subtitle = stringResource(R.string.export_select_empty_subtitle),
+                            actionLabel = stringResource(R.string.export_select_empty_action),
+                            onAction = onOpenCustomSetup,
+                        )
+                    }
                 }
             } else {
                 Row(

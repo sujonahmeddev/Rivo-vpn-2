@@ -189,8 +189,10 @@ fun ConfigsScreen(
                 if (favoritesOnly && !cfg.favorite) return@filter false
                 if (q.isEmpty()) return@filter true
                 if (cfg.locked) {
-                    cfg.name.lowercase().contains(q) ||
-                        cfg.protocol.displayName.lowercase().contains(q)
+                    // Only the name. Matching on the protocol would let someone
+                    // find a locked file by guessing what it uses, which is the
+                    // one fact the sender locked away.
+                    cfg.name.lowercase().contains(q)
                 } else {
                     cfg.name.lowercase().contains(q) ||
                         cfg.host.lowercase().contains(q) ||
@@ -257,13 +259,24 @@ fun ConfigsScreen(
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = {
-                            selectedIds = filteredConfigs.map { it.id }.toSet()
+                            // "All" means all that can be shared; a locked file
+                            // stays in the list (the user needs to see it) but is
+                            // never swept into an export.
+                            selectedIds = filteredConfigs
+                                .filter { it.canBeExported }
+                                .map { it.id }
+                                .toSet()
                         }) {
                             Text("All", color = RivoColors.PrimaryPurpleDark, fontWeight = FontWeight.Bold)
                         }
                         IconButton(onClick = {
-                            if (selectedIds.isNotEmpty()) {
-                                onOpenExport("ids:${selectedIds.joinToString(",")}")
+                            // Guard at the source as well as in the exporter: a
+                            // locked file may be used but never passed on.
+                            val shareable = filteredConfigs
+                                .filter { it.id in selectedIds && it.canBeExported }
+                                .map { it.id }
+                            if (shareable.isNotEmpty()) {
+                                onOpenExport("ids:${shareable.joinToString(",")}")
                             }
                         }) {
                             Icon(
@@ -1318,12 +1331,24 @@ private fun ConfigItemCard(
                     .background(RivoColors.SoftPurple),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = config.protocol.shortCode,
-                    color = RivoColors.PrimaryPurpleDark,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 15.sp,
-                )
+                // Was `protocol.shortCode`: for a locked file that printed "DN",
+                // "VL", "SS"… which names the protocol the lock exists to hide.
+                // A locked file shows a padlock instead.
+                if (config.locked) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = RivoColors.PrimaryPurpleDark,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Text(
+                        text = config.safeShortCode,
+                        color = RivoColors.PrimaryPurpleDark,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -1434,7 +1459,12 @@ private fun ConfigItemCard(
                             DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; onRename() })
                             DropdownMenuItem(text = { Text("Duplicate") }, onClick = { showMenu = false; onDuplicate() })
                         }
-                        DropdownMenuItem(text = { Text("Export") }, onClick = { showMenu = false; onExport() })
+                        // A locked file has no Export action at all: it is used,
+                        // not forwarded, and a disabled item would only invite
+                        // the tap that cannot work.
+                        if (config.canBeExported) {
+                            DropdownMenuItem(text = { Text("Export") }, onClick = { showMenu = false; onExport() })
+                        }
                         DropdownMenuItem(
                             text = { Text("Delete", color = RivoColors.Error) },
                             onClick = { showMenu = false; onDelete() },

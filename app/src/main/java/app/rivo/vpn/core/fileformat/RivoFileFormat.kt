@@ -130,6 +130,14 @@ object RivoFileFormat {
     ): ByteArray {
         require(configs.isNotEmpty()) { "At least one configuration is required to export" }
 
+        // A file whose sender locked it may be used, never passed on. Screens
+        // already keep such a file out of every export path; this is the rule
+        // itself, at the one place every path funnels through, so a future
+        // caller cannot reintroduce the leak by forgetting a filter.
+        require(configs.none { it.locked }) {
+            "A locked configuration cannot be exported - it may be used but never passed on"
+        }
+
         val password = options.password
         if (password != null) {
             require(password.length >= MIN_PASSWORD_LENGTH) {

@@ -2,7 +2,6 @@ package app.rivo.vpn.ui.screens
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,7 +48,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -180,22 +178,25 @@ fun ExportScreen(
         lockFileEnabled = false
 
         val all = graph.configRepository.getAllConfigsOnce()
-        // A locked configuration may be used but never re-shared: exporting it again
-        // wrote a payload whose `locked` flag came from the switch alone, so an
-        // "unlocked" export of a locked config could leak protocol, host and
-        // credentials. Locked configs stay in, still locked, and are never re-exported
-        // as viewable.
+        // A locked configuration may be used but never re-shared, so it is not
+        // exportable at all. Every branch below filters it out; this second look
+        // at the resolved list is what actually decides, so a new target kind
+        // added later cannot silently skip the rule.
         val hasLocked = all.any { it.locked }
 
         when {
             target == "all" -> {
-                resolvedConfigs = all
-                resolvedLabel = "All configurations (${all.size})"
+                // Locked files are filtered out of every path, not just the
+                // selection list: a collection (or "all") that happens to hold
+                // one would otherwise carry it out in the same file.
+                val shareable = VpnConfig.exportable(all)
+                resolvedConfigs = shareable
+                resolvedLabel = "All configurations (${shareable.size})"
                 fileTitle = "Rivo backup"
             }
             target.startsWith("ids:") -> {
                 val ids = target.removePrefix("ids:").split(',').filter { it.isNotBlank() }.toSet()
-                val matched = all.filter { it.id in ids }
+                val matched = VpnConfig.exportable(all.filter { it.id in ids })
                 resolvedConfigs = matched
                 resolvedLabel = if (matched.size == 1) {
                     "Selected configuration"
@@ -207,7 +208,7 @@ fun ExportScreen(
             target.startsWith("collection:") -> {
                 val colId = target.removePrefix("collection:")
                 val col = graph.configRepository.getCollectionById(colId)
-                val matched = all.filter { it.collectionId == colId }
+                val matched = VpnConfig.exportable(all.filter { it.collectionId == colId })
                 resolvedConfigs = matched
                 resolvedCollectionName = col?.name
                 resolvedLabel = "Collection “${col?.name ?: "Collection"}” (${matched.size})"
@@ -218,6 +219,11 @@ fun ExportScreen(
                 resolvedLabel = "Selection"
             }
         }
+        // Belt and braces: whatever the target said, nothing that was locked by
+        // its sender may leave this screen.
+        resolvedConfigs = VpnConfig.exportable(resolvedConfigs)
+        val lockedLeftOut = resolvedConfigs.isEmpty() && hasLocked
+
         // A derived title (a config or collection name) must never land in a
         // locked file's filename, because that name is visible to anyone who
         // receives the file. The user may still type a name of their own below.
@@ -402,11 +408,20 @@ fun ExportScreen(
                             }
                         }
                         resolvedConfigs.isEmpty() -> {
+                            // Two very different nothings: a selection that
+                            // resolved to nothing, and a file the sender locked -
+                            // which the user *has*, and can still use, but can
+                            // never pass on.
                             Text(
-                                text = "Nothing to export — the selection resolved to zero configurations.",
-                                color = RivoColors.Error,
+                                text = if (lockedLeftOut) {
+                                    "Locked by its sender — this file works, but it cannot be exported or passed on."
+                                } else {
+                                    "Nothing to export — the selection resolved to zero configurations."
+                                },
+                                color = if (lockedLeftOut) RivoColors.SecondaryText else RivoColors.Error,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
+                                modifier = Modifier.testTag("export_locked_notice"),
                             )
                         }
                         else -> {

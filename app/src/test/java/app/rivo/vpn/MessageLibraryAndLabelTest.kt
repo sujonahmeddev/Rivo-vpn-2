@@ -143,7 +143,7 @@ class MessageLibraryAndLabelTest {
         // Locking hides the credentials, not the sender's own words: the notice
         // is the whole reason the file is being forwarded.
         val file = RivoFileFormat.write(
-            listOf(config(locked = true)),
+            listOf(config()),
             RivoExportOptions(
                 title = "Pack",
                 locked = true,

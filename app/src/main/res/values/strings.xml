@@ -24,6 +24,11 @@
     <string name="export_select_empty_action">Create Custom</string>
     <string name="export_select_action">Export</string>
     <string name="export_select_action_count">Export (%1$d)</string>
+    <!-- Shown when every saved configuration is a file its sender locked. Those
+         may be used but never passed on, so this list has nothing to offer; the
+         wording says so instead of claiming there are no configurations. -->
+    <string name="export_select_all_locked_title">Nothing here can be shared</string>
+    <string name="export_select_all_locked_subtitle">The configurations you have were locked by whoever sent them. They work, but they cannot be passed on.</string>
 
     <string name="export_filename_label">File name</string>
     <string name="export_filename_helper">Will be saved as %1$s</string>
