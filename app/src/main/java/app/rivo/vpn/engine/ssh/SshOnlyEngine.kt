@@ -59,7 +59,11 @@ class SshOnlyEngine(
         val startedAt = System.currentTimeMillis()
         if (config.protocol != VpnProtocol.SSH) {
             return@withContext EngineConnectResult.Failure(
-                "The SSH engine only handles SSH configurations (got ${config.protocol.displayName})"
+                if (config.locked) {
+                    "This configuration is not handled by the SSH engine"
+                } else {
+                    "The SSH engine only handles SSH configurations (got ${config.protocol.displayName})"
+                }
             )
         }
         if (config.locked) Redactor.setActiveLockedConfig(config)

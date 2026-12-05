@@ -539,6 +539,14 @@ private fun RivoAppShellContent(
                 val config = resolved
                 when {
                     !loaded -> Unit
+                    // A locked file has no editor. The DNSTT editor prints
+                    // "DNSTT + SSH" in its header unconditionally and its fields
+                    // are the credentials the lock exists to hide, so this route
+                    // must refuse before rendering either editor - not rely on
+                    // the card menus never offering the option.
+                    config != null && config.locked -> {
+                        LaunchedEffect(configId) { navController.popBackStack() }
+                    }
                     config == null -> {
                         // Row vanished (deleted elsewhere): fall back to the
                         // original DNSTT editor, which shows an empty form.
@@ -594,18 +602,32 @@ private fun RivoAppShellContent(
                 val rawProtocol = entry.arguments?.getString("protocol").orEmpty()
                 val protocol = VpnProtocol.fromStored(Uri.decode(rawProtocol)) ?: VpnProtocol.VLESS
                 val configId = Uri.decode(entry.arguments?.getString("configId").orEmpty())
-                ProtocolEditorScreen(
-                    graph = graph,
-                    protocol = protocol,
-                    configId = configId,
-                    onBack = { navController.popBackStack() },
-                    onSaved = {
-                        navController.popBackStack()
-                        scope.launch {
-                            snackbarHostState.showSnackbar("${protocol.displayName} configuration saved")
-                        }
-                    },
-                )
+                // Same rule as the editor above: a locked file is never opened
+                // for editing, whatever route asked for it. The protocol here
+                // comes from the route itself, so nothing in this branch can be
+                // allowed to render for a locked config.
+                var lockedTarget by remember(configId) { mutableStateOf(false) }
+                LaunchedEffect(configId) {
+                    lockedTarget = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        graph.configRepository.getConfigById(configId)?.locked == true
+                    }
+                }
+                if (lockedTarget) {
+                    LaunchedEffect(configId) { navController.popBackStack() }
+                } else {
+                    ProtocolEditorScreen(
+                        graph = graph,
+                        protocol = protocol,
+                        configId = configId,
+                        onBack = { navController.popBackStack() },
+                        onSaved = {
+                            navController.popBackStack()
+                            scope.launch {
+                                snackbarHostState.showSnackbar("${protocol.displayName} configuration saved")
+                            }
+                        },
+                    )
+                }
             }
 
             composable(Routes.DNSTT_SSH) {

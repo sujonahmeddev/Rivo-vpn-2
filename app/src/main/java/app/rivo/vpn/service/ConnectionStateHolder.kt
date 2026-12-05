@@ -34,7 +34,7 @@ class ConnectionStateHolder {
             activeConfigId = configId,
             activeConfigName = configName,
             activeHost = host,
-            activeProtocol = protocol,
+            activeProtocol = protocolFor(protocol, locked),
             activeLocked = locked,
         )
     }
@@ -55,7 +55,7 @@ class ConnectionStateHolder {
                 activeConfigId = configId,
                 activeConfigName = configName,
                 activeHost = host,
-                activeProtocol = protocol,
+                activeProtocol = protocolFor(protocol, locked),
                 activeLocked = locked,
             )
         }
@@ -89,12 +89,25 @@ class ConnectionStateHolder {
             activeConfigId = configId,
             activeConfigName = configName,
             activeHost = host,
-            activeProtocol = protocol,
+            activeProtocol = protocolFor(protocol, locked),
             activeLocked = locked,
             sessionStartedAt = startedAt,
             pingMs = initialPingMs,
         )
     }
+
+    /**
+     * The protocol to publish, given whether the file may be named.
+     *
+     * A locked session's protocol used to travel into [ConnectionState] and was
+     * only hidden by whichever screen remembered to check `activeLocked`. The
+     * badge on Home is the obvious one, but `activeProtocol` is a public field
+     * of a data class: anything reading it later - a new card, a log line, a
+     * future screen - would print it by default. Withholding it here means the
+     * value simply is not there to leak.
+     */
+    private fun protocolFor(protocol: VpnProtocol?, locked: Boolean): VpnProtocol? =
+        if (locked) null else protocol
 
     fun setDisconnecting() {
         _state.update { it.copy(status = ConnectionStatus.DISCONNECTING) }
@@ -120,7 +133,10 @@ class ConnectionStateHolder {
             activeConfigId = configId,
             activeConfigName = configName,
             activeHost = host,
-            activeProtocol = protocol ?: if (configId != null) VpnProtocol.DNSTT else null,
+            activeProtocol = protocolFor(
+                protocol ?: if (configId != null) VpnProtocol.DNSTT else null,
+                locked,
+            ),
             activeLocked = locked,
         )
     }
@@ -134,7 +150,15 @@ class ConnectionStateHolder {
                 activeConfigId = configId ?: prev.activeConfigId,
                 activeConfigName = configName ?: prev.activeConfigName,
                 activeHost = host ?: prev.activeHost,
-                activeProtocol = prev.activeProtocol ?: VpnProtocol.DNSTT,
+                // BLOCKED kept its predecessor's protocol and, failing that,
+                // assumed DNSTT - which named a protocol for a locked file that
+                // had never published one. `activeLocked` is carried through so
+                // a blocked locked session stays silent.
+                activeProtocol = protocolFor(
+                    prev.activeProtocol ?: VpnProtocol.DNSTT,
+                    prev.activeLocked,
+                ),
+                activeLocked = prev.activeLocked,
             )
         }
     }
@@ -148,7 +172,20 @@ class ConnectionStateHolder {
      * forgotten, and it is idempotent.
      */
     fun markActiveLocked(locked: Boolean) {
-        _state.update { if (it.activeLocked == locked) it else it.copy(activeLocked = locked) }
+        _state.update { current ->
+            if (current.activeLocked == locked) {
+                current
+            } else {
+                // Marking a session locked must also withdraw the protocol it is
+                // already carrying. Otherwise a session that started before the
+                // flag was set still has `activeProtocol` populated, and every
+                // `activeProtocol.displayName` call site keeps printing it.
+                current.copy(
+                    activeLocked = locked,
+                    activeProtocol = protocolFor(current.activeProtocol, locked),
+                )
+            }
+        }
     }
 
     fun clearErrorToDisconnected() {

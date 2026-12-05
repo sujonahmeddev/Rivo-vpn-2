@@ -196,9 +196,18 @@ fun ConfigsScreen(
                     cfg.name.lowercase().contains(q)
                 } else {
                     cfg.name.lowercase().contains(q) ||
-                        cfg.host.lowercase().contains(q) ||
-                        cfg.username.lowercase().contains(q) ||
-                        cfg.protocol.displayName.lowercase().contains(q) ||
+                        // Searching "dnstt", a host, or a username used to find
+                        // a locked file - each answers a question the lock exists
+                        // to refuse, and the screen never shows those fields. A
+                        // locked file matches on its name and comment only, which
+                        // is exactly what is visible on its card.
+                        (
+                            !cfg.locked && (
+                                cfg.host.lowercase().contains(q) ||
+                                    cfg.username.lowercase().contains(q) ||
+                                    cfg.protocol.displayName.lowercase().contains(q)
+                                )
+                            ) ||
                         cfg.comment.lowercase().contains(q)
                 }
             }

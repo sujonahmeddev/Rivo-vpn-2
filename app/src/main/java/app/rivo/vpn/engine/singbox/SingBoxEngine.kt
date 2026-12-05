@@ -82,8 +82,14 @@ class SingBoxEngine(
         val startedAt = clock()
         onStageChanged?.invoke("Validating configuration")
         if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
+            // The message reaches Home's status card, so a locked file must not
+            // be told which engine it uses - that names the protocol.
             return@withContext EngineConnectResult.Failure(
-                "${config.protocol.displayName} is handled by the built-in engine, not sing-box"
+                if (config.locked) {
+                    "This configuration is handled by the built-in engine"
+                } else {
+                    "${config.protocol.displayName} is handled by the built-in engine, not sing-box"
+                }
             )
         }
         if (config.locked) Redactor.setActiveLockedConfig(config)
@@ -120,7 +126,9 @@ class SingBoxEngine(
         val startupTimeoutMs = (timeoutOverrideMs ?: (config.timeout.toIntOrNull()?.times(1000) ?: 15_000))
             .coerceIn(3_000, 120_000)
 
-        onStageChanged?.invoke("Starting ${config.protocol.displayName} tunnel")
+        onStageChanged?.invoke(
+            if (config.locked) "Starting tunnel" else "Starting ${config.protocol.displayName} tunnel",
+        )
 
         logRepository.info(
             TAG,

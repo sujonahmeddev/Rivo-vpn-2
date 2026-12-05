@@ -427,4 +427,85 @@ class LockedFilePrivacyContractTest {
             themed.readText().contains("<monochrome android:drawable=\"@drawable/ic_launcher_monochrome\""),
         )
     }
+    @Test
+    fun `no engine or tool names the protocol of a locked config`() {
+        // The screen scan covers screens. The protocol also reaches a screen from
+        // the engines (failure and stage text are drawn on Home's status card)
+        // and from the Config Tester in Tools. Both leaked.
+        val offenders = mutableListOf<String>()
+        sourceFiles()
+            .filter {
+                it.name.endsWith("Engine.kt") ||
+                    it.name.endsWith("ConfigBuilder.kt") ||
+                    it.name.endsWith("ConfigTester.kt") ||
+                    it.name.endsWith("NetworkTools.kt")
+            }
+            .forEach { file ->
+                val lines = file.readLines()
+                lines.forEachIndexed { i, line ->
+                    if (!line.contains(".protocol.displayName")) return@forEachIndexed
+                    val window = lines.subList(maxOf(0, i - 6), i + 1).joinToString("\n")
+                    if (window.contains("locked")) return@forEachIndexed
+                    offenders += "${file.name}:${i + 1} -> ${line.trim()}"
+                }
+            }
+        assertTrue(
+            "these name a protocol without checking `locked`:\n" + offenders.joinToString("\n"),
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `a locked config is never opened in an editor`() {
+        // The DNSTT editor prints "DNSTT + SSH" in its header by construction and
+        // its fields are the credentials the lock exists to hide, so the routes
+        // must refuse before rendering either editor - not rely on the card menus
+        // never offering the option.
+        val nav = sourceFiles().first { it.name == "RivoNavHost.kt" }.readText()
+        assertTrue(
+            "the EDITOR_PATTERN destination must bail out for a locked config",
+            nav.contains("config != null && config.locked"),
+        )
+        assertTrue(
+            "the PROTOCOL_EDIT_PATTERN destination must bail out for a locked config",
+            nav.contains("var lockedTarget by remember"),
+        )
+    }
+
+    @Test
+    fun `search never matches a field a locked file does not show`() {
+        // Typing "dnstt", a host, or a username into the Configs search used to
+        // return a locked file - revealing exactly what its card hides.
+        val configs = sourceFiles().first { it.name == "ConfigsScreen.kt" }.readText()
+        listOf(
+            "cfg.host.lowercase()",
+            "cfg.username.lowercase()",
+            "cfg.protocol.displayName.lowercase()",
+        ).forEach { field ->
+            val idx = configs.indexOf(field)
+            assertTrue("expected the search to mention $field", idx >= 0)
+            val guarded = configs.substring(maxOf(0, idx - 400), idx).contains("!cfg.locked")
+            assertTrue("$field must sit inside the `!cfg.locked` guard", guarded)
+        }
+    }
+
+    @Test
+    fun `the connection state never carries the protocol of a locked session`() {
+        // Home's badge was guarded, but `activeProtocol` is a public field of a
+        // data class: any consumer could print it. The holder withholds it.
+        val holder = sourceFiles().first { it.name == "ConnectionStateHolder.kt" }.readText()
+        val assignments = Regex("activeProtocol = ([^,\n]+)").findAll(holder).map { it.groupValues[1] }.toList()
+        assertTrue("expected the holder to assign activeProtocol", assignments.isNotEmpty())
+        assignments.forEach { value ->
+            assertTrue(
+                "every activeProtocol assignment must go through protocolFor(); found: $value",
+                value.contains("protocolFor("),
+            )
+        }
+        assertTrue(
+            "markActiveLocked must withdraw an already-published protocol",
+            holder.contains("activeProtocol = protocolFor(current.activeProtocol, locked)"),
+        )
+    }
+
 }
