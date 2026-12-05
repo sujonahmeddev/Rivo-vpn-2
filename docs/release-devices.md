@@ -12,38 +12,35 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
-**সব জায়গায় স্পর্শের অনুভূতি।** আগে অ্যাপের অনেক জায়গায় কিছু চাপলে কোনো সাড়া মিলত না।
-এখন প্রতিটি বাটন, কার্ড, ট্যাব, সুইচ, ডায়ালগ আর লিস্ট আইটেম চাপলে ছোট করে দেবে এবং ফিরে
-আসবে, আর স্ক্রিন বদলালে হঠাৎ লাফ না দিয়ে ঢুকে আসবে। Settings → General → **Animations** থেকে বন্ধ করা যায়।
+**লক করা ফাইলের প্রোটোকল আর দেখা যাবে না — History-তেও না।** আগের ভার্সনে যে ফাইল কেউ লক করে
+পাঠিয়েছে, তার History সারিতে আর Home-এর Recent Connections-এ প্রোটোকলের নাম (যেমন
+`DNSTT + SSH`) দেখা যেত। ভুলটা পুরোনো: আগের বিল্ডগুলো History-তে প্রোটোকলের নাম লিখে রাখত,
+আর লক করা ফাইলের বেলায়ও একইভাবে লিখত। এখন History সারি তার নিজের লেখা নামের উপর ভরসা করে না —
+যে ফাইলটার কথা বলছে, সেটা এখন লকড কি না দেখে। অ্যাপ খোলার সময় পুরোনো সারিগুলোও একবার ঠিক
+করে নেওয়া হয়, তাই আপডেট করার পরেই ঠিক হয়ে যাবে।
 
-**Every touch answers.** Many places in the app used to give no response at all when
-tapped. Now every button, card, tab, switch, dialog and list item scales down and settles
-back, and screens glide in instead of jumping. Turn it off under Settings → General →
-**Animations**.
+**A locked file's protocol is no longer shown — not even in History.** In the previous
+version, the History row and Home's Recent Connections printed the protocol name (for
+example `DNSTT + SSH`) for a file its sender had locked. The mistake was old: earlier builds
+recorded the protocol name into the history row, including for locked files. A history row no
+longer trusts the text stored beside it — it asks whether the file it names is locked right
+now. Rows already on the phone are repaired once at startup, so updating is enough.
 
-**অ্যাপের নিজের শব্দ।** এখন স্পর্শে ছোট tick, সংযোগ হলে একটি সংকেত এবং ব্যর্থ হলে অন্য একটি
-সংকেত বাজে। শব্দগুলো এই অ্যাপের জন্যই বানানো — কোনো লাইসেন্স নেই, কোনো ইন্টারনেট লাগে না।
-শব্দের সাথে হাত কাঁপুনিও মেলে। ফোন silent বা vibrate মোডে থাকলে অ্যাপ নিজেই শব্দ বন্ধ রাখে।
+**আরও তিনটি জায়গা বন্ধ।** Collection-এর ভেতরের ছোট টাইল প্রোটোকলের দুই অক্ষর দেখাত, ফাইল সেভ
+করার পরের বার্তা ও এডিটরের লগ প্রোটোকলের নাম নিত, আর সার্ভিস নিজের সিদ্ধান্তে লক ফ্ল্যাগটা
+আবার যাচাই করে না। তিনটিই এখন লক-সচেতন।
 
-**The app has a voice.** A short tick on touch, one tone when the tunnel comes up, a
-different one when it fails. The sounds are made for this app — no licence, no network.
-Haptics match them. In silent or vibrate mode the app stays quiet on its own.
+**Three more closed.** The small tile inside a Collection showed the protocol's two letters,
+the save confirmation and the editor's log line named the protocol, and the service did not
+re-check the lock flag on its own paths. All three now respect the lock.
 
-**আলাদা করে বন্ধ করা যায়।** Settings → General-এ **Sound effects** ও **Haptic feedback**
-আলাদা আলাদা বন্ধ করা যায়; **Sound on connect** ও **Sound on failure**-এরও নিজস্ব সুইচ আছে। নোটিফিকেশনেও আলাদা চ্যানেল: সংযোগের
-অবস্থা চুপচাপ, আর সতর্কতা শব্দ ও কাঁপনসহ।
+**প্রোটোকল লুকানোই থাকে — অন্যান্য জিনিস অপরিবর্তিত।** সংযোগ, গতি, ব্যাটারি, ট্রানজিশন আর
+স্পর্শের শব্দ আগের মতোই আছে। কোনো ফিচার বাদ যায়নি, শুধু লক করা ফাইলের নাম আর কোথাও দেখা
+যায় না।
 
-**Switched one by one.** Under Settings → General, **Sound effects** and **Haptic feedback**
-turn off independently, and **Sound on connect** and **Sound on failure** have their own
-switches. Notifications use
-separate channels: status stays silent, alerts get sound and vibration.
-
-**একটাই ব্যর্থতার জায়গা।** Home-এ ব্যর্থ হলে আগে দুটি আলাদা লাল বার্তা দেখা যেত; এখন শুধু
-স্ট্যাটাস কার্ডটিই থাকে — বন্ধও করা যায় না, আর আবার সংযোগ করলেই নিজে থেকে সরে যায়।
-
-**One failure surface.** A failure on Home used to show two separate red messages; now the
-status card is the only one — it cannot be dismissed, and it clears itself when you
-connect again.
+**Nothing else moved.** Connecting, speed, battery, the screen transitions and the tap sounds
+are exactly as they were. Nothing was removed; a locked file's protocol is simply never
+named anywhere.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
