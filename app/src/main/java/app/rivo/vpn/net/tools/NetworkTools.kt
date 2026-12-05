@@ -686,10 +686,17 @@ object NetworkTools {
 
         // 5. Tunnel engine
         val engineCreated = runCatching { engineFactory() }.isSuccess
-        val engineLabel = when (selectedConfig.protocol.coreEngine) {
-            app.rivo.vpn.core.model.VpnCoreEngine.DNSTT_SSH -> "DNSTT + SSH engine"
-            app.rivo.vpn.core.model.VpnCoreEngine.SSH_ONLY -> "SSH engine"
-            app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
+        // The check's *name* was already lock-aware and its detail was not, so a
+        // locked file still read "DNSTT + SSH engine is available" right below a
+        // row that said "Tunnel engine". A locked config gets no engine name.
+        val engineLabel = if (selectedConfig.locked) {
+            "Bundled engine"
+        } else {
+            when (selectedConfig.protocol.coreEngine) {
+                app.rivo.vpn.core.model.VpnCoreEngine.DNSTT_SSH -> "DNSTT + SSH engine"
+                app.rivo.vpn.core.model.VpnCoreEngine.SSH_ONLY -> "SSH engine"
+                app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
+            }
         }
         checks += DiagnosticCheckItem(
             name = if (selectedConfig.locked) "Tunnel engine" else "Tunnel engine (${selectedConfig.protocol.displayName})",

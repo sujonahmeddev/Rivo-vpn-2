@@ -104,7 +104,11 @@ object ConfigTester {
                 stages += ConfigTestStage(
                     2, "Required fields", StageStatus.FAIL,
                     "Missing required field(s): ${missing.joinToString(", ")}",
-                    "Fill in all required fields in the ${config.protocol.displayName} editor",
+                    if (config.locked) {
+                        "Fill in all required fields in the editor"
+                    } else {
+                        "Fill in all required fields in the ${config.protocol.displayName} editor"
+                    },
                 )
                 earlierFailed = true
             } else {
@@ -187,7 +191,11 @@ object ConfigTester {
             } else {
                 stages += ConfigTestStage(
                     4, "Cross-field", StageStatus.PASS,
-                    "All ${config.protocol.displayName} fields are mutually consistent",
+                    if (config.locked) {
+                        "All fields are mutually consistent"
+                    } else {
+                        "All ${config.protocol.displayName} fields are mutually consistent"
+                    },
                 )
             }
         }
@@ -284,7 +292,11 @@ object ConfigTester {
                 } else if (isUdpProtocol) {
                     stages += ConfigTestStage(
                         6, "Server reachability", StageStatus.WARNING,
-                        "UDP-based ${config.protocol.displayName} does not require TCP connect — verifying via engine handshake",
+                        if (config.locked) {
+                            "UDP-based transport does not require TCP connect — verifying via engine handshake"
+                        } else {
+                            "UDP-based ${config.protocol.displayName} does not require TCP connect — verifying via engine handshake"
+                        },
                     )
                 } else {
                     stages += ConfigTestStage(
@@ -311,22 +323,36 @@ object ConfigTester {
             } else if (!available(config.protocol)) {
                 stages += ConfigTestStage(
                     7, "Engine initialisation", StageStatus.FAIL,
-                    "No engine for ${config.protocol.displayName} is bundled in this build",
+                    if (config.locked) {
+                        "No engine is bundled in this build for this configuration"
+                    } else {
+                        "No engine for ${config.protocol.displayName} is bundled in this build"
+                    },
                     "Use a protocol with a bundled engine (see About → Supported protocols)",
                 )
                 earlierFailed = true
                 null
             } else {
                 val e = runCatching { engineFactory() }.getOrNull()
-                val label = engineLabel ?: when (config.protocol.coreEngine) {
-                    app.rivo.vpn.core.model.VpnCoreEngine.DNSTT_SSH -> "DNSTT + SSH engine"
-                    app.rivo.vpn.core.model.VpnCoreEngine.SSH_ONLY -> "SSH engine"
-                    app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
+                // A locked file gets no engine name either: "DNSTT + SSH engine"
+                // and "sing-box core" both say what the lock exists to hide.
+                val label = engineLabel ?: if (config.locked) {
+                    "Bundled engine"
+                } else {
+                    when (config.protocol.coreEngine) {
+                        app.rivo.vpn.core.model.VpnCoreEngine.DNSTT_SSH -> "DNSTT + SSH engine"
+                        app.rivo.vpn.core.model.VpnCoreEngine.SSH_ONLY -> "SSH engine"
+                        app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
+                    }
                 }
                 if (e == null) {
                     stages += ConfigTestStage(
                         7, "Engine initialisation", StageStatus.FAIL,
-                        "No engine for ${config.protocol.displayName} is bundled in this build",
+                        if (config.locked) {
+                        "No engine is bundled in this build for this configuration"
+                    } else {
+                        "No engine for ${config.protocol.displayName} is bundled in this build"
+                    },
                         "Use a protocol with a bundled engine (see About → Supported protocols)",
                     )
                     earlierFailed = true
@@ -364,7 +390,11 @@ object ConfigTester {
                                 VpnProtocol.WIREGUARD ->
                                     "WireGuard handshake completed (peer accepted the key)"
                                 else ->
-                                    "${config.protocol.displayName} session established through the core"
+                                    if (config.locked) {
+                                        "Session established through the core"
+                                    } else {
+                                        "${config.protocol.displayName} session established through the core"
+                                    }
                             },
                         )
                     }

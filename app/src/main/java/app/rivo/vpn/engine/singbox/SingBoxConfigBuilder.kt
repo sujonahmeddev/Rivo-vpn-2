@@ -50,14 +50,24 @@ object SingBoxConfigBuilder {
     ): BuildOutcome {
         if (config.protocol == VpnProtocol.DNSTT || config.protocol == VpnProtocol.SSH) {
             return BuildOutcome.Failure(
-                "${config.protocol.displayName} is handled by the built-in SSH engine, not sing-box"
+                if (config.locked) {
+                    "This configuration is handled by the built-in engine"
+                } else {
+                    "${config.protocol.displayName} is handled by the built-in SSH engine, not sing-box"
+                }
             )
         }
         if (config.protocol == VpnProtocol.RAW_JSON) {
             return buildRaw(config, inboundPort, dnsServer)
         }
         val outbound = runCatching { outboundFor(config) }.getOrElse { err ->
-            return BuildOutcome.Failure(err.message ?: "Could not build the ${config.protocol.displayName} outbound")
+            return BuildOutcome.Failure(
+                err.message ?: if (config.locked) {
+                    "Could not build the outbound"
+                } else {
+                    "Could not build the ${config.protocol.displayName} outbound"
+                }
+            )
         }
 
         val document = document(
@@ -249,7 +259,10 @@ object SingBoxConfigBuilder {
             VpnProtocol.PROXY -> proxy(config)
             VpnProtocol.RAW_JSON -> throw IllegalArgumentException("RAW configs supply their own outbounds")
             VpnProtocol.DNSTT, VpnProtocol.SSH ->
-                throw IllegalArgumentException("${config.protocol.displayName} does not use sing-box")
+                throw IllegalArgumentException(
+                    if (config.locked) "This configuration does not use sing-box"
+                    else "${config.protocol.displayName} does not use sing-box"
+                )
         }
     }
 
