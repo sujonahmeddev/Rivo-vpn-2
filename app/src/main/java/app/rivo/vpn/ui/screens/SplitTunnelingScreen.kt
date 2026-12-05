@@ -54,7 +54,9 @@ object SplitTunnelingResolver {
             !settings.perAppEnabled -> EffectiveRoutingSummary(
                 throughVpn = "All apps (except Rivo VPN itself)",
                 directBypassing = "Rivo VPN itself only",
-                note = "Split tunneling is off — every installed app routes through the DNSTT + SSH tunnel.",
+                // Named DNSTT + SSH unconditionally, which is wrong for any
+                // other protocol and pointless for a locked file.
+                note = "Split tunneling is off — every installed app routes through the VPN tunnel.",
             )
             settings.isIncludeMode -> EffectiveRoutingSummary(
                 throughVpn = "$count selected app(s)",

@@ -508,4 +508,55 @@ class LockedFilePrivacyContractTest {
         )
     }
 
+    @Test
+    fun `the notification never names a protocol`() {
+        // The status notification was fed the engine's raw stage text, and the
+        // error notification was fed redactForLocked() - which keeps the protocol
+        // name on purpose. A locked file announced itself on the lock screen.
+        val service = sourceFiles().first { it.name == "RivoVpnService.kt" }.readText()
+
+        assertTrue(
+            "both notification builders must pass their text through notificationSafe",
+            service.contains("val safeText = notificationSafe(error, currentConfig)") &&
+                service.contains("val safeText = notificationSafe(text, currentConfig)"),
+        )
+        assertTrue(
+            "the engine's stage text must be scrubbed when the config is locked",
+            service.contains("Redactor.scrubLockedStage(stage)"),
+        )
+        assertTrue(
+            "in particular the stage must not reach updateNotification raw",
+            !service.contains("updateNotification(stage, settings)"),
+        )
+
+        // And the scrubber itself must cover every protocol the app can carry.
+        val redactor = sourceFiles().first { it.name == "Redactor.kt" }.readText()
+        assertTrue(
+            "the protocol scrubber must be derived from VpnProtocol, not a hand-written list",
+            redactor.contains("for (protocol in VpnProtocol.entries) add(protocol.displayName)"),
+        )
+        listOf("Proxy", "RAW config").forEach { name ->
+            assertFalse(
+                "the old hard-written list missed $name; it must not come back",
+                redactor.contains("dnstt|ssh|vless|vmess|trojan"),
+            )
+        }
+    }
+
+    @Test
+    fun `the protocol badge cannot be drawn without being told what to say`() {
+        // It defaulted to "DNSTT + SSH", so a call site that forgot the argument
+        // printed a protocol name - the wrong one, and for locked files too.
+        val components = sourceFiles().first { it.name == "RivoComponents.kt" }.readText()
+        val signature = components.substringAfter("fun ProtocolBadge(").substringBefore(") {")
+        assertFalse(
+            "ProtocolBadge must not have a default text: $signature",
+            signature.contains("text: String ="),
+        )
+        assertTrue(
+            "and its text parameter must be declared: $signature",
+            signature.contains("text: String,"),
+        )
+    }
+
 }

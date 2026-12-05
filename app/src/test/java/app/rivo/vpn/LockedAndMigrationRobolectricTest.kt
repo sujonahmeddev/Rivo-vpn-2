@@ -427,6 +427,49 @@ class LockedAndMigrationRobolectricTest {
             locked = locked,
         )
 
+
+    /**
+     * Every protocol name, not only the one in the report. The scrubber was a
+     * hand-written list that had drifted: "Proxy" and "RAW config" were missing,
+     * and so was the SSR spelling. It is now derived from [VpnProtocol], and this
+     * pins that for each entry.
+     */
+    @Test
+    fun `redactForLocked removes every protocol name, including Proxy and RAW config`() = runTest {
+        val locked = lockedConfig
+        val names = ArrayList<String>()
+        for (protocol in VpnProtocol.entries) {
+            names.add(protocol.displayName)
+        }
+        names.addAll(listOf("sing-box", "Reality", "ShadowsocksR", "hysteria", "trojan-go"))
+
+        for (name in names) {
+            val scrubbed = Redactor.redactForLocked("Connection failed: $name outbound rejected", locked)
+            assertFalse("'$name' survived redaction: $scrubbed", scrubbed.contains(name, ignoreCase = true))
+            assertTrue(
+                "the reason must stay readable for '$name': $scrubbed",
+                scrubbed.contains("outbound rejected"),
+            )
+        }
+
+        // Ordinary sentences must stay readable. "config" is a word inside
+        // "RAW config", and scrubbing it turned "Invalid config JSON" into
+        // "Invalid tunnel JSON".
+        listOf(
+            "Invalid config JSON",
+            "The config was not saved",
+        ).forEach { text ->
+            assertEquals(text, Redactor.redactForLocked(text, locked))
+        }
+
+        // And the reason a user needs is still there, including the word tunnel
+        // that replaced the protocol.
+        val combined = Redactor.redactForLocked("DNSTT + SSH tunnel dropped: handshake timeout", locked)
+        assertFalse(combined.contains("DNSTT", ignoreCase = true))
+        assertFalse(combined.contains("SSH", ignoreCase = true))
+        assertTrue("the failure reason must survive", combined.contains("handshake timeout"))
+    }
+
     private fun assertNoLockedLeak(text: String) {
         assertFalse("Leaked host IP: $text", text.contains("203.0.113.77"))
         assertFalse("Leaked port: $text", text.contains("5353"))

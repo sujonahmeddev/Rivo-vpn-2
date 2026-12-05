@@ -190,9 +190,22 @@ class RivoVpnService : VpnService() {
 
             val engine = graph.createVpnEngine(config)
             activeEngine = engine
+            // The engine's stage text names the protocol ("Starting VLESS
+            // tunnel", "Verifying SSH host key"). Home already scrubs it; the
+            // notification used to print it verbatim, so a locked file announced
+            // what the lock hides on the lock screen and in the shade. While a
+            // locked config is in play the notification carries a neutral word
+            // instead, and never the engine's own.
             val stageUpdater: (String) -> Unit = { stage ->
                 graph.connectionStateHolder.updateStage(stage)
-                updateNotification(stage, settings)
+                updateNotification(
+                    if (config.locked) {
+                        Redactor.scrubLockedStage(stage)
+                    } else {
+                        stage
+                    },
+                    settings,
+                )
             }
             val connectResult = engine.connect(
                 config = config,
@@ -812,6 +825,21 @@ class RivoVpnService : VpnService() {
         nm.notify(NOTIFICATION_ID, buildStatusNotification(text))
     }
 
+    /**
+     * The text an error notification may carry.
+     *
+     * `redactForLocked` removes the host, port and credentials but deliberately
+     * keeps the protocol name, so an engine error such as "sing-box core exited
+     * (VLESS outbound rejected)" still read "VLESS" in the shade. Everything that
+     * reaches the notification - the engine's words and our own wrapper text
+     * alike - is scrubbed of protocol and engine names while a locked file is in
+     * play. The reason stays: the user must still learn *why* it failed.
+     */
+    private fun notificationSafe(text: String, config: VpnConfig?): String {
+        if (config?.locked != true && !Redactor.isLockedSession()) return text
+        return Redactor.scrubLockedStage(text)
+    }
+
     private fun postErrorNotification(error: String, withSound: Boolean) {
         val openIntent = PendingIntent.getActivity(
             this,
@@ -819,11 +847,15 @@ class RivoVpnService : VpnService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        // Scrubbed here rather than at the four call sites: a caller cannot be
+        // asked to remember, and the expandable body is a second copy of the
+        // same text that an individual fix tends to miss.
+        val safeText = notificationSafe(error, currentConfig)
         val notification = NotificationCompat.Builder(this, CHANNEL_ERRORS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Rivo VPN")
-            .setContentText(error)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(error))
+            .setContentText(safeText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(safeText))
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             // The "Sound on failure" switch decides how this alert announces
@@ -836,6 +868,9 @@ class RivoVpnService : VpnService() {
     }
 
     private fun buildStatusNotification(text: String): Notification {
+        // "Connected · <file name>" is fine; an engine stage or an error is not.
+        // Nothing about a locked file belongs on a lock screen.
+        val safeText = notificationSafe(text, currentConfig)
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -851,7 +886,7 @@ class RivoVpnService : VpnService() {
         return NotificationCompat.Builder(this, CHANNEL_STATUS)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Rivo VPN")
-            .setContentText(text)
+            .setContentText(safeText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
