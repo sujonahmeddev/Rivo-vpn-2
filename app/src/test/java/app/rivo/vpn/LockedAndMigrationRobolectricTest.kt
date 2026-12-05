@@ -11,12 +11,15 @@ import app.rivo.vpn.core.security.CredentialCipher
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.data.db.RivoDatabase
 import app.rivo.vpn.data.repository.ConfigRepository
+import app.rivo.vpn.data.repository.HistoryRepository
 import app.rivo.vpn.engine.EngineConnectResult
 import app.rivo.vpn.engine.TunnelStream
 import app.rivo.vpn.engine.VpnEngine
 import app.rivo.vpn.net.tools.BestConfigFinder
 import app.rivo.vpn.net.tools.ConfigTester
 import app.rivo.vpn.net.tools.NetworkTools
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,6 +144,7 @@ class LockedAndMigrationRobolectricTest {
                 RivoDatabase.MIGRATION_4_5,
                 RivoDatabase.MIGRATION_5_6,
                 RivoDatabase.MIGRATION_6_7,
+                RivoDatabase.MIGRATION_7_8,
             )
             .allowMainThreadQueries()
             .build()
@@ -214,6 +218,214 @@ class LockedAndMigrationRobolectricTest {
         assertNoLockedLeak(diagJoined)
         assertTrue(diagJoined.contains(lockedConfig.name))
     }
+
+
+    /**
+     * The bug the user photographed: a history row for a file its sender locked
+     * printed "DNSTT + SSH".
+     *
+     * Two ways in. A row written by an older build carries the label in the row
+     * itself, and a row can be written for a file that is locked while the row
+     * stays unlocked. Both are covered here, because the second one is what the
+     * v1.1.21 recording path actually did.
+     */
+    @Test
+    fun `a history row never names the protocol of a file that is locked`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, RivoDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val hi = db.historyDao()
+            val lockedId = "locked-history-1"
+            val openId = "open-history-1"
+            db.configDao().upsertAll(
+                listOf(
+                    configEntity(lockedId, locked = true),
+                    configEntity(openId, locked = false),
+                ),
+            )
+            // Exactly what a v1.1.21 build wrote: the flag was false and the
+            // protocol name was stored anyway.
+            hi.insert(historyEntity(lockedId, protocolLabel = "DNSTT + SSH", locked = false))
+            hi.insert(historyEntity(openId, protocolLabel = "VLESS", locked = false))
+
+            val repo = HistoryRepository(
+                historyDao = hi,
+                lockedConfigIds = db.configDao().observeAll().map { rows ->
+                    rows.filter { it.locked }.map { it.id }.toSet()
+                },
+            )
+            val rows = repo.historyFlow.first()
+
+            val lockedRow = rows.first { it.configId == lockedId }
+            assertTrue("the row must be marked locked so the padlock shows", lockedRow.locked)
+            assertEquals("no protocol may survive on a locked row", "", lockedRow.protocolLabel)
+
+            val openRow = rows.first { it.configId == openId }
+            assertFalse("an ordinary file keeps saying what it is", openRow.locked)
+            assertEquals("VLESS", openRow.protocolLabel)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `the v7 to v8 migration blanks the protocol of rows about locked files`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbFile = File(context.cacheDir, "history-repair-${System.nanoTime()}.db")
+        val lockedId = "locked-migrate-1"
+        val openId = "open-migrate-1"
+
+        // Build an authentic v7 database by hand, then let Room migrate it up.
+        // Every table is created, not only the two this migration touches: Room
+        // validates the whole schema after migrating, and a missing table reads
+        // as "the migration didn't handle it".
+        val v7 = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+        v7.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `configurations` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `protocol` TEXT NOT NULL,
+                `host` TEXT NOT NULL,
+                `port` INTEGER NOT NULL,
+                `username` TEXT NOT NULL,
+                `secretCipher` TEXT NOT NULL,
+                `extrasCipher` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                `updatedAt` INTEGER NOT NULL,
+                `expiresAt` INTEGER,
+                `favorite` INTEGER NOT NULL,
+                `comment` TEXT NOT NULL,
+                `collectionId` TEXT,
+                `lastConnectedAt` INTEGER,
+                `connectCount` INTEGER NOT NULL,
+                `locked` INTEGER NOT NULL DEFAULT 0,
+                `sourceMessage` TEXT,
+                `sourceLink` TEXT,
+                `sourceLinkLabel` TEXT,
+                `subtype` TEXT,
+                `protocolDataCipher` TEXT,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+        v7.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `collections` (
+                `id` TEXT NOT NULL,
+                `name` TEXT NOT NULL,
+                `colorHex` TEXT NOT NULL,
+                `createdAt` INTEGER NOT NULL,
+                PRIMARY KEY(`id`)
+            )
+            """.trimIndent(),
+        )
+        v7.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `connection_history` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `configId` TEXT NOT NULL,
+                `configName` TEXT NOT NULL,
+                `protocolLabel` TEXT NOT NULL,
+                `host` TEXT NOT NULL,
+                `startedAt` INTEGER NOT NULL,
+                `durationSeconds` INTEGER NOT NULL,
+                `bytesUp` INTEGER NOT NULL,
+                `bytesDown` INTEGER NOT NULL,
+                `result` TEXT NOT NULL,
+                `locked` INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        v7.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `connection_logs` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `timestamp` INTEGER NOT NULL,
+                `level` TEXT NOT NULL,
+                `tag` TEXT NOT NULL,
+                `message` TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        v7.execSQL(
+            "INSERT INTO configurations (id,name,protocol,host,port,username,secretCipher," +
+                "extrasCipher,createdAt,updatedAt,favorite,comment,connectCount,locked) VALUES " +
+                "('$lockedId','Locked','DNSTT','1.2.3.4',53,'','x','y',0,0,0,'',0,1)",
+        )
+        v7.execSQL(
+            "INSERT INTO configurations (id,name,protocol,host,port,username,secretCipher," +
+                "extrasCipher,createdAt,updatedAt,favorite,comment,connectCount,locked) VALUES " +
+                "('$openId','Open','DNSTT','1.2.3.5',53,'','x','y',0,0,0,'',0,0)",
+        )
+        v7.execSQL(
+            "INSERT INTO connection_history (configId,configName,protocolLabel,host,startedAt," +
+                "durationSeconds,bytesUp,bytesDown,result,locked) VALUES " +
+                "('$lockedId','Locked','DNSTT + SSH','1.2.3.4',0,7,5,13,'SUCCESS',0)",
+        )
+        v7.execSQL(
+            "INSERT INTO connection_history (configId,configName,protocolLabel,host,startedAt," +
+                "durationSeconds,bytesUp,bytesDown,result,locked) VALUES " +
+                "('$openId','Open','DNSTT + SSH','1.2.3.5',0,9,1,2,'SUCCESS',0)",
+        )
+        v7.version = 7
+        v7.close()
+
+        val migrated = Room.databaseBuilder(context, RivoDatabase::class.java, dbFile.absolutePath)
+            .addMigrations(RivoDatabase.MIGRATION_7_8)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = migrated.historyDao()
+            val all = dao.observeLatest().first()
+            val lockedRow = all.first { it.configId == lockedId }
+            assertEquals("the repair must blank the stored label", "", lockedRow.protocolLabel)
+            assertTrue("and mark the row so the padlock appears", lockedRow.locked)
+
+            val openRow = all.first { it.configId == openId }
+            assertEquals("an unlocked file's row is left alone", "DNSTT + SSH", openRow.protocolLabel)
+            assertFalse(openRow.locked)
+        } finally {
+            migrated.close()
+            dbFile.delete()
+        }
+    }
+
+    private fun configEntity(id: String, locked: Boolean): app.rivo.vpn.data.db.VpnConfigEntity =
+        app.rivo.vpn.data.db.VpnConfigEntity(
+            id = id,
+            name = if (locked) "Locked" else "Open",
+            protocol = "DNSTT",
+            host = "10.0.0.1",
+            port = 53,
+            username = "",
+            secretCipher = "x",
+            extrasCipher = "y",
+            createdAt = 0L,
+            updatedAt = 0L,
+            expiresAt = null,
+            favorite = false,
+            comment = "",
+            collectionId = null,
+            lastConnectedAt = null,
+            connectCount = 0,
+            locked = locked,
+        )
+
+    private fun historyEntity(configId: String, protocolLabel: String, locked: Boolean) =
+        app.rivo.vpn.data.db.ConnectionHistoryEntity(
+            configId = configId,
+            configName = if (locked) "Locked" else "Open",
+            protocolLabel = protocolLabel,
+            host = "10.0.0.1",
+            startedAt = 0L,
+            durationSeconds = 7L,
+            bytesUp = 5L,
+            bytesDown = 13L,
+            result = "SUCCESS",
+            locked = locked,
+        )
 
     private fun assertNoLockedLeak(text: String) {
         assertFalse("Leaked host IP: $text", text.contains("203.0.113.77"))
