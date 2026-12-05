@@ -243,7 +243,11 @@ fun RivoSwitch(
 
 @Composable
 fun ProtocolBadge(
-    text: String = "DNSTT + SSH",
+    // No default on purpose. This used to default to "DNSTT + SSH", so any call
+    // site that forgot the argument printed a protocol name - and it would have
+    // printed that one even for a locked file of a different protocol. Making it
+    // required turns that mistake into a compile error.
+    text: String,
     modifier: Modifier = Modifier,
 ) {
     Box(

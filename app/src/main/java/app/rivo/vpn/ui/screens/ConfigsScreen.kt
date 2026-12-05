@@ -368,7 +368,10 @@ fun ConfigsScreen(
                             color = RivoColors.PrimaryText,
                         )
                         Text(
-                            text = "${configs.size} saved · DNSTT + SSH only",
+                            // Said "DNSTT + SSH only" no matter what was saved,
+                            // which was wrong in a mixed list and named a protocol
+                            // for no reason. The count is the useful part.
+                            text = "${configs.size} saved",
                             style = MaterialTheme.typography.bodySmall,
                             color = RivoColors.SecondaryText,
                         )

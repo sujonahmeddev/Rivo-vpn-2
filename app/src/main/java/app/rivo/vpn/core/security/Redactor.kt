@@ -2,6 +2,7 @@ package app.rivo.vpn.core.security
 
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
+import app.rivo.vpn.core.model.VpnProtocol
 import java.util.concurrent.atomic.AtomicReference
 
 object Redactor {
@@ -25,8 +26,52 @@ object Redactor {
      * messages and in the engine's own log tag ("DNSTT+SSH"), which is what
      * made a locked file's protocol readable in Logs.
      */
+    /**
+     * Words that appear inside a protocol name but mean something else on their
+     * own. They must not be scrubbed, or ordinary sentences stop making sense.
+     *
+     * "Proxy" is deliberately *not* here even though it reads like a generic
+     * word: it is also the name of a protocol in the enum, so it has to go.
+     * "config" is here, and has to be - splitting "RAW config" yields it, and
+     * scrubbing it turned "Invalid config JSON" into "Invalid tunnel JSON".
+     */
+    private val GENERIC_WORDS = setOf("config", "configs", "server")
+
+    /**
+     * Every protocol and engine name, built from the enum rather than typed out.
+     *
+     * The hand-written list this replaces had drifted: "Proxy" and "RAW config"
+     * were missing entirely, so a locked file using either passed through the
+     * scrubber untouched. Deriving the words from [VpnProtocol] means a new
+     * protocol is covered the day it is added, not the day someone notices.
+     *
+     * "shadowsocksr" is added by hand because the enum says "Shadowsocks" and the
+     * SSR variant would otherwise slip through.
+     */
     private val lockedProtocolRegex = Regex(
-        "(?i)\\b(dnstt|ssh|vless|vmess|trojan|shadowsocksr?|hysteria2?|tuic|wireguard|sing-?box)\\b"
+        buildString {
+            append("(?i)\\b(")
+            append(
+                (
+                    // Listed out rather than built with `+`: a protocol enum plus
+                    // a list picks the wrong overload and will not infer here.
+                    buildList {
+                        for (protocol in VpnProtocol.entries) add(protocol.displayName)
+                        addAll(listOf("sing-box", "reality", "shadowsocksr", "hysteria", "trojan-go"))
+                    }
+                    )
+                    // Match each full name *and* its individual words, so both
+                    // "sing-box" and a bare "SSH" are caught. Words that mean
+                    // something in their own right are excluded: splitting
+                    // "RAW config" yields "config", and scrubbing that turned
+                    // "Invalid config JSON" into "Invalid tunnel JSON".
+                    .flatMap { name -> listOf(name) + name.split(Regex("[^A-Za-z0-9-]+")) }
+                    .map { it.trim() }
+                    .filter { it.length > 2 && it.lowercase() !in GENERIC_WORDS }
+                    .joinToString("|") { Regex.escape(it) },
+            )
+            append(")\\b")
+        },
     )
 
     private val activeLockedLiterals = AtomicReference<List<String>>(emptyList())
@@ -73,13 +118,24 @@ object Redactor {
         activeLockedLiterals.set(emptyList())
     }
 
+    /**
+     * Everything a message about a locked file may still say.
+     *
+     * This used to remove the literals - host, port, username, password, keys -
+     * and stop there, so `"sing-box core exited (VLESS outbound rejected)"` came
+     * out unchanged. Its twenty call sites trust it: engine failure text goes to
+     * Home's status card, to History, and to the error notification. The protocol
+     * scrub now happens here rather than at each of them, because a call site
+     * cannot be asked to remember a second step and the ones that did (Home) were
+     * the exception.
+     */
     fun redactForLocked(
         input: String,
         config: VpnConfig,
         extraLiterals: Collection<String> = emptyList(),
     ): String {
         if (input.isEmpty() || !config.locked) return input
-        return replaceLiterals(input, collectLockedLiterals(config, extraLiterals))
+        return scrubLockedProtocol(replaceLiterals(input, collectLockedLiterals(config, extraLiterals)))
     }
 
     fun redact(input: String): String {
@@ -103,9 +159,17 @@ object Redactor {
      */
     private fun scrubLockedProtocol(input: String): String {
         var out = lockedProtocolRegex.replace(input, "tunnel")
-        out = out.replace(Regex("(?i)\\btunnel\\s*\\+\\s*tunnel\\b"), "tunnel")
-        out = out.replace(Regex("(?i)\\btunnel\\s+tunnel\\b"), "tunnel")
+        // "DNSTT + SSH" and "RAW config" are two words each, so the substitution
+        // produces "tunnel + tunnel" and "tunnel tunnel". Collapse them, including
+        // across the punctuation the original name had.
+        repeat(3) {
+            out = out.replace(Regex("(?i)\\btunnel\\s*([+/,&-]\\s*)?tunnel\\b"), "tunnel")
+        }
+        out = out.replace(Regex("(?i)\\btunnel\\s*,?\\s*tunnel\\b"), "tunnel")
         out = out.replace(Regex("(?i)\\bdnstt-client\\b"), "tunnel client")
+        // A name that scrubbed to "tunnel" twice can leave "tunnel core tunnel"
+        // style artefacts; collapse runs of the replacement word only.
+        out = out.replace(Regex("(?i)\\btunnel(\\s+core)?\\s+tunnel\\b"), "tunnel")
         return out
     }
 
