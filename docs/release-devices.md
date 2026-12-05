@@ -12,34 +12,32 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
-**প্রোটোকল আর কোথাও দেখা যায় না — এবার পুরো অ্যাপ তন্ন তন্ন করে।** ১.১.২৩-এ History আর
-Home ঠিক হয়েছিল, কিন্তু অ্যাপের আরও ছয়টি জায়গা থেকে লক করা ফাইলের প্রোটোকলের নাম বেরোচ্ছিল।
-যেখানে যেখানে নামটা পৌঁছাতে পারে, সবগুলো বন্ধ করা হয়েছে:
+**নোটিফিকেশনেও প্রোটোকল দেখা যেত — সেটাও বন্ধ।** লক করা ফাইল সংযুক্ত হওয়ার সময় ফোনের
+নোটিফিকেশনে সরাসরি লেখা আসত — "Starting VLESS tunnel", "sing-box core exited…"। এখন লক করা
+ফাইলের নোটিফিকেশনে কোনো প্রোটোকল বা ইঞ্জিনের নাম থাকে না, লক স্ক্রিনেও না। সংযোগ ব্যর্থ হলে
+কারণটা আগের মতোই দেখা যাবে — শুধু প্রোটোকলের নামটা থাকবে না।
 
-- Home-এর সংযোগ ব্যাজ। পর্দায় গার্ড ছিল, কিন্তু অবস্থাটা নিজেই প্রোটোকলটা বহন করত — এখন
-  লক করা সেশন কিছুই প্রকাশ করে না, সংযোগ চলাকালীন লক হয়ে গেলেও।
-- **Tools → Config Tester**-এর চারটি ধাপ আর ইঞ্জিনের নাম।
-- ইঞ্জিনের ব্যর্থতার বার্তা, যা Home-এর স্ট্যাটাস কার্ডে দেখায়।
-- এডিট করার রুট — লক করা ফাইলও এডিটরে খুলে যাচ্ছিল।
-- Configs-এর সার্চ: `dnstt` বা সার্ভারের ঠিকানা লিখলে লক করা ফাইল খুঁজে পাওয়া যেত।
-- টুলসের ডায়াগনস্টিক্সে ইঞ্জিনের নাম।
+**Notifications no longer name it either.** While a locked file connected, the phone's
+notification said "Starting VLESS tunnel" or "sing-box core exited…" verbatim. A locked file's
+notification now carries no protocol or engine name, on the lock screen included. When a
+connection fails you still see why — just not which protocol it was.
 
-**A locked file's protocol is now unreadable everywhere.** 1.1.23 fixed History and Home, but six
-other places still named it. Every path a protocol name can travel was closed:
+**একটা প্রোটোকল নয়, সবগুলো।** যে শব্দগুলো পরিষ্কার করা হতো, তার তালিকা হাতে লেখা ছিল আর
+পুরোনো হয়ে গিয়েছিল — `Proxy` আর `RAW config` তালিকাতেই ছিল না। তাই ওই দুটো প্রোটোকলের লক করা
+ফাইল কিছুই লুকাত না। এখন তালিকাটা প্রোটোকলের নিজের তালিকা থেকেই তৈরি হয়, তাই নতুন প্রোটোকল
+যোগ করলেই সেটাও ঢেকে যায়।
 
-- Home's connection badge. The screen was guarded, but the state itself carried the
-  protocol — a locked session now publishes none at all, even if it becomes locked mid-connection.
-- **Tools → Config Tester**: four stage details and the engine's own name.
-- Engine failure text, which is drawn on Home's status card.
-- The edit routes, which would open a locked file in the DNSTT editor.
-- The Configs search: typing `dnstt` or a server address could find a locked file.
-- The engine's name in the Tools diagnostics detail line.
+**Not one protocol — all of them.** The list of words being scrubbed was hand-written and had
+drifted: `Proxy` and `RAW config` were never in it, so a locked file using either hid nothing.
+The list is now built from the protocol list itself, so a new protocol is covered the day it
+is added.
 
-**একটা ফাইল লক মানে সেটা ব্যবহার করা যাবে, জানা যাবে না।** নাম, ঠিকানা, ব্যবহারকারীর নাম,
-প্রোটোকল, ইঞ্জিন — কিছুই দেখা যাবে না। শুধু ফাইলের নাম আর প্যাডলক।
+**আরও দুই জায়গা।** Configs পর্দায় ফাইলের সংখ্যার পাশে সবসময় "DNSTT + SSH only" লেখা থাকত,
+যা ভুলও ছিল আর প্রোটোকলও বলে দিত; Split tunneling-এর নোটেও একই কথা। দুটোই এখন সত্যি কথা বলে।
 
-**A locked file is for using, not for learning.** No protocol, no address, no username, no
-engine name — only the name its sender gave it and a padlock.
+**Two more.** The Configs header always said "DNSTT + SSH only" next to the file count — wrong
+whenever the list held something else, and it named a protocol for no reason. The split
+tunnelling note had the same line. Both now say what is actually true.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
