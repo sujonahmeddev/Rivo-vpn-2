@@ -12,38 +12,52 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
-**সব জায়গায় স্পর্শের অনুভূতি।** আগে অ্যাপের অনেক জায়গায় কিছু চাপলে কোনো সাড়া মিলত না।
-এখন প্রতিটি বাটন, কার্ড, ট্যাব, সুইচ, ডায়ালগ আর লিস্ট আইটেম চাপলে ছোট করে দেবে এবং ফিরে
-আসবে, আর স্ক্রিন বদলালে হঠাৎ লাফ না দিয়ে ঢুকে আসবে। Settings → General → **Animations** থেকে বন্ধ করা যায়।
+**কেউ পাঠানো ফাইল আর কখনো পাঠানো যাবে না।** যে ফাইলটি অন্য কেউ পাঠিয়ে লক করে দিয়েছে,
+তা এখন শুধু ব্যবহার করা যাবে — আর কোনোভাবে পাঠানো, শেয়ার করা বা QR-এ দেখানো যাবে না।
+Export তালিকায় সেই ফাইল আর দেখাই যাবে না, তার লগও লেখা হয় না, আর কোথাও তার প্রোটোকলের নামও
+দেখা যাবে না।
 
-**Every touch answers.** Many places in the app used to give no response at all when
-tapped. Now every button, card, tab, switch, dialog and list item scales down and settles
-back, and screens glide in instead of jumping. Turn it off under Settings → General →
-**Animations**.
+**A file someone locked can never be passed on.** A configuration whose sender locked it is
+now use-only: it cannot be exported, shared, or shown as a QR code by any route. It does not
+appear in Export selection at all, it writes no log line, and its protocol is never named
+anywhere on screen.
 
-**অ্যাপের নিজের শব্দ।** এখন স্পর্শে ছোট tick, সংযোগ হলে একটি সংকেত এবং ব্যর্থ হলে অন্য একটি
-সংকেত বাজে। শব্দগুলো এই অ্যাপের জন্যই বানানো — কোনো লাইসেন্স নেই, কোনো ইন্টারনেট লাগে না।
-শব্দের সাথে হাত কাঁপুনিও মেলে। ফোন silent বা vibrate মোডে থাকলে অ্যাপ নিজেই শব্দ বন্ধ রাখে।
+**প্রতিটি স্পর্শের উত্তর।** আগে ছোট-বড় অনেক বাটন, কার্ড, ট্যাব, চিপ, সুইচ আর লিস্টের সারিতে
+চাপ দিলে কোনো সাড়া মিলত না। এখন প্রতিটিতে ছোট্ট tick শব্দ হয় আর পর্দায় সামান্য দেবে আবার
+ফিরে আসে — যেগুলো হাতে আঁকা, সেগুলোতেও। Settings → General → **Sound effects** ও
+**Haptic feedback** আলাদা করে বন্ধ করা যায়।
 
-**The app has a voice.** A short tick on touch, one tone when the tunnel comes up, a
-different one when it fails. The sounds are made for this app — no licence, no network.
-Haptics match them. In silent or vibrate mode the app stays quiet on its own.
+**Every touch answers.** Many buttons, cards, tabs, chips, switches and list rows used to
+give no response at all when tapped. All of them now play a short tick and dip slightly
+before settling back, including the hand-drawn surfaces that had no ripple. Turn them off
+separately under Settings → General → **Sound effects** and **Haptic feedback**.
 
-**আলাদা করে বন্ধ করা যায়।** Settings → General-এ **Sound effects** ও **Haptic feedback**
-আলাদা আলাদা বন্ধ করা যায়; **Sound on connect** ও **Sound on failure**-এরও নিজস্ব সুইচ আছে। নোটিফিকেশনেও আলাদা চ্যানেল: সংযোগের
-অবস্থা চুপচাপ, আর সতর্কতা শব্দ ও কাঁপনসহ।
+**পর্দা বদলালে আর লাফ দেয় না।** ট্যাব বদলালে এখন পর্দা যেদিক থেকে গিয়েছেন সেদিকেই সরে আসে,
+নতুন পর্দা পুরো প্রস্থ জুড়ে ঢোকে, আর ফিরে এলে ঠিক উল্টোটা হয়। প্রতিটি পর্দার ভেতরের জিনিস
+একটু দেরিতে উঠে আসে, তাই ঢোকার সময় খালি পর্দা দেখতে হয় না। Settings → General →
+**Animations** থেকে সব বন্ধ করা যায়।
 
-**Switched one by one.** Under Settings → General, **Sound effects** and **Haptic feedback**
-turn off independently, and **Sound on connect** and **Sound on failure** have their own
-switches. Notifications use
-separate channels: status stays silent, alerts get sound and vibration.
+**No more jump cuts.** Switching tabs now slides in the direction you travelled; a pushed
+screen travels the full width while the one behind it steps back, and going back mirrors it.
+Each screen's contents rise a beat behind its container, so you never land on an empty frame.
+Everything can be switched off under Settings → General → **Animations**.
 
-**একটাই ব্যর্থতার জায়গা।** Home-এ ব্যর্থ হলে আগে দুটি আলাদা লাল বার্তা দেখা যেত; এখন শুধু
-স্ট্যাটাস কার্ডটিই থাকে — বন্ধও করা যায় না, আর আবার সংযোগ করলেই নিজে থেকে সরে যায়।
+**অ্যাপের নিজের শব্দ, এবার শোনা যায়।** শব্দটি আগে এমন চ্যানেলে বাজত যেটা অনেক ফোনে
+Touch sounds বন্ধ থাকলেই চুপ হয়ে যেত, আর ক্লিপটি এত ছোট আর ক্ষীণ ছিল যে ফোনের স্পিকার তা
+বাজাতেই পারত না। এখন শব্দ মিডিয়া স্ট্রিমে বাজে, ক্লিপটি নতুন ও স্পষ্ট, আর প্রতিটি শব্দ আলাদা
+করে লোড হয়। ফোন silent বা vibrate মোডে থাকলে অ্যাপ নিজেই চুপ থাকে।
 
-**One failure surface.** A failure on Home used to show two separate red messages; now the
-status card is the only one — it cannot be dismissed, and it clears itself when you
-connect again.
+**The app's own sounds, now actually audible.** The tick used to play on a channel many
+phones mute whenever Touch sounds is off, and the clip was so short and quiet a phone
+speaker could not render it. It now plays on the media stream, the clip is a new and clearer
+one, and each sound loads independently. In silent or vibrate mode the app stays quiet.
+
+**লগ স্ক্রিন বন্ধ।** Debugging-এর জন্য রাখা Logs পর্দাটি সরিয়ে দেওয়া হয়েছে, আর ডায়াগনস্টিক
+রিপোর্টেও আর কোনো লগ যায় না — কারণ সেই রিপোর্টই একমাত্র ফাইল যা ব্যবহারকারী নিজে শেয়ার করেন।
+
+**Logs are gone.** The Logs screen kept for debugging has been removed, and the diagnostic
+report no longer carries any log lines — that report is the one file a user shares, so
+nothing about a session can travel inside it.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
