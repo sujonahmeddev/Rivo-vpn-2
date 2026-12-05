@@ -44,8 +44,8 @@ android {
     // install" report this bump fixes.
     minSdk = 21
     targetSdk = 34
-    versionCode = 10125
-    versionName = "1.1.25"
+    versionCode = 10126
+    versionName = "1.1.26"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

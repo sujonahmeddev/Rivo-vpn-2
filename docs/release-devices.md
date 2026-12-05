@@ -12,32 +12,39 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
-**নোটিফিকেশনেও প্রোটোকল দেখা যেত — সেটাও বন্ধ।** লক করা ফাইল সংযুক্ত হওয়ার সময় ফোনের
-নোটিফিকেশনে সরাসরি লেখা আসত — "Starting VLESS tunnel", "sing-box core exited…"। এখন লক করা
-ফাইলের নোটিফিকেশনে কোনো প্রোটোকল বা ইঞ্জিনের নাম থাকে না, লক স্ক্রিনেও না। সংযোগ ব্যর্থ হলে
-কারণটা আগের মতোই দেখা যাবে — শুধু প্রোটোকলের নামটা থাকবে না।
+**অ্যাডভান্সড SSH টানেল — এখন এটা আসল।** SSH কনফিগে আগে শুধু Address, Port, Username আর
+Password থাকত। এখন এডিটরে একটি আলাদা অংশ যোগ হয়েছে: **Payload** —
+সেখানে যা HTTP অনুরোধ লিখবেন সেটাই সকেটে পাঠানো হয়, `[host_port]`, `[host]`, `[port]`-এর মতো
+প্লেসহোল্ডার আসল ঠিকানা দিয়ে বদলে যায় (কোথাও প্লেসহোল্ডারের লেখা যেমন আছে তেমন যায় না)।
+**Proxy Type** (None / HTTP / SOCKS4 / SOCKS5) বেছে নিলে প্রোক্সির সাথে সত্যিকারের হ্যান্ডশেক হয় —
+HTTP হলে Payload-এর সাথে `CONNECT` পাঠানো হয়, SOCKS5 হলে ইউজারনেম/পাসওয়ার্ড সাপোর্টসহ,
+SOCKS4a হোস্টনামও চিনে। **TLS Type = TLS** দিলে SSL হ্যান্ডশেক হয়, SNI সেট করা হয় এবং সার্ভারের
+সার্টিফিকেট যাচাই করা হয় (ডিফল্ট চালু; "Do not verify" কেবল নিজ দায়িত্ব বুঝে বেছে নেওয়ার জন্য)।
+সব ফিল্ড দরকারমতোই দেখা যায় — Proxy Type=None হলে প্রোক্সি ফিল্ড দেখা যাবে না। সংযোগ ব্যর্থ হলে
+ঠিক কী ব্যহত হয়েছিল তা জানানো হয়: DNS, প্রোক্সির জবাব (407/403/405/502), TLS সার্টিফিকেট,
+SOCKS-এর ত্রুটি — কোনোটারই সাধারণ "সংযোগ ব্যর্থ" বলা হয় না।
 
-**Notifications no longer name it either.** While a locked file connected, the phone's
-notification said "Starting VLESS tunnel" or "sing-box core exited…" verbatim. A locked file's
-notification now carries no protocol or engine name, on the lock screen included. When a
-connection fails you still see why — just not which protocol it was.
+**The Advanced SSH tunnel is real now.** The SSH editor used to take only Address, Port,
+Username and Password. It now carries a full advanced-tunnel section: **Payload** — whatever
+HTTP request you write there is sent to the socket with `[host_port]`, `[host]`, `[port]`
+placeholders substituted for the real values (so placeholder text is never transmitted);
+**Proxy Type** (None / HTTP / SOCKS4 / SOCKS5) runs a real proxy handshake — HTTP sends the
+CONNECT payload, SOCKS5 supports username/password authentication, and SOCKS4a understands
+hostnames without resolving them locally; **TLS Type = TLS** performs a real SSL handshake with
+SNI set and the server certificate verified by default ("Do not verify" exists, but it is an
+explicit opt-in only). Fields appear only when they apply — pick Proxy Type = None and the proxy
+fields disappear. When a connection fails you are told what failed — DNS, the proxy's answer
+(407/403/405/502), the TLS certificate, SOCKS — never a bare "connection failed".
 
-**একটা প্রোটোকল নয়, সবগুলো।** যে শব্দগুলো পরিষ্কার করা হতো, তার তালিকা হাতে লেখা ছিল আর
-পুরোনো হয়ে গিয়েছিল — `Proxy` আর `RAW config` তালিকাতেই ছিল না। তাই ওই দুটো প্রোটোকলের লক করা
-ফাইল কিছুই লুকাত না। এখন তালিকাটা প্রোটোকলের নিজের তালিকা থেকেই তৈরি হয়, তাই নতুন প্রোটোকল
-যোগ করলেই সেটাও ঢেকে যায়।
+**অবশ্যই জানা থাকতে হবে**: এগুলো এখনো **CI-তে (কম্পাইল ও ৩২১টি টেস্ট) যাচাই করা** — কোনো প্রকৃত
+ফোন/এমুলেটরে রিয়েল সার্ভারের বিরুদ্ধে চালানো হয়নি। Payload-এর response position শুধু
+`pre_request` — Payload পাঠানোর পর উত্তর যাচাই হয়, তারপর SSH শুরু হয়। আপনি নিজের সার্ভারে
+যাচাই করুন এবং সমস্যা জানালে রিপোর্ট করুন।
 
-**Not one protocol — all of them.** The list of words being scrubbed was hand-written and had
-drifted: `Proxy` and `RAW config` were never in it, so a locked file using either hid nothing.
-The list is now built from the protocol list itself, so a new protocol is covered the day it
-is added.
-
-**আরও দুই জায়গা।** Configs পর্দায় ফাইলের সংখ্যার পাশে সবসময় "DNSTT + SSH only" লেখা থাকত,
-যা ভুলও ছিল আর প্রোটোকলও বলে দিত; Split tunneling-এর নোটেও একই কথা। দুটোই এখন সত্যি কথা বলে।
-
-**Two more.** The Configs header always said "DNSTT + SSH only" next to the file count — wrong
-whenever the list held something else, and it named a protocol for no reason. The split
-tunnelling note had the same line. Both now say what is actually true.
+**Known limit:** these paths are verified on CI only (compile + 321 tests against real loopback
+servers) — never end-to-end on a physical device against a real server. The payload's response
+position implements only `pre_request`: the response is read and validated before the SSH
+handshake starts. Please test with your own server and report back.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
