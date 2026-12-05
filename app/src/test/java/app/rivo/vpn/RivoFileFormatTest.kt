@@ -64,6 +64,77 @@ class RivoFileFormatTest {
         }
     }
 
+    /**
+     * The SSH transport settings travel inside `protocolData`, so a file that
+     * round-trips losslessly is what lets "the same server, with a proxy" move
+     * between devices without hand retyping.
+     */
+    private fun sampleSshConfig(): VpnConfig = VpnConfig(
+        id = "ssh-advanced-1",
+        name = "SSH via proxy",
+        protocol = VpnProtocol.SSH,
+        host = "ssh.example.com",
+        port = 22,
+        username = "root",
+        password = "secret-password",
+        extras = mapOf(
+            VpnConfig.EXTRA_SSH_PORT to "22",
+            VpnConfig.EXTRA_KEEP_ALIVE to "30",
+            VpnConfig.EXTRA_TIMEOUT to "15",
+        ),
+        protocolData = mapOf(
+            VpnConfig.KEY_SSH_PAYLOAD to
+                "CONNECT [host_port] HTTP/1.1\nHost: [host_port]\nProxy-Connection: Keep-Alive",
+            VpnConfig.KEY_SSH_RESPONSE_STATUS to "200 Connection established",
+            VpnConfig.KEY_SSH_RESPONSE_POSITION to "pre_request",
+            VpnConfig.KEY_SSH_PROXY_TYPE to "HTTP",
+            VpnConfig.KEY_SSH_PROXY_HOST to "proxy.example.com",
+            VpnConfig.KEY_SSH_PROXY_PORT to "8080",
+            VpnConfig.KEY_SSH_PROXY_USERNAME to "puser",
+            VpnConfig.KEY_SSH_PROXY_PASSWORD to "psecret",
+            VpnConfig.KEY_SSH_TLS_TYPE to "TLS",
+            VpnConfig.KEY_SSH_SNI to "cdn.example.com",
+            VpnConfig.KEY_SSH_TLS_HOST to "cdn.example.com",
+            VpnConfig.KEY_SSH_TLS_PORT to "443",
+            VpnConfig.KEY_SSH_TLS_VERIFY to "Verify",
+        ),
+    )
+
+    @Test
+    fun `SSH advanced tunnel settings survive an encrypted export and import untouched`() {
+        val bytes = RivoFileFormat.write(
+            configs = listOf(sampleSshConfig()),
+            options = RivoExportOptions(title = "SSH pack", password = "correct-horse-battery"),
+        )
+
+        val secret = "psecret".toByteArray(Charsets.UTF_8)
+        assertEquals(
+            "secrets inside protocolData must not appear in the file bytes",
+            -1,
+            bytes.indexOfSubArray(secret),
+        )
+
+        val ok = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = "correct-horse-battery")
+        assertTrue(ok is RivoReadResult.Success)
+        val config = (ok as RivoReadResult.Success).configs.single()
+        assertEquals(sampleSshConfig().protocolData, config.protocolData)
+        assertEquals(sampleSshConfig().extras, config.extras)
+        assertEquals(VpnProtocol.SSH, config.protocol)
+    }
+
+    @Test
+    fun `a plain direct SSH config without any transport keys round-trips and resolves to direct defaults`() {
+        val bytes = RivoFileFormat.write(
+            configs = listOf(sampleSshConfig().copy(protocolData = emptyMap())),
+            options = RivoExportOptions(title = "Plain SSH", password = null, recipients = emptyList()),
+        )
+
+        val ok = RivoFileFormat.read(bytes, deviceToken = tokenDeviceA, password = null)
+        assertTrue(ok is RivoReadResult.Success)
+        val config = (ok as RivoReadResult.Success).configs.single()
+        assertEquals(emptyMap<String, String>(), config.protocolData)
+    }
+
     @Test
     fun `open export writes ENTRY_OPEN and unlocks without password or device token`() {
         val bytes = RivoFileFormat.write(

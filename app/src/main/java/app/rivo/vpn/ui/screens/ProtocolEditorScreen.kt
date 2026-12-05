@@ -25,15 +25,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.DataObject
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.HourglassEmpty
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QuestionMark
+import androidx.compose.material.icons.filled.Router
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -42,8 +46,11 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import app.rivo.vpn.ui.components.RivoIconButton
@@ -155,7 +162,14 @@ fun ProtocolEditorScreen(
                 } else {
                     config.password
                 }
-                else -> config.data(spec.key)
+                // SSH tuning values live in `extras`, everything else in
+                // `protocolData`; loading from the wrong map silently blanks the
+                // field on edit and the next save then deletes the stored value.
+                VpnConfig.EXTRA_PRIVATE_KEY,
+                VpnConfig.EXTRA_KEEP_ALIVE,
+                VpnConfig.EXTRA_TIMEOUT -> config.extras[spec.key].orEmpty()
+                    .ifBlank { defaultsFor(protocol, spec.key) }
+                else -> config.data(spec.key).ifBlank { defaultsFor(protocol, spec.key) }
             }
         }
     }
@@ -191,6 +205,13 @@ fun ProtocolEditorScreen(
             val raw = values[spec.key]?.trim().orEmpty()
             when (spec.key) {
                 K_REMARKS, K_HOST, K_PORT, K_USERNAME, K_PASSWORD -> Unit
+                // SSH's tuning values live in `extras` (the engine reads them
+                // from there) while the new transport values live in
+                // `protocolData`. Getting this wrong is silent: the field saves,
+                // reloads, and then the engine ignores it.
+                VpnConfig.EXTRA_PRIVATE_KEY,
+                VpnConfig.EXTRA_KEEP_ALIVE,
+                VpnConfig.EXTRA_TIMEOUT -> if (raw.isNotEmpty()) extras[spec.key] = raw
                 // Sub-type switching never clears fields: SSR protocol/obfs
                 // values stay stored for SS/2022 configs too, so switching back
                 // restores everything the user typed.
@@ -926,6 +947,13 @@ private fun defaultsFor(protocol: VpnProtocol, key: String): String = when (key)
     VpnConfig.KEY_LOCAL_ADDRESS -> "10.7.0.2/32"
     VpnConfig.KEY_WIREGUARD_MTU -> "1280"
     VpnConfig.KEY_HEADER_TYPE -> "none"
+    // ---- SSH advanced tunnel -----------------------------------------
+    VpnConfig.KEY_SSH_PROXY_TYPE -> "None"
+    VpnConfig.KEY_SSH_TLS_TYPE -> "None"
+    VpnConfig.KEY_SSH_TLS_VERIFY -> "Verify"
+    VpnConfig.KEY_SSH_RESPONSE_STATUS -> "200 Connection established"
+    VpnConfig.EXTRA_KEEP_ALIVE -> "30"
+    VpnConfig.EXTRA_TIMEOUT -> "15"
     else -> ""
 }
 
@@ -954,6 +982,105 @@ private fun fieldSpecsFor(protocol: VpnProtocol): List<FieldSpec> {
             remarks, host, port,
             FieldSpec(K_USERNAME, "Username", "root", Icons.Filled.Person),
             FieldSpec(K_PASSWORD, "Password", "Enter password", Icons.Filled.Lock, FieldKind.SECRET),
+
+            // ---- Proxy ------------------------------------------------
+            FieldSpec(
+                VpnConfig.KEY_SSH_PROXY_TYPE, "Proxy type", "", Icons.Filled.Router,
+                options = listOf("None", "HTTP", "SOCKS4", "SOCKS5"),
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_PROXY_HOST, "Proxy address", "proxy.example.com",
+                Icons.Filled.Public,
+                visibleWhen = { !it[VpnConfig.KEY_SSH_PROXY_TYPE].equals("None", true) },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_PROXY_PORT, "Proxy port", "8080", Icons.Filled.Link,
+                visibleWhen = { !it[VpnConfig.KEY_SSH_PROXY_TYPE].equals("None", true) },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_PROXY_USERNAME, "Proxy username", "optional",
+                Icons.Filled.Person,
+                visibleWhen = {
+                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
+                    type.equals("HTTP", true) || type.equals("SOCKS5", true)
+                },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_PROXY_PASSWORD, "Proxy password", "optional",
+                Icons.Filled.Lock, FieldKind.SECRET,
+                visibleWhen = {
+                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
+                    type.equals("HTTP", true) || type.equals("SOCKS5", true)
+                },
+            ),
+
+            // ---- Payload / response -----------------------------------
+            FieldSpec(
+                VpnConfig.KEY_SSH_PAYLOAD, "Payload (HTTP request header)",
+                "CONNECT [host_port] HTTP/1.1\nHost: [host_port]\nProxy-Connection: Keep-Alive",
+                Icons.Filled.Code, FieldKind.MULTILINE,
+                visibleWhen = {
+                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
+                    type.equals("HTTP", true) || it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true)
+                },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_RESPONSE_STATUS, "Response status",
+                "200 Connection established", Icons.Filled.CheckCircle,
+                options = listOf(
+                    "200 Connection established",
+                    "200 OK",
+                    "201 Created",
+                    "204 No Content",
+                ),
+                visibleWhen = {
+                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
+                    type.equals("HTTP", true) || it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true)
+                },
+            ),
+
+            // ---- TLS --------------------------------------------------
+            FieldSpec(
+                VpnConfig.KEY_SSH_TLS_TYPE, "TLS type", "", Icons.Filled.Security,
+                options = listOf("None", "TLS"),
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_SNI, "SNI / server name", "cdn.example.com",
+                Icons.Filled.Public,
+                visibleWhen = { it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true) },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_TLS_HOST, "TLS server address", "same as SSH address",
+                Icons.Filled.Dns,
+                visibleWhen = { it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true) },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_TLS_PORT, "TLS server port", "same as SSH port",
+                Icons.Filled.Link,
+                visibleWhen = { it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true) },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_TLS_VERIFY, "Certificate verification", "",
+                Icons.Filled.VerifiedUser,
+                options = listOf("Verify", "Do not verify"),
+                visibleWhen = { it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true) },
+            ),
+
+            // ---- Auth -------------------------------------------------
+            FieldSpec(
+                VpnConfig.EXTRA_PRIVATE_KEY, "Private key (PEM)", "-----BEGIN OPENSSH PRIVATE KEY-----",
+                Icons.Filled.VpnKey, FieldKind.MULTILINE,
+            ),
+
+            // ---- Advanced connection ----------------------------------
+            FieldSpec(
+                VpnConfig.EXTRA_KEEP_ALIVE, "Keepalive (seconds)", "30",
+                Icons.Filled.Timer,
+            ),
+            FieldSpec(
+                VpnConfig.EXTRA_TIMEOUT, "Timeout (seconds)", "15",
+                Icons.Filled.HourglassEmpty,
+            ),
         )
         VpnProtocol.VLESS -> listOf(
             remarks, host, port,

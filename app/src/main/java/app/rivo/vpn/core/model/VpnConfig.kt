@@ -314,6 +314,24 @@ data class VpnConfig(
         const val KEY_RAW_JSON = "rawJson"
         const val KEY_ENDPOINT = "endpoint"
 
+        // ---- Advanced SSH tunnel (SSH protocol only) -------------------
+        // These live in `protocolData`, so a .rivo file written by an older
+        // build simply has no keys and every accessor falls back to the
+        // direct-SSH behaviour that already worked.
+        const val KEY_SSH_PAYLOAD = "sshPayload"
+        const val KEY_SSH_RESPONSE_STATUS = "sshResponseStatus"
+        const val KEY_SSH_RESPONSE_POSITION = "sshResponsePosition"
+        const val KEY_SSH_PROXY_TYPE = "sshProxyType"
+        const val KEY_SSH_PROXY_HOST = "sshProxyHost"
+        const val KEY_SSH_PROXY_PORT = "sshProxyPort"
+        const val KEY_SSH_PROXY_USERNAME = "sshProxyUsername"
+        const val KEY_SSH_PROXY_PASSWORD = "sshProxyPassword"
+        const val KEY_SSH_TLS_TYPE = "sshTlsType"
+        const val KEY_SSH_SNI = "sshSni"
+        const val KEY_SSH_TLS_HOST = "sshTlsHost"
+        const val KEY_SSH_TLS_PORT = "sshTlsPort"
+        const val KEY_SSH_TLS_VERIFY = "sshTlsVerify"
+
         /**
          * Duplicate identity. Includes the protocol family *and* sub-type plus
          * the protocol-specific payload, so switching a Shadowsocks config from
