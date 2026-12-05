@@ -36,7 +36,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -226,7 +226,7 @@ fun QrShareScreen(
                                 color = Color.White,
                                 border = BorderStroke(1.dp, RivoColors.Border),
                             ) {
-                                IconButton(
+                                RivoIconButton(
                                     onClick = {
                                         scope.launch {
                                             val prev = if (pagerState.currentPage == 0) {
@@ -251,7 +251,7 @@ fun QrShareScreen(
                                 shape = CircleShape,
                                 color = RivoColors.PrimaryPurple,
                             ) {
-                                IconButton(
+                                RivoIconButton(
                                     onClick = { autoPlay = !autoPlay },
                                     modifier = Modifier.testTag("qr_share_toggle_autoplay"),
                                 ) {
@@ -268,7 +268,7 @@ fun QrShareScreen(
                                 color = Color.White,
                                 border = BorderStroke(1.dp, RivoColors.Border),
                             ) {
-                                IconButton(
+                                RivoIconButton(
                                     onClick = {
                                         scope.launch {
                                             val next = (pagerState.currentPage + 1) % payloads.size

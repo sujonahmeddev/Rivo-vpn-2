@@ -210,9 +210,10 @@ class DnsttSshMasterVerificationTest {
     }
 
     @Test
-    fun `LogRepository and Redactor never expose SSH passwords, private keys, or locked configuration secrets`() = runTest {
+    fun `a locked session records no log line at all`() = runTest {
         val lockedCfg = baseConfig().copy(locked = true)
         Redactor.setActiveLockedConfig(lockedCfg)
+        Redactor.setLockedSession(true)
 
         logRepository.info("DNSTT+SSH", "Authenticating password=${lockedCfg.password} to ${lockedCfg.nameserver}")
         logRepository.error("DNSTT+SSH", "Key error with ${lockedCfg.publicKey} on ${lockedCfg.host} user ${lockedCfg.username}")
@@ -221,14 +222,17 @@ class DnsttSshMasterVerificationTest {
             "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRET_KEY_BODY\n-----END OPENSSH PRIVATE KEY-----",
         )
 
-        val stored = logRepository.liveMemoryLogs.value
-        assertEquals(3, stored.size)
-        val combined = stored.joinToString("\n") { it.message }
-        assertFalse("Password leaked to logs", combined.contains("UltraSecretPassword!99"))
-        assertFalse("Public key leaked for locked config", combined.contains(validPubKey64))
-        assertFalse("Nameserver leaked for locked config", combined.contains("t.vpn.example.com"))
-        assertFalse("Host leaked for locked config", combined.contains("8.8.8.8"))
-        assertFalse("PEM private key leaked", combined.contains("SECRET_KEY_BODY"))
+        // The rule is not "scrub it" but "do not record it": a locked session
+        // leaves nothing behind, so there is no line left to leak a protocol, a
+        // tag or a credential. Nothing is stored at all.
+        assertEquals(0, logRepository.liveMemoryLogs.value.size)
+
+        // Lines for anyone else still land, which is what proves the suppression
+        // is about the locked session and not a broken logger.
+        Redactor.setLockedSession(false)
+        Redactor.clearActiveLockedSecrets()
+        logRepository.info("VpnService", "Disconnected")
+        assertEquals(1, logRepository.liveMemoryLogs.value.size)
     }
 
     @Test

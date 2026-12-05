@@ -61,6 +61,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.rivo.vpn.R
 import app.rivo.vpn.ui.components.RivoTopBar
+import app.rivo.vpn.ui.theme.rememberRivoTap
 import app.rivo.vpn.ui.theme.RivoColors
 
 enum class PlusActionId {
@@ -238,6 +239,7 @@ private fun PlusOptionCard(
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val optionTap = rememberRivoTap()
     val isPressed by interactionSource.collectIsPressedAsState()
     val highlighted = selected || isPressed
 
@@ -267,7 +269,10 @@ private fun PlusOptionCard(
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = RivoColors.PrimaryPurple),
-                onClick = onClick,
+                onClick = {
+                    optionTap()
+                    onClick()
+                },
             )
             .testTag(option.testTag),
         shape = RoundedCornerShape(22.dp),

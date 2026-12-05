@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,7 +54,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Speed
@@ -63,7 +61,8 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VpnLock
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.theme.rememberRivoTap
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -122,7 +121,6 @@ import kotlinx.coroutines.delay
 @Composable
 fun HomeScreen(
     graph: AppGraph,
-    onOpenLogs: () -> Unit,
     onOpenSettingsTab: () -> Unit,
     onOpenConfigsTab: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -136,6 +134,8 @@ fun HomeScreen(
     val say = rememberSayer()
 
     val connState by graph.connectionStateHolder.state.collectAsStateWithLifecycle()
+    // One handle for every hand-drawn surface on this screen (see rivoTappable).
+    val rowTap = rememberRivoTap()
     val throughputSamples by graph.connectionStateHolder.throughputSamples.collectAsStateWithLifecycle()
     val settings by graph.settingsDataStore.settingsFlow.collectAsStateWithLifecycle(
         initialValue = app.rivo.vpn.core.model.AppSettings()
@@ -299,29 +299,7 @@ fun HomeScreen(
                     color = RivoColors.SecondaryText,
                 )
             }
-            Box {
-                IconButton(
-                    onClick = onOpenLogs,
-                    modifier = Modifier.testTag("home_logs_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Notifications,
-                        contentDescription = "Logs",
-                        tint = RivoColors.PrimaryText,
-                    )
-                }
-                if (connState.status == ConnectionStatus.FAILED) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 10.dp, end = 10.dp)
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(RivoColors.Error),
-                    )
-                }
-            }
-            IconButton(
+            RivoIconButton(
                 onClick = onOpenSettingsTab,
                 modifier = Modifier.testTag("home_settings_button"),
             ) {
@@ -348,7 +326,13 @@ fun HomeScreen(
         // 5.3 Status glass card
         // Never print the protocol for a locked configuration (see below); the
         // flag is read here because the subtitle text needs it.
-        val lockedActive = connState.activeLocked
+        //
+        // Read from the configuration when it is known, and from the state flag
+        // only as a fallback. The flag alone was not enough: every state setter
+        // defaults `locked` to false, and one failure path forgot to pass it, so a
+        // locked file could reach this screen looking ordinary and print its
+        // protocol. A file cannot forget what it is.
+        val lockedActive = selectedConfig?.locked == true || connState.activeLocked
         // Zero when the user turned animations off, so the card still appears and
         // disappears - it just does so instantly.
         val statusCardMotion = if (settings.animationsEnabled) 220 else 0
@@ -517,7 +501,10 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onOpenConfigsTab)
+                .clickable(onClick = {
+                    rowTap()
+                    onOpenConfigsTab()
+                })
                 .testTag("home_selected_config_row"),
             shape = RoundedCornerShape(18.dp),
             color = RivoColors.Card,
@@ -716,7 +703,7 @@ fun HomeScreen(
                 value = publicIpDisplay,
                 trailingContent = if (canCopyIp) {
                     {
-                        IconButton(
+                        RivoIconButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                 cm.setPrimaryClip(ClipData.newPlainText("Public IP", publicIpDisplay))
@@ -774,7 +761,10 @@ fun HomeScreen(
                 fontSize = 13.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onOpenHistory)
+                    .clickable(onClick = {
+                        rowTap()
+                        onOpenHistory()
+                    })
                     .padding(horizontal = 4.dp, vertical = 2.dp),
             )
         }
@@ -837,58 +827,6 @@ fun HomeScreen(
                         HorizontalDivider(color = RivoColors.Hairline)
                     }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // 5.10 Connection logs shortcut row
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(onClick = onOpenLogs),
-            shape = RoundedCornerShape(18.dp),
-            color = RivoColors.Card,
-            border = BorderStroke(1.dp, RivoColors.Border),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(RivoColors.SoftPurple),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = null,
-                        tint = RivoColors.PrimaryPurple,
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Connection logs",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
-                        color = RivoColors.PrimaryText,
-                    )
-                    Text(
-                        text = "Live engine and tunnel events",
-                        fontSize = 12.sp,
-                        color = RivoColors.SecondaryText,
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Open Logs",
-                    tint = RivoColors.SecondaryText,
-                )
             }
         }
 
@@ -992,6 +930,7 @@ private fun GlowingRingButton(
     }
 
     val interactionSource = remember { MutableInteractionSource() }
+    val ringTap = rememberRivoTap()
 
     Box(
         modifier = Modifier
@@ -1000,7 +939,13 @@ private fun GlowingRingButton(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick,
+                onClick = {
+                    // The ring is the app's biggest target, and the only one whose
+                    // whole job is to be pressed: it answers with a tick and an
+                    // inward squeeze, never a ripple.
+                    ringTap()
+                    onClick()
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {

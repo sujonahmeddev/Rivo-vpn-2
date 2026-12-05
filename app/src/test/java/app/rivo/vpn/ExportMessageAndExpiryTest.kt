@@ -53,9 +53,11 @@ class ExportMessageAndExpiryTest {
 
     @Test
     fun `a locked file keeps the expiry the sender chose`() {
+        // A producer locks its own *unlocked* config: still allowed, and the
+        // expiry it chose is what the recipient gets.
         val expiry = System.currentTimeMillis() + 7 * 86_400_000L
         val file = RivoFileFormat.write(
-            listOf(config(locked = true)),
+            listOf(config()),
             RivoExportOptions(title = "Pack", locked = true, expiresAt = expiry),
         )
         assertEquals(expiry, read(file).expiresAt)
@@ -69,7 +71,7 @@ class ExportMessageAndExpiryTest {
     fun `an expired locked file cannot be imported`() {
         val expiry = System.currentTimeMillis() - 1_000L
         val file = RivoFileFormat.write(
-            listOf(config(locked = true)),
+            listOf(config()),
             RivoExportOptions(title = "Pack", locked = true, expiresAt = expiry),
         )
         assertEquals(RivoReadResult.FileExpired, RivoFileFormat.read(file))
@@ -87,27 +89,25 @@ class ExportMessageAndExpiryTest {
     }
 
     @Test
-    fun `a recipient cannot remove an expiry a locked config already carries`() {
+    fun `a recipient can never re-share a locked config, expiry or not`() {
+        // These two cases ("the recipient re-exports with Never", "…with a
+        // shorter expiry") only mattered while re-sharing a locked file was
+        // possible. It is not any more: the writer refuses a locked config, so
+        // the sender's expiry can no longer be argued with at all.
         val expiry = System.currentTimeMillis() + 7 * 86_400_000L
         val locked = config(locked = true, expiresAt = expiry)
-        // The recipient re-exports with "Never".
-        val reExported = RivoFileFormat.write(
-            listOf(locked),
-            RivoExportOptions(title = "Re-share", locked = true, expiresAt = null),
-        )
-        assertEquals(expiry, read(reExported).expiresAt)
-    }
-
-    @Test
-    fun `a recipient cannot shorten an expiry a locked config already carries`() {
-        val expiry = System.currentTimeMillis() + 30 * 86_400_000L
-        val locked = config(locked = true, expiresAt = expiry)
-        val shorter = System.currentTimeMillis() + 1 * 86_400_000L
-        val reExported = RivoFileFormat.write(
-            listOf(locked),
-            RivoExportOptions(title = "Re-share", locked = true, expiresAt = shorter),
-        )
-        assertEquals(expiry, read(reExported).expiresAt)
+        listOf(null, System.currentTimeMillis() + 86_400_000L).forEach { requested ->
+            val refused = runCatching {
+                RivoFileFormat.write(
+                    listOf(locked),
+                    RivoExportOptions(title = "Re-share", locked = true, expiresAt = requested),
+                )
+            }
+            assertTrue(
+                "Re-sharing a locked config must be refused (requested expiry $requested)",
+                refused.isFailure,
+            )
+        }
     }
 
     @Test
@@ -151,7 +151,7 @@ class ExportMessageAndExpiryTest {
     @Test
     fun `every imported config carries the sender's notice`() {
         val file = RivoFileFormat.write(
-            listOf(config(id = "a"), config(id = "b", locked = true)),
+            listOf(config(id = "a"), config(id = "b")),
             RivoExportOptions(
                 title = "Pack",
                 locked = true,
@@ -168,9 +168,22 @@ class ExportMessageAndExpiryTest {
     }
 
     @Test
+    fun `one locked config in a selection stops the whole file`() {
+        // A half-shared file would be worse than a refusal: it would look like a
+        // successful export of a set the user believes is intact.
+        val refused = runCatching {
+            RivoFileFormat.write(
+                listOf(config(id = "a"), config(id = "b", locked = true)),
+                RivoExportOptions(title = "Pack"),
+            )
+        }
+        assertTrue("A mixed selection containing a locked config must not be written", refused.isFailure)
+    }
+
+    @Test
     fun `the sender's file name reaches the recipient while staying out of the header`() {
         val file = RivoFileFormat.write(
-            listOf(config(locked = true)),
+            listOf(config()),
             RivoExportOptions(title = "December pack", locked = true),
         )
         assertEquals("December pack", read(file).title)

@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +75,8 @@ import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.ui.sound.rememberTapFeedback
 import app.rivo.vpn.ui.theme.LocalMotion
 import app.rivo.vpn.ui.theme.RivoColors
+import app.rivo.vpn.ui.theme.rivoTappable
+import app.rivo.vpn.ui.theme.rememberRivoTap
 import app.rivo.vpn.ui.theme.pressFeedback
 
 @Composable
@@ -102,7 +105,9 @@ fun GlassCard(
                 indication = null,
             ) {
                 // The card has no ripple and no colour change on press, so the
-                // sound/haptic is the only confirmation the tap landed.
+                // tick and haptic are the only confirmation the tap landed.
+                // The user asked for sound on cards too: silence here read as
+                // "nothing happened" on the surfaces with no ripple.
                 tapFeedback()
                 onClick()
             }
@@ -480,6 +485,8 @@ fun RivoGradientPillButton(
     } else {
         Brush.linearGradient(listOf(RivoColors.MutedSecondary, RivoColors.MutedSecondary))
     }
+    val pillInteraction = remember { MutableInteractionSource() }
+    val pillTap = rememberRivoTap()
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -487,7 +494,20 @@ fun RivoGradientPillButton(
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .clip(RoundedCornerShape(16.dp))
             .background(brush)
-            .clickable(enabled = enabled, onClick = onClick),
+            // The app's own CTA: a press dip and a tick, because the gradient
+            // surface swallowed the ripple and the button felt dead.
+            .rivoTappable(pillInteraction)
+            .clickable(
+                interactionSource = pillInteraction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClickLabel = null,
+                role = Role.Button,
+                onClick = {
+                    pillTap()
+                    onClick()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Row(

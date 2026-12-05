@@ -39,9 +39,9 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import app.rivo.vpn.ui.components.RivoRadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -135,7 +135,7 @@ fun AddVpnScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
+                RivoIconButton(
                     onClick = onBack,
                     modifier = Modifier.testTag("add_vpn_back"),
                 ) {
@@ -398,7 +398,7 @@ fun AddVpnScreen(
                                     color = RivoColors.SecondaryText,
                                 )
                             }
-                            RadioButton(
+                            RivoRadioButton(
                                 selected = selected,
                                 onClick = { selectedProtocol = spec.protocol },
                                 colors = RadioButtonDefaults.colors(selectedColor = RivoColors.PrimaryPurple),

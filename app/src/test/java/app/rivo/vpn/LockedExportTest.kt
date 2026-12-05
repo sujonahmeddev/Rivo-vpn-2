@@ -50,12 +50,15 @@ class LockedExportTest {
     }
 
     @Test
-    fun `a locked config can never be re-exported as viewable`() {
-        // Regression: exporting an already-locked config with the switch off wrote
-        // `locked = false` into the payload, leaking protocol and credentials.
-        val file = RivoFileFormat.write(listOf(config(locked = true)), options(locked = false))
-        val cfg = (read(file) as RivoReadResult.Success).configs.single()
-        assertTrue("Locking must only ever be added, never removed", cfg.locked)
+    fun `a locked config can never be re-exported at all`() {
+        // This used to write the file with `locked = false` in the payload, which
+        // leaked protocol and credentials; it was then narrowed to "keeps the
+        // lock". Both are weaker than the rule the user set: a file its sender
+        // locked is imported to be used, never passed on. The writer refuses it.
+        val refused = runCatching {
+            RivoFileFormat.write(listOf(config(locked = true)), options(locked = false))
+        }
+        assertTrue("A locked config must not be writable", refused.isFailure)
     }
 
     @Test

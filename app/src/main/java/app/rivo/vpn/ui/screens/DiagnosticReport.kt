@@ -33,8 +33,11 @@ object DiagnosticReport {
     )
 
     suspend fun build(context: Context, graph: AppGraph): Report {
+        // Deliberately not read: the report used to attach the in-memory log ring,
+        // which meant a locked file's session could surface inside a file the user
+        // then shares. The ring is still written for the app's own debugging, but
+        // nothing that leaves the device includes it.
         val configs = runCatching { graph.configRepository.getAllConfigsOnce() }.getOrDefault(emptyList())
-        val logs = runCatching { graph.logRepository.liveMemoryLogs.value }.getOrDefault(emptyList())
         val settings = runCatching { graph.settingsDataStore.getSnapshot() }.getOrNull()
 
         val lockedCount = configs.count { it.locked }
@@ -104,17 +107,6 @@ object DiagnosticReport {
                 add("  dns resolver configured: ${if (settings.dns.isBlank()) "default" else "custom"}")
                 add("")
             }
-            add("Recent logs (${logs.size}, redacted)")
-            if (logs.isEmpty()) {
-                add("  (no log entries)")
-            } else {
-                logs.forEach { entry ->
-                    add(
-                        "  ${Formatters.formatDateTime(entry.timestamp)} [${entry.level.name}] " +
-                            "${entry.tag}: ${entry.message}",
-                    )
-                }
-            }
         }
 
         val json = buildString {
@@ -127,13 +119,6 @@ object DiagnosticReport {
             append("\"insecureTls\": $insecureCount},\n")
             append("  \"storage\": {\"keystoreBacked\": ${facts.keystoreBacked}, ")
             append("\"seedPresent\": ${facts.seedPresent}, \"databaseBytes\": ${facts.databaseBytes}},\n")
-            append("  \"logs\": [\n")
-            logs.forEachIndexed { index, entry ->
-                val comma = if (index == logs.lastIndex) "" else ","
-                append("    {\"t\": ${entry.timestamp}, \"level\": \"${entry.level.name}\", ")
-                append("\"tag\": \"${entry.tag.escapeJson()}\", \"message\": \"${entry.message.escapeJson()}\"}$comma\n")
-            }
-            append("  ]\n")
             append("}\n")
         }
 

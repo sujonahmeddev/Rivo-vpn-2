@@ -348,6 +348,7 @@ class NewProtocolPersistenceRobolectricTest {
                 RivoDatabase.MIGRATION_3_4,
                 RivoDatabase.MIGRATION_4_5,
                 RivoDatabase.MIGRATION_5_6,
+                RivoDatabase.MIGRATION_6_7,
             )
             .allowMainThreadQueries()
             .build()
@@ -374,7 +375,12 @@ class NewProtocolPersistenceRobolectricTest {
         val token = app.rivo.vpn.core.security.DeviceTokenCodec.deriveToken(
             CredentialCipher.loadOrCreateDeviceSeed(context),
         )
+        // The file is *made* locked here (options.locked), which is a producer's
+        // own choice and still allowed. The sample DNSTT config is itself marked
+        // locked in [sampleConfigs] as an import fixture, so it must not be the
+        // one exported: a locked config may never be written out again.
         val dnsConfig = sampleConfigs().first { it.protocol == VpnProtocol.DNSTT }
+            .copy(locked = false, sourceMessage = null, sourceLink = null)
         val bytes = RivoFileFormat.write(
             configs = listOf(dnsConfig, sampleConfigs().first { it.id == "vless-1" }),
             options = RivoExportOptions(

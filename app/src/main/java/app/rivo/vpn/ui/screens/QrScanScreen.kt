@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material3.Button
+import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -156,7 +156,7 @@ fun QrScanScreen(
                                 color = RivoColors.SecondaryText,
                                 textAlign = TextAlign.Center,
                             )
-                            Button(
+                            RivoButton(
                                 onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                                 colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
                                 shape = RoundedCornerShape(14.dp),

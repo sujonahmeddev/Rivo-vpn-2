@@ -301,7 +301,7 @@ class RivoFileFormatTest {
     }
 
     @Test
-    fun `locked export marks imported configs locked and re-exporting keeps lock irreversibly`() {
+    fun `a file locked by its sender cannot be exported again at all`() {
         val unlockedInput = sampleConfig(name = "Locked Pack Node")
         val lockedBytes = RivoFileFormat.write(
             configs = listOf(unlockedInput),
@@ -314,16 +314,24 @@ class RivoFileFormatTest {
         val importedLocked = firstRead.configs.first()
         assertTrue(importedLocked.locked)
 
-        // Attempting to re-export with options.locked = false must keep the config locked
-        val reexportedBytes = RivoFileFormat.write(
-            configs = listOf(importedLocked),
-            options = RivoExportOptions(
-                title = "Re-export Attempt",
-                locked = false,
-            ),
+        // The old behaviour was "re-exporting keeps the lock". The rule is
+        // stronger now: a locked file is imported to be used, never passed on,
+        // so the writer refuses it outright instead of trusting a caller to
+        // remember a filter.
+        val refused = runCatching {
+            RivoFileFormat.write(
+                configs = listOf(importedLocked),
+                options = RivoExportOptions(title = "Re-export Attempt", locked = false),
+            )
+        }
+        assertTrue(
+            "Writing a locked config must fail, got ${refused.getOrNull()}",
+            refused.isFailure,
         )
-        val secondRead = RivoFileFormat.read(reexportedBytes, deviceToken = tokenDeviceA) as RivoReadResult.Success
-        assertTrue(secondRead.configs.first().locked)
+        assertTrue(
+            "The refusal must say why: ${refused.exceptionOrNull()}",
+            refused.exceptionOrNull()?.message?.contains("locked", ignoreCase = true) == true,
+        )
     }
 
     @Test

@@ -36,11 +36,11 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -389,7 +389,7 @@ fun AboutScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showPrivacyDialog = false }) {
+                RivoTextButton(onClick = { showPrivacyDialog = false }) {
                     Text("OK", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -409,7 +409,7 @@ fun AboutScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { showTermsDialog = false }) {
+                RivoTextButton(onClick = { showTermsDialog = false }) {
                     Text("OK", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
             },
@@ -444,7 +444,7 @@ private fun AboutLinkRow(
             Text(text = subtitle, fontSize = 12.sp, color = RivoColors.SecondaryText)
         }
         if (onCopy != null) {
-            IconButton(onClick = onCopy) {
+            RivoIconButton(onClick = onCopy) {
                 Icon(
                     imageVector = Icons.Filled.ContentCopy,
                     contentDescription = "Copy $title",
@@ -453,7 +453,7 @@ private fun AboutLinkRow(
                 )
             }
         }
-        TextButton(onClick = onOpen) {
+        RivoTextButton(onClick = onOpen) {
             Text("Open", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
         }
     }

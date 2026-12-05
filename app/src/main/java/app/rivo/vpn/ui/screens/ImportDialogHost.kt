@@ -17,7 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -359,7 +359,7 @@ fun ImportDialogHost(graph: AppGraph) {
                     }
                 },
                 confirmButton = {
-                    TextButton(
+                    RivoTextButton(
                         onClick = {
                             if (password.length < 6) {
                                 fieldError = "Password must be at least 6 characters"
@@ -375,7 +375,7 @@ fun ImportDialogHost(graph: AppGraph) {
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = ::finishCurrent) {
+                    RivoTextButton(onClick = ::finishCurrent) {
                         Text("Cancel", color = RivoColors.SecondaryText)
                     }
                 },
@@ -488,7 +488,7 @@ fun ImportDialogHost(graph: AppGraph) {
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = ::finishCurrent) {
+                    RivoTextButton(onClick = ::finishCurrent) {
                         Text("Done", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                     }
                 },
@@ -519,7 +519,7 @@ fun ImportDialogHost(graph: AppGraph) {
                     }
                 },
                 confirmButton = {
-                    TextButton(onClick = ::finishCurrent) {
+                    RivoTextButton(onClick = ::finishCurrent) {
                         Text("OK", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                     }
                 },

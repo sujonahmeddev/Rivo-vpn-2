@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
 import app.rivo.vpn.R
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Played once per event, and never more often than [minGapMs].
@@ -27,14 +26,17 @@ enum class RivoSound(private val resId: Int, val minGapMs: Long) {
     ;
 
     /**
-     * How loud this one may be relative to the media stream. The tap is held
-     * well under the others because it fires on every button; a tap as loud as
-     * a failure would be exhausting after ten seconds of use.
+     * How loud this one may be relative to the media stream.
+     *
+     * The tap used to sit at 0.35 on a 40 ms clip, which on a phone speaker was
+     * effectively inaudible - the user's report was exactly that. It is now a
+     * short, clearly audible click, still well under the event sounds so it never
+     * becomes the loudest thing on screen.
      */
     val volume: Float
         get() = when (this) {
-            TAP -> 0.35f
-            CONNECT, ERROR -> 0.7f
+            TAP -> 0.6f
+            CONNECT, ERROR -> 0.8f
         }
 
     internal fun resourceId(): Int = resId
@@ -74,31 +76,55 @@ data class SoundSettings(
 class RivoSoundEngine(context: Context) {
 
     private val appContext = context.applicationContext
-    private val loaded = AtomicBoolean(false)
+    // One flag per sound, not one for the lot.
+    //
+    // The single flag was set by whichever sample finished decoding first, and a
+    // tap arriving before its own 40 ms clip was ready was dropped in silence -
+    // most visibly in the first seconds after launch, which is exactly when a
+    // user tries the app. Each sound is now ready on its own.
+    private val ready = java.util.concurrent.ConcurrentHashMap<RivoSound, Boolean>()
     private val lastPlayed = HashMap<RivoSound, Long>()
     private val soundPool: SoundPool? = runCatching {
         SoundPool.Builder()
             .setMaxStreams(3)
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    // USAGE_ASSISTANCE_SONIFICATION is the "UI beep" usage: the
-                    // system routes it with touch sounds, so it obeys the same
-                    // mute rules as the rest of the interface.
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    // Media, deliberately.
+                    //
+                    // USAGE_ASSISTANCE_SONIFICATION is the "UI beep" usage, and it
+                    // is the channel many phones mute whenever Settings -> Sound ->
+                    // "Touch sounds" / "System sounds" is off - the app then plays
+                    // into a muted channel while its own volume check (media
+                    // volume) reports that everything is fine. That was the "no
+                    // sound anywhere" report. Media is the stream the user actually
+                    // controls, and [shouldPlay] already refuses to play when the
+                    // ringer is silent or the media volume is zero.
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build(),
             )
             .build()
-            .also { pool ->
-                pool.setOnLoadCompleteListener { _, _, status ->
-                    if (status == 0) loaded.set(true)
-                }
-            }
     }.getOrNull()
 
     private val ids: Map<RivoSound, Int> = RivoSound.entries.associateWith { sound ->
         runCatching { soundPool?.load(appContext, sound.resourceId(), 1) ?: 0 }.getOrDefault(0)
     }
+
+    /** SoundPool id -> the app sound it belongs to, for the load callback. */
+    private val bySampleId: Map<Int, RivoSound> = ids.entries.associate { it.value to it.key }
+
+    init {
+        // Registered after `ids` exists: the SoundPool load callback fires on a
+        // worker thread and needs the reverse map, which cannot be read from an
+        // initialiser that is still running.
+        soundPool?.setOnLoadCompleteListener { _, sampleId, status ->
+            val which = bySampleId[sampleId]
+            if (which != null && status == 0) ready[which] = true
+        }
+    }
+
+    /** True once a sound has finished decoding and may be played. */
+    private fun isReady(sound: RivoSound): Boolean = ready[sound] == true
 
     /** True when the phone is not in silent/vibrate mode and media volume is up. */
     fun shouldPlay(): Boolean {
@@ -119,9 +145,9 @@ class RivoSoundEngine(context: Context) {
         if (!settings.allows(sound)) return false
         if (!shouldPlay()) return false
         val pool = soundPool ?: return false
-        if (!loaded.get()) return false
         val id = ids[sound] ?: return false
         if (id == 0) return false
+        if (!isReady(sound)) return false
 
         synchronized(lastPlayed) {
             val previous = lastPlayed[sound]
@@ -139,7 +165,7 @@ class RivoSoundEngine(context: Context) {
     }
 
     fun release() {
-        loaded.set(false)
+        ready.clear()
         runCatching { soundPool?.release() }
     }
 }

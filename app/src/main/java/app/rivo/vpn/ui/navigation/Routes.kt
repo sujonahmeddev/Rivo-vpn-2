@@ -23,7 +23,6 @@ object Routes {
     const val QR_SCAN = "qr-scan"
     const val PER_APP = "per-app"
     const val SPLIT_TUNNELING = "split-tunneling"
-    const val LOGS = "logs"
     const val HISTORY = "history"
     const val ABOUT = "about"
     const val DEVICE_ACCESS = "device-access"

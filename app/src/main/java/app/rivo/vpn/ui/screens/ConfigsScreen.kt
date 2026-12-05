@@ -49,29 +49,30 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
+import app.rivo.vpn.ui.theme.rememberRivoTap
+import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
+import app.rivo.vpn.ui.components.RivoCheckbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.rivo.vpn.ui.components.RivoFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
+import app.rivo.vpn.ui.components.RivoOutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -189,8 +190,10 @@ fun ConfigsScreen(
                 if (favoritesOnly && !cfg.favorite) return@filter false
                 if (q.isEmpty()) return@filter true
                 if (cfg.locked) {
-                    cfg.name.lowercase().contains(q) ||
-                        cfg.protocol.displayName.lowercase().contains(q)
+                    // Only the name. Matching on the protocol would let someone
+                    // find a locked file by guessing what it uses, which is the
+                    // one fact the sender locked away.
+                    cfg.name.lowercase().contains(q)
                 } else {
                     cfg.name.lowercase().contains(q) ||
                         cfg.host.lowercase().contains(q) ||
@@ -240,7 +243,7 @@ fun ConfigsScreen(
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconButton(onClick = {
+                        RivoIconButton(onClick = {
                             selectedIds = emptySet()
                             selectionMode = false
                         }) {
@@ -256,14 +259,25 @@ fun ConfigsScreen(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(onClick = {
-                            selectedIds = filteredConfigs.map { it.id }.toSet()
+                        RivoTextButton(onClick = {
+                            // "All" means all that can be shared; a locked file
+                            // stays in the list (the user needs to see it) but is
+                            // never swept into an export.
+                            selectedIds = filteredConfigs
+                                .filter { it.canBeExported }
+                                .map { it.id }
+                                .toSet()
                         }) {
                             Text("All", color = RivoColors.PrimaryPurpleDark, fontWeight = FontWeight.Bold)
                         }
-                        IconButton(onClick = {
-                            if (selectedIds.isNotEmpty()) {
-                                onOpenExport("ids:${selectedIds.joinToString(",")}")
+                        RivoIconButton(onClick = {
+                            // Guard at the source as well as in the exporter: a
+                            // locked file may be used but never passed on.
+                            val shareable = filteredConfigs
+                                .filter { it.id in selectedIds && it.canBeExported }
+                                .map { it.id }
+                            if (shareable.isNotEmpty()) {
+                                onOpenExport("ids:${shareable.joinToString(",")}")
                             }
                         }) {
                             Icon(
@@ -273,7 +287,7 @@ fun ConfigsScreen(
                             )
                         }
                         Box {
-                            IconButton(onClick = { showMoveMenu = true }) {
+                            RivoIconButton(onClick = { showMoveMenu = true }) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
                                     contentDescription = "Move to collection",
@@ -323,7 +337,7 @@ fun ConfigsScreen(
                                 }
                             }
                         }
-                        IconButton(onClick = { showBulkDeleteDialog = true }) {
+                        RivoIconButton(onClick = { showBulkDeleteDialog = true }) {
                             Icon(
                                 imageVector = Icons.Filled.Delete,
                                 contentDescription = "Delete selected",
@@ -351,7 +365,7 @@ fun ConfigsScreen(
                         )
                     }
                     Box {
-                        IconButton(
+                        RivoIconButton(
                             onClick = { showSortMenu = true },
                             modifier = Modifier.testTag("configs_sort_button"),
                         ) {
@@ -385,7 +399,7 @@ fun ConfigsScreen(
                             }
                         }
                     }
-                    IconButton(
+                    RivoIconButton(
                         onClick = { showAutoBestDialog = true },
                         modifier = Modifier.testTag("configs_best_button"),
                     ) {
@@ -395,7 +409,7 @@ fun ConfigsScreen(
                             tint = RivoColors.PrimaryPurple,
                         )
                     }
-                    IconButton(
+                    RivoIconButton(
                         onClick = {
                             if (activeTab == ConfigTab.CONFIGS && filteredConfigs.isNotEmpty()) {
                                 selectionMode = true
@@ -429,7 +443,7 @@ fun ConfigsScreen(
                 },
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
-                        IconButton(onClick = { searchQuery = "" }) {
+                        RivoIconButton(onClick = { searchQuery = "" }) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Clear search",
@@ -484,7 +498,7 @@ fun ConfigsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FilterChip(
+                    RivoFilterChip(
                         selected = favoritesOnly,
                         onClick = { favoritesOnly = true },
                         label = { Text("★ Favorites") },
@@ -493,7 +507,7 @@ fun ConfigsScreen(
                             selectedLabelColor = RivoColors.PrimaryPurpleDark,
                         ),
                     )
-                    FilterChip(
+                    RivoFilterChip(
                         selected = !favoritesOnly,
                         onClick = { favoritesOnly = false },
                         label = { Text("All") },
@@ -649,21 +663,21 @@ fun ConfigsScreen(
                                             color = RivoColors.SecondaryText,
                                         )
                                     }
-                                    IconButton(onClick = { onOpenExport("collection:${col.id}") }) {
+                                    RivoIconButton(onClick = { onOpenExport("collection:${col.id}") }) {
                                         Icon(
                                             imageVector = Icons.Filled.Upload,
                                             contentDescription = "Export collection",
                                             tint = RivoColors.PrimaryPurple,
                                         )
                                     }
-                                    IconButton(onClick = { renameCollectionTarget = col }) {
+                                    RivoIconButton(onClick = { renameCollectionTarget = col }) {
                                         Icon(
                                             imageVector = Icons.Filled.Edit,
                                             contentDescription = "Rename collection",
                                             tint = RivoColors.SecondaryText,
                                         )
                                     }
-                                    IconButton(onClick = { deleteCollectionTarget = col }) {
+                                    RivoIconButton(onClick = { deleteCollectionTarget = col }) {
                                         Icon(
                                             imageVector = Icons.Filled.Delete,
                                             contentDescription = "Delete collection",
@@ -871,7 +885,7 @@ fun ConfigsScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     val isAlreadyActive = cfg.id == effectiveActiveId
-                    Button(
+                    RivoButton(
                         onClick = {
                             scope.launch {
                                 graph.settingsDataStore.setActiveConfigId(cfg.id)
@@ -888,7 +902,7 @@ fun ConfigsScreen(
                             color = Color.White,
                         )
                     }
-                    OutlinedButton(
+                    RivoOutlinedButton(
                         onClick = {
                             detailConfig = null
                             onOpenExport("ids:${cfg.id}")
@@ -908,12 +922,12 @@ fun ConfigsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedButton(
+                    RivoOutlinedButton(
                         onClick = {
                             val validationErrors = EngineValidator.validate(cfg)
                             if (validationErrors.isNotEmpty()) {
                                 testState = TestConnState.Failed(validationErrors.joinToString("; "))
-                                return@OutlinedButton
+                                return@RivoOutlinedButton
                             }
                             testState = TestConnState.Testing
                             scope.launch {
@@ -958,7 +972,7 @@ fun ConfigsScreen(
                         Text("Test connection", color = RivoColors.PrimaryText, fontWeight = FontWeight.SemiBold)
                     }
                     if (!cfg.locked) {
-                        OutlinedButton(
+                        RivoOutlinedButton(
                             onClick = {
                                 detailConfig = null
                                 onEditConfig(cfg.id)
@@ -976,7 +990,7 @@ fun ConfigsScreen(
 
                 if (!cfg.locked) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
+                    RivoOutlinedButton(
                         onClick = {
                             scope.launch {
                                 graph.configRepository.duplicateConfig(cfg)
@@ -1029,7 +1043,7 @@ fun ConfigsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    TextButton(
+                    RivoTextButton(
                         onClick = {
                             detailConfig = null
                             deleteTarget = cfg
@@ -1068,7 +1082,7 @@ fun ConfigsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         val trimmed = newName.trim()
                         if (trimmed.isNotEmpty()) {
@@ -1081,7 +1095,7 @@ fun ConfigsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) {
+                RivoTextButton(onClick = { renameTarget = null }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1099,7 +1113,7 @@ fun ConfigsScreen(
                 Text("Permanently deletes this configuration.")
             },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         scope.launch { graph.configRepository.deleteConfig(cfg.id) }
                         deleteTarget = null
@@ -1109,7 +1123,7 @@ fun ConfigsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) {
+                RivoTextButton(onClick = { deleteTarget = null }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1126,7 +1140,7 @@ fun ConfigsScreen(
             title = { Text("Delete $count configuration(s)?", fontWeight = FontWeight.Bold) },
             text = { Text("This permanently removes the selected configurations.") },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         val ids = selectedIds.toList()
                         scope.launch {
@@ -1141,7 +1155,7 @@ fun ConfigsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showBulkDeleteDialog = false }) {
+                RivoTextButton(onClick = { showBulkDeleteDialog = false }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1197,7 +1211,7 @@ fun ConfigsScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         val trimmed = colName.trim()
                         if (trimmed.isNotEmpty()) {
@@ -1210,7 +1224,7 @@ fun ConfigsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { renameCollectionTarget = null }) {
+                RivoTextButton(onClick = { renameCollectionTarget = null }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1228,7 +1242,7 @@ fun ConfigsScreen(
                 Text("Removes collection; configs remain.")
             },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         scope.launch { graph.configRepository.deleteCollection(col.id) }
                         deleteCollectionTarget = null
@@ -1238,7 +1252,7 @@ fun ConfigsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteCollectionTarget = null }) {
+                RivoTextButton(onClick = { deleteCollectionTarget = null }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },
@@ -1253,10 +1267,16 @@ private fun TabPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // A hand-drawn pill: the tick is what tells the finger it landed, because a
+    // colour swap alone reads as "nothing happened" while the finger is down.
+    val tap = rememberRivoTap()
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .clickable(onClick = {
+                tap()
+                onClick()
+            }),
         shape = RoundedCornerShape(50),
         color = if (selected) RivoColors.PrimaryPurple else RivoColors.SoftPurple,
     ) {
@@ -1303,7 +1323,7 @@ private fun ConfigItemCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (selectionMode) {
-                Checkbox(
+                RivoCheckbox(
                     checked = isSelected,
                     onCheckedChange = { onTap() },
                     colors = CheckboxDefaults.colors(checkedColor = RivoColors.PrimaryPurple),
@@ -1318,12 +1338,24 @@ private fun ConfigItemCard(
                     .background(RivoColors.SoftPurple),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = config.protocol.shortCode,
-                    color = RivoColors.PrimaryPurpleDark,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 15.sp,
-                )
+                // Was `protocol.shortCode`: for a locked file that printed "DN",
+                // "VL", "SS"… which names the protocol the lock exists to hide.
+                // A locked file shows a padlock instead.
+                if (config.locked) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = RivoColors.PrimaryPurpleDark,
+                        modifier = Modifier.size(18.dp),
+                    )
+                } else {
+                    Text(
+                        text = config.safeShortCode,
+                        color = RivoColors.PrimaryPurpleDark,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp,
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -1399,7 +1431,7 @@ private fun ConfigItemCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                IconButton(
+                RivoIconButton(
                     onClick = onToggleFavorite,
                     modifier = Modifier.size(38.dp),
                 ) {
@@ -1411,7 +1443,7 @@ private fun ConfigItemCard(
                     )
                 }
                 Box {
-                    IconButton(
+                    RivoIconButton(
                         onClick = { showMenu = true },
                         modifier = Modifier
                             .size(38.dp)
@@ -1434,7 +1466,12 @@ private fun ConfigItemCard(
                             DropdownMenuItem(text = { Text("Rename") }, onClick = { showMenu = false; onRename() })
                             DropdownMenuItem(text = { Text("Duplicate") }, onClick = { showMenu = false; onDuplicate() })
                         }
-                        DropdownMenuItem(text = { Text("Export") }, onClick = { showMenu = false; onExport() })
+                        // A locked file has no Export action at all: it is used,
+                        // not forwarded, and a disabled item would only invite
+                        // the tap that cannot work.
+                        if (config.canBeExported) {
+                            DropdownMenuItem(text = { Text("Export") }, onClick = { showMenu = false; onExport() })
+                        }
                         DropdownMenuItem(
                             text = { Text("Delete", color = RivoColors.Error) },
                             onClick = { showMenu = false; onDelete() },
@@ -1584,7 +1621,7 @@ private fun AutoBestConfigDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(
+                RivoTextButton(
                     onClick = { runProbe(forceRefresh = true) },
                     enabled = !running,
                 ) {
@@ -1592,14 +1629,14 @@ private fun AutoBestConfigDialog(
                 }
                 val winner = report?.winner
                 if (winner != null && !running) {
-                    TextButton(onClick = { onConnectWinner(winner.config.id) }) {
+                    RivoTextButton(onClick = { onConnectWinner(winner.config.id) }) {
                         Text("Connect best", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            RivoTextButton(onClick = onDismiss) {
                 Text("Close", color = RivoColors.SecondaryText)
             }
         },

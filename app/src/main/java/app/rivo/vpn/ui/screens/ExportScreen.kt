@@ -2,7 +2,6 @@ package app.rivo.vpn.ui.screens
 
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,20 +41,19 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import app.rivo.vpn.ui.components.RivoFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.rivo.vpn.ui.components.RivoIconButton
+import app.rivo.vpn.ui.components.RivoOutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -131,6 +129,10 @@ fun ExportScreen(
     val scope = rememberCoroutineScope()
 
     var resolving by remember { mutableStateOf(true) }
+    // True when the target resolved to nothing because everything in it was
+    // locked. Kept in state, not in the effect, because the empty state is drawn
+    // during composition.
+    var lockedLeftOut by remember { mutableStateOf(false) }
     var resolvedLabel by remember { mutableStateOf("") }
     var resolvedConfigs by remember { mutableStateOf<List<VpnConfig>>(emptyList()) }
     var resolvedCollectionName by remember { mutableStateOf<String?>(null) }
@@ -180,22 +182,25 @@ fun ExportScreen(
         lockFileEnabled = false
 
         val all = graph.configRepository.getAllConfigsOnce()
-        // A locked configuration may be used but never re-shared: exporting it again
-        // wrote a payload whose `locked` flag came from the switch alone, so an
-        // "unlocked" export of a locked config could leak protocol, host and
-        // credentials. Locked configs stay in, still locked, and are never re-exported
-        // as viewable.
+        // A locked configuration may be used but never re-shared, so it is not
+        // exportable at all. Every branch below filters it out; this second look
+        // at the resolved list is what actually decides, so a new target kind
+        // added later cannot silently skip the rule.
         val hasLocked = all.any { it.locked }
 
         when {
             target == "all" -> {
-                resolvedConfigs = all
-                resolvedLabel = "All configurations (${all.size})"
+                // Locked files are filtered out of every path, not just the
+                // selection list: a collection (or "all") that happens to hold
+                // one would otherwise carry it out in the same file.
+                val shareable = VpnConfig.exportable(all)
+                resolvedConfigs = shareable
+                resolvedLabel = "All configurations (${shareable.size})"
                 fileTitle = "Rivo backup"
             }
             target.startsWith("ids:") -> {
                 val ids = target.removePrefix("ids:").split(',').filter { it.isNotBlank() }.toSet()
-                val matched = all.filter { it.id in ids }
+                val matched = VpnConfig.exportable(all.filter { it.id in ids })
                 resolvedConfigs = matched
                 resolvedLabel = if (matched.size == 1) {
                     "Selected configuration"
@@ -207,7 +212,7 @@ fun ExportScreen(
             target.startsWith("collection:") -> {
                 val colId = target.removePrefix("collection:")
                 val col = graph.configRepository.getCollectionById(colId)
-                val matched = all.filter { it.collectionId == colId }
+                val matched = VpnConfig.exportable(all.filter { it.collectionId == colId })
                 resolvedConfigs = matched
                 resolvedCollectionName = col?.name
                 resolvedLabel = "Collection “${col?.name ?: "Collection"}” (${matched.size})"
@@ -218,6 +223,11 @@ fun ExportScreen(
                 resolvedLabel = "Selection"
             }
         }
+        // Belt and braces: whatever the target said, nothing that was locked by
+        // its sender may leave this screen.
+        resolvedConfigs = VpnConfig.exportable(resolvedConfigs)
+        lockedLeftOut = resolvedConfigs.isEmpty() && hasLocked
+
         // A derived title (a config or collection name) must never land in a
         // locked file's filename, because that name is visible to anyone who
         // receives the file. The user may still type a name of their own below.
@@ -402,11 +412,20 @@ fun ExportScreen(
                             }
                         }
                         resolvedConfigs.isEmpty() -> {
+                            // Two very different nothings: a selection that
+                            // resolved to nothing, and a file the sender locked -
+                            // which the user *has*, and can still use, but can
+                            // never pass on.
                             Text(
-                                text = "Nothing to export — the selection resolved to zero configurations.",
-                                color = RivoColors.Error,
+                                text = if (lockedLeftOut) {
+                                    "Locked by its sender — this file works, but it cannot be exported or passed on."
+                                } else {
+                                    "Nothing to export — the selection resolved to zero configurations."
+                                },
+                                color = if (lockedLeftOut) RivoColors.SecondaryText else RivoColors.Error,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 13.sp,
+                                modifier = Modifier.testTag("export_locked_notice"),
                             )
                         }
                         else -> {
@@ -579,7 +598,7 @@ fun ExportScreen(
                                         .testTag("export_recipient_input"),
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Button(
+                                RivoButton(
                                     onClick = {
                                         val normalized = DeviceTokenCodec.normalize(recipientInput)
                                         when {
@@ -644,7 +663,7 @@ fun ExportScreen(
                                                     color = RivoColors.PrimaryPurpleDark,
                                                     modifier = Modifier.weight(1f),
                                                 )
-                                                IconButton(
+                                                RivoIconButton(
                                                     onClick = { recipients = recipients.filterNot { it == token } },
                                                     modifier = Modifier.testTag("export_remove_recipient_$index"),
                                                 ) {
@@ -675,7 +694,7 @@ fun ExportScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 EXPIRY_PRESETS.forEach { (days, label) ->
-                                    FilterChip(
+                                    RivoFilterChip(
                                         selected = expiryDays == days,
                                         enabled = !expiryLockedBySender,
                                         onClick = { expiryDays = days },
@@ -686,7 +705,7 @@ fun ExportScreen(
                                         ),
                                     )
                                 }
-                                FilterChip(
+                                RivoFilterChip(
                                     selected = expiryDays !in EXPIRY_PRESET_DAYS,
                                     enabled = !expiryLockedBySender,
                                     onClick = { showCustomExpiryDialog = true },
@@ -1025,12 +1044,12 @@ fun ExportScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Button(
+                        RivoButton(
                             onClick = {
-                                if (writing || launchingSaf) return@Button
+                                if (writing || launchingSaf) return@RivoButton
                                 if (passwordProtectEnabled && password.length < 6) {
                                     passwordError = "Password must be at least 6 characters"
-                                    return@Button
+                                    return@RivoButton
                                 }
                                 val suggested = deriveExportFileName(fileTitle)
                                 launchingSaf = true
@@ -1073,12 +1092,12 @@ fun ExportScreen(
                             }
                         }
 
-                        OutlinedButton(
+                        RivoOutlinedButton(
                             onClick = {
-                                if (writing || launchingSaf) return@OutlinedButton
+                                if (writing || launchingSaf) return@RivoOutlinedButton
                                 if (passwordProtectEnabled && password.length < 6) {
                                     passwordError = "Password must be at least 6 characters"
-                                    return@OutlinedButton
+                                    return@RivoOutlinedButton
                                 }
                                 writing = true
                                 exportErrorMessage = null
@@ -1255,7 +1274,7 @@ private fun CustomExpiryDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            RivoTextButton(
                 onClick = {
                     val days = daysInput.toIntOrNull()
                     if (days == null || days < 1 || days > MAX_EXPIRY_DAYS) {
@@ -1271,7 +1290,7 @@ private fun CustomExpiryDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            RivoTextButton(onClick = onDismiss) {
                 Text("Cancel", color = RivoColors.SecondaryText)
             }
         },

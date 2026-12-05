@@ -30,15 +30,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Checkbox
+import app.rivo.vpn.ui.theme.rememberRivoTap
+import app.rivo.vpn.ui.components.RivoCheckbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -218,7 +219,7 @@ fun PerAppRoutingScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = RivoColors.SecondaryText) },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
-                        IconButton(onClick = { query = "" }) {
+                        RivoIconButton(onClick = { query = "" }) {
                             Icon(Icons.Filled.Close, contentDescription = "Clear")
                         }
                     }
@@ -245,7 +246,7 @@ fun PerAppRoutingScreen(
                     color = RivoColors.SecondaryText,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         val toAdd = filtered.map { it.packageName }.toSet()
                         scope.launch {
@@ -256,7 +257,7 @@ fun PerAppRoutingScreen(
                 ) {
                     Text("Select all", color = RivoColors.PrimaryPurple, fontWeight = FontWeight.Bold)
                 }
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         val updated = if (query.isBlank()) {
                             emptySet()
@@ -343,7 +344,7 @@ fun PerAppRoutingScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Checkbox(
+                                RivoCheckbox(
                                     checked = checked,
                                     onCheckedChange = { isChecked ->
                                         val next = if (isChecked) {
@@ -371,10 +372,14 @@ private fun ModePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tap = rememberRivoTap()
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick),
+            .clickable(onClick = {
+                tap()
+                onClick()
+            }),
         shape = RoundedCornerShape(50),
         color = if (selected) RivoColors.PrimaryPurple else RivoColors.SoftPurple,
     ) {

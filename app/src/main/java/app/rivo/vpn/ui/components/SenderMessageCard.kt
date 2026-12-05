@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.ui.components.rememberSayer
+import app.rivo.vpn.ui.theme.rememberRivoTap
 import app.rivo.vpn.ui.theme.RivoColors
 import app.rivo.vpn.ui.theme.pressFeedback
 
@@ -139,6 +140,7 @@ private fun LinkPill(text: String, onClick: () -> Unit) {
     // is asked to leave it, so it gets press feedback like every other control
     // rather than a ripple that the purple fill swallows.
     val interaction = remember { MutableInteractionSource() }
+    val tap = rememberRivoTap()
     Box(
         modifier = Modifier
             // A long custom label must not push the arrow off the card.
@@ -146,7 +148,14 @@ private fun LinkPill(text: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(50))
             .background(RivoColors.PrimaryPurple)
             .pressFeedback(interaction, pressedScale = 0.95f)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = {
+                    tap()
+                    onClick()
+                },
+            )
             .padding(horizontal = 16.dp, vertical = 9.dp)
             .testTag("sender_message_link"),
     ) {

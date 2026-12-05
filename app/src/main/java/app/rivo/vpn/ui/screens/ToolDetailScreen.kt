@@ -28,14 +28,14 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
+import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import app.rivo.vpn.ui.components.RivoFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -145,7 +145,7 @@ private fun ToolActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Button(
+    RivoButton(
         onClick = onClick,
         enabled = !running,
         colors = ButtonDefaults.buttonColors(
@@ -346,7 +346,7 @@ private fun SpeedTestTool() {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Button(
+        RivoButton(
             onClick = {
                 running = true
                 error = null
@@ -365,7 +365,7 @@ private fun SpeedTestTool() {
         ) {
             Text("Test download", color = Color.White, fontWeight = FontWeight.Bold)
         }
-        Button(
+        RivoButton(
             onClick = {
                 running = true
                 error = null
@@ -514,7 +514,7 @@ private fun DnsLookupTool() {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         listOf("A", "AAAA", "MX", "NS", "TXT", "CNAME").forEach { type ->
-            FilterChip(
+            RivoFilterChip(
                 selected = recordType == type,
                 onClick = { recordType = type },
                 label = { Text(type, fontSize = 11.sp) },
@@ -853,7 +853,7 @@ private fun NetworkInfoTool() {
             color = RivoColors.SecondaryText,
             modifier = Modifier.weight(1f),
         )
-        IconButton(onClick = { snapshot = NetworkTools.getNetworkInfo(context) }) {
+        RivoIconButton(onClick = { snapshot = NetworkTools.getNetworkInfo(context) }) {
             Icon(
                 imageVector = Icons.Filled.Refresh,
                 contentDescription = "Refresh network info",

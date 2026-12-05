@@ -21,14 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.rivo.vpn.ui.components.RivoTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,7 +80,7 @@ fun HistoryScreen(
             subtitle = "${history.size} sessions",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { showClearDialog = true }) {
+                RivoIconButton(onClick = { showClearDialog = true }) {
                     Icon(
                         imageVector = Icons.Filled.DeleteSweep,
                         contentDescription = "Clear history",
@@ -171,7 +173,22 @@ fun HistoryScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        ProtocolBadge(item.protocolLabel)
+                        // A session that used a locked file shows a padlock, not
+                        // a protocol badge. The label is not even stored for such
+                        // a row (HistoryRepository), so this cannot fall back to a
+                        // protocol name by accident.
+                        if (item.locked) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Locked",
+                                tint = RivoColors.SecondaryText,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .testTag("history_locked_row"),
+                            )
+                        } else {
+                            ProtocolBadge(item.protocolLabel)
+                        }
                     }
                     if (idx < history.lastIndex) {
                         HorizontalDivider(color = RivoColors.Hairline)
@@ -189,7 +206,7 @@ fun HistoryScreen(
             title = { Text("Clear connection history?", fontWeight = FontWeight.Bold) },
             text = { Text("All recorded sessions will be deleted from this device.") },
             confirmButton = {
-                TextButton(
+                RivoTextButton(
                     onClick = {
                         scope.launch { graph.historyRepository.clearAll() }
                         showClearDialog = false
@@ -199,7 +216,7 @@ fun HistoryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
+                RivoTextButton(onClick = { showClearDialog = false }) {
                     Text("Cancel", color = RivoColors.SecondaryText)
                 }
             },

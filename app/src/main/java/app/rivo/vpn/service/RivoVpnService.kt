@@ -128,6 +128,9 @@ class RivoVpnService : VpnService() {
             wasConnectedThisSession = false
             val safeHost = if (config.locked) "Protected" else config.host
             Redactor.setActiveLockedConfig(config)
+            // Nothing about a locked session is recorded, for its whole life -
+            // not just while the literal list happens to be armed.
+            Redactor.setLockedSession(config.locked)
             graph.connectionStateHolder.setConnecting(
                 configId = config.id,
                 configName = config.name,
@@ -254,10 +257,13 @@ class RivoVpnService : VpnService() {
                     // carry UDP: otherwise calls and games break with no reason
                     // shown and the user blames their network.
                     if (!engine.supportsUdp) {
+                        // A locked session writes no log line at all (see
+                        // LogRepository), and its protocol is not named here even
+                        // so, in case that ever changes.
+                        val who = if (config.locked) "This tunnel" else config.protocol.displayName
                         graph.logRepository.warn(
                             TAG,
-                            "${config.protocol.displayName} carries TCP only — " +
-                                "UDP apps (voice/video calls, games, QUIC) cannot pass",
+                            "$who carries TCP only — UDP apps (voice/video calls, games, QUIC) cannot pass",
                         )
                     }
                     startStatsTicker(config, relay, settings)
@@ -275,7 +281,7 @@ class RivoVpnService : VpnService() {
                         }
                         graph.logRepository.error(TAG, "Connection failed: $safeMsg")
                         graph.connectionStateHolder.setFailed(
-                            safeMsg, config.id, config.name, safeHost, config.protocol,
+                            safeMsg, config.id, config.name, safeHost, config.protocol, config.locked,
                         )
                         recordFailureHistory(config, safeMsg)
                     } else {
@@ -327,10 +333,11 @@ class RivoVpnService : VpnService() {
 
                 if (!reportedUdpDrop && relay.unsupportedUdpPackets.get() > 0) {
                     reportedUdpDrop = true
+                    val carries = if (config.locked) "tunnel" else config.protocol.displayName
                     graph.logRepository.warn(
                         TAG,
                         "Dropped UDP traffic (${relay.unsupportedUdpPackets.get()} datagrams): " +
-                            "${config.protocol.displayName} forwards TCP only",
+                            "$carries forwards TCP only",
                     )
                 }
                 if (activeEngine?.isConnected() != true) {
@@ -500,6 +507,9 @@ class RivoVpnService : VpnService() {
             configName = config.name,
             host = safeHost,
         )
+        // setBlocked rebuilds the state and has no `locked` parameter, so say it
+        // again: a blocked locked file must not look ordinary on Home.
+        graph.connectionStateHolder.markActiveLocked(config.locked)
         startForegroundWithNotification("Kill switch — traffic blocked ($routingLabel)", settings)
         if (settings.notifyError) {
             postErrorNotification("Kill switch engaged: traffic is blocked", settings.soundOnError)
@@ -529,13 +539,16 @@ class RivoVpnService : VpnService() {
                 graph.historyRepository.recordSession(
                     configId = cfg.id,
                     configName = cfg.name,
-                    protocolLabel = cfg.protocol.displayName,
+                    // Locked sessions store no protocol at all (see the
+                    // repository); the label here is for everyone else.
+                    protocolLabel = cfg.safeProtocolLabel,
                     host = if (cfg.locked) "[locked]" else cfg.host,
                     startedAt = startedAt,
                     durationSeconds = durationSec,
                     bytesUp = prevState.bytesUp,
                     bytesDown = prevState.bytesDown,
                     result = result,
+                    locked = cfg.locked,
                 )
             }
             graph.logRepository.info(TAG, "Disconnected")
@@ -551,13 +564,14 @@ class RivoVpnService : VpnService() {
         graph.historyRepository.recordSession(
             configId = config.id,
             configName = config.name,
-            protocolLabel = config.protocol.displayName,
+            protocolLabel = config.safeProtocolLabel,
             host = if (config.locked) "[locked]" else config.host,
             startedAt = if (sessionStartedAtMs > 0L) sessionStartedAtMs else now,
             durationSeconds = 0L,
             bytesUp = 0L,
             bytesDown = 0L,
             result = HistoryResult.FAILED,
+            locked = config.locked,
         )
         graph.logRepository.error(TAG, "Session failed (${config.name}): $safeReason")
     }
@@ -615,8 +629,10 @@ class RivoVpnService : VpnService() {
         runCatching { tunInterface?.close() }
         tunInterface = null
         graph.activeLockedConfig = null
-        // The Home screen re-arms the redactor if a locked config is still
-        // selected, so clearing here only affects the disconnected state.
+        // The session is over, so recording may resume for whatever comes next.
+        // (The Home screen re-arms the redactor if a locked config is still
+        // selected, so clearing here only affects the disconnected state.)
+        Redactor.setLockedSession(false)
         Redactor.clearActiveLockedSecrets()
     }
 

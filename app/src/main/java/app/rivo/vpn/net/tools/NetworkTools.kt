@@ -692,7 +692,7 @@ object NetworkTools {
             app.rivo.vpn.core.model.VpnCoreEngine.SING_BOX -> "sing-box core"
         }
         checks += DiagnosticCheckItem(
-            name = "Tunnel engine (${selectedConfig.protocol.displayName})",
+            name = if (selectedConfig.locked) "Tunnel engine" else "Tunnel engine (${selectedConfig.protocol.displayName})",
             passed = engineCreated,
             detail = if (engineCreated) "$engineLabel is available" else "Engine could not be instantiated",
         )
@@ -703,7 +703,7 @@ object NetworkTools {
             name = "Configuration validity",
             passed = validationErrors.isEmpty(),
             detail = if (validationErrors.isEmpty()) {
-                "All ${selectedConfig.protocol.displayName} fields pass validation"
+                if (selectedConfig.locked) "All fields pass validation" else "All ${selectedConfig.protocol.displayName} fields pass validation"
             } else {
                 validationErrors.joinToString("; ")
             },
@@ -736,9 +736,9 @@ object NetworkTools {
                     (selectedConfig.protocol == VpnProtocol.DNSTT && selectedConfig.dnsTransport.equals("udp", ignoreCase = true))
                 if (isUdp) {
                     if (selectedConfig.locked) {
-                        "No TCP listener (expected for UDP-based ${selectedConfig.protocol.displayName})"
+                        "No TCP listener (expected for a UDP-based tunnel)"
                     } else {
-                        "No TCP listener on $pingPort (expected for UDP-based ${selectedConfig.protocol.displayName})"
+                        "No TCP listener on $pingPort (expected for a UDP-based tunnel)"
                     }
                 } else {
                     "Endpoint did not accept a TCP connection"

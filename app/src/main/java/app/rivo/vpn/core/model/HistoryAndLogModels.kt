@@ -17,6 +17,14 @@ data class ConnectionHistoryEntry(
     val bytesUp: Long,
     val bytesDown: Long,
     val result: HistoryResult,
+    /**
+     * True when this session used a locked file.
+     *
+     * Such a row carries no protocol label: the screen shows a padlock, because
+     * naming the protocol here would undo the lock on a screen the recipient
+     * opens themselves.
+     */
+    val locked: Boolean = false,
 )
 
 enum class LogLevel {
