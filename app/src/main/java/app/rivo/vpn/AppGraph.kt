@@ -24,6 +24,7 @@ import app.rivo.vpn.service.ConnectionStateHolder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 class AppGraph(val appContext: Context) {
@@ -76,8 +77,21 @@ class AppGraph(val appContext: Context) {
         LogRepository(database.logDao())
     }
 
+    /**
+     * History rows are filtered against the *current* lock state of the files
+     * they name, not only against the flag stored beside them. Rows written by
+     * builds that predate the flag carry the protocol name, and a file can be
+     * locked after a row about it already exists; in both cases the name must
+     * stop being shown. ConfigRepository is constructed here (rather than lazily
+     * inside HistoryRepository) so the two share one source of truth.
+     */
     val historyRepository: HistoryRepository by lazy {
-        HistoryRepository(database.historyDao())
+        HistoryRepository(
+            historyDao = database.historyDao(),
+            lockedConfigIds = configRepository.configsFlow.map { configs ->
+                configs.filter { it.locked }.map { it.id }.toSet()
+            },
+        )
     }
 
     val configRepository: ConfigRepository by lazy {

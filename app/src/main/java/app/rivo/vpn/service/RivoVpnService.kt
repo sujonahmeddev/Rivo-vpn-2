@@ -548,7 +548,11 @@ class RivoVpnService : VpnService() {
                     bytesUp = prevState.bytesUp,
                     bytesDown = prevState.bytesDown,
                     result = result,
-                    locked = cfg.locked,
+                    // The flag decides whether the label is stored at all, so it
+                    // must not be the one thing taken on trust. A row written with
+                    // locked=false still prints the protocol, and v1.1.21 wrote
+                    // exactly that for a file its sender had locked.
+                    locked = cfg.locked || cfg.badgeLabel == VpnConfig.LOCKED_BADGE,
                 )
             }
             graph.logRepository.info(TAG, "Disconnected")
@@ -571,7 +575,7 @@ class RivoVpnService : VpnService() {
             bytesUp = 0L,
             bytesDown = 0L,
             result = HistoryResult.FAILED,
-            locked = config.locked,
+            locked = config.locked || config.badgeLabel == VpnConfig.LOCKED_BADGE,
         )
         graph.logRepository.error(TAG, "Session failed (${config.name}): $safeReason")
     }

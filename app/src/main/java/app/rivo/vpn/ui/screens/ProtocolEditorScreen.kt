@@ -587,7 +587,11 @@ fun ProtocolEditorScreen(
                                 graph.settingsDataStore.setActiveConfigId(candidate.id)
                                 graph.logRepository.info(
                                     "Editor",
-                                    "Saved ${candidate.protocol.displayName} configuration \"${candidate.name}\"",
+                                    // `safeProtocolLabel` is blank for a locked file;
+                                    // the editor cannot open one, but the log line is
+                                    // built here from the config, so it must not be
+                                    // the one place that assumes otherwise.
+                                    "Saved ${candidate.safeProtocolLabel} configuration \"${candidate.name}\"",
                                 )
                             }
                             savedConfigId = candidate.id

@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConnectionHistoryEntity::class,
         ConnectionLogEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class RivoDatabase : RoomDatabase() {
@@ -75,13 +75,37 @@ abstract class RivoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v7 -> v8, data only: a history row that names a file its sender locked
+         * stops printing the protocol.
+         *
+         * This is the repair for something that could not be fixed at the time.
+         * Rows written before v7 stored `protocol.displayName`, and the ones
+         * written by v1.1.21 stored it for locked files too - the config knew it
+         * was locked, the recording path just never asked. Those rows are sitting
+         * on people's phones with "DNSTT + SSH" in them.
+         *
+         * The join is on configId, never on the label: matching by name would be
+         * a guess, and one wrong match here prints the protocol of a locked file.
+         * Rows whose config is gone keep their label - there is nothing left to
+         * consult, and inventing a verdict from the text is exactly what leaked.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "UPDATE connection_history SET locked = 1, protocolLabel = '' " +
+                        "WHERE configId IN (SELECT id FROM configurations WHERE locked = 1)",
+                )
+            }
+        }
+
         fun build(context: Context): RivoDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RivoDatabase::class.java,
                 "rivo_vpn.db",
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

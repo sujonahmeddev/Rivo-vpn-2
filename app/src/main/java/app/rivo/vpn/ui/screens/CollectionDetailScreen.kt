@@ -115,7 +115,10 @@ fun CollectionDetailScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = cfg.protocol.shortCode,
+                                    // `safeShortCode` is empty for a locked file,
+                                    // so this tile shows a padlock instead of the
+                                    // two letters that name its protocol.
+                                    text = if (cfg.locked) "🔒" else cfg.safeShortCode,
                                     fontWeight = FontWeight.Black,
                                     color = RivoColors.PrimaryPurpleDark,
                                 )

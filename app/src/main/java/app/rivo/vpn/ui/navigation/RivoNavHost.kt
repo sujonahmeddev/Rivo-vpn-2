@@ -571,7 +571,12 @@ private fun RivoAppShellContent(
                             onSaved = {
                                 navController.popBackStack(Routes.CONFIGS, inclusive = false)
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("${config.protocol.displayName} configuration saved")
+                                    // `safeProtocolLabel` rather than the raw name: this
+                                    // reads the same saved config the rest of the app does,
+                                    // and a locked one must not be named even in passing.
+                                    val label = config.safeProtocolLabel
+                                        .ifBlank { "Configuration" }
+                                    snackbarHostState.showSnackbar("$label saved")
                                 }
                             },
                         )

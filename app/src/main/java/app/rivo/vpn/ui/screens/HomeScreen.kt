@@ -809,7 +809,14 @@ fun HomeScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${item.protocolLabel} · ${Formatters.formatDuration(item.durationSeconds)} · ⇅${Formatters.formatBytes(totalBytes)}",
+                                // Never names the protocol for a locked file: the
+                                // repository blanks the label, so this line starts
+                                // with the duration instead of an empty gap.
+                                text = listOfNotNull(
+                                    item.protocolLabel.takeIf { !item.locked && it.isNotBlank() },
+                                    Formatters.formatDuration(item.durationSeconds),
+                                    "⇅${Formatters.formatBytes(totalBytes)}",
+                                ).joinToString(" · "),
                                 fontSize = 11.sp,
                                 color = RivoColors.SecondaryText,
                                 maxLines = 1,

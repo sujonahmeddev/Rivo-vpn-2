@@ -74,6 +74,44 @@ class LockedFilePrivacyContractTest {
     }
 
     @Test
+    fun `no screen prints a saved config's protocol without checking for a lock`() {
+        // `.protocol.displayName` on a *saved* configuration is the leak: the
+        // config knows whether it is locked, and the name must not be read
+        // without asking. `protocol` on its own (a VpnProtocol parameter, a
+        // picker tile, a newly typed-in candidate) has no lock to respect - that
+        // is the editor telling you which protocol you are editing, not the app
+        // telling you what a file you were handed speaks.
+        val lockAware = listOf("safeProtocolLabel", "badgeLabel", "safeShortCode")
+        val offenders = mutableListOf<String>()
+
+        sourceFiles()
+            .filter { it.name.endsWith("Screen.kt") || it.name.endsWith("Host.kt") }
+            .forEach { file ->
+                val lines = file.readLines()
+                lines.forEachIndexed { i, line ->
+                    val savedConfigProtocol = Regex(
+                        "\\b(cfg|config|candidate|it)\\.protocol\\.(displayName|badgeLabel|shortCode)",
+                    ).containsMatchIn(line)
+                    val historyLabel = line.contains("protocolLabel")
+                    if (!savedConfigProtocol && !historyLabel) return@forEachIndexed
+                    if (lockAware.any { line.contains(it) }) return@forEachIndexed
+                    if (line.contains("locked")) return@forEachIndexed
+                    // ...or on one of the lines just above, which is how the
+                    // multi-line `if (cfg.locked) { ... } else { ... }` reads.
+                    val above = lines.subList(maxOf(0, i - 6), i).joinToString("\n")
+                    if (above.contains("locked")) return@forEachIndexed
+                    offenders += "${file.name}:${i + 1} -> ${line.trim()}"
+                }
+            }
+
+        assertTrue(
+            "these lines print a saved config's protocol without checking `locked`:\n" +
+                offenders.joinToString("\n"),
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
     fun `a locked session never logs its protocol in the tag`() {
         // The message text was scrubbed from the start and the tag was not, so
         // "DNSTT+SSH" and "sing-box" reached the ring on every line. Redactor is
