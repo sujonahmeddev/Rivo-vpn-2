@@ -2,6 +2,8 @@ package app.rivo.vpn.engine.dnstt
 
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.engine.TunnelStream
+import app.rivo.vpn.engine.ssh.transport.SshDialer
+import app.rivo.vpn.engine.ssh.transport.SshTransportSettings
 import com.jcraft.jsch.ChannelDirectTCPIP
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
@@ -146,43 +148,24 @@ class SshTunnelEngine(
             sshSession.serverAliveCountMax = 3
         }
 
-        if (protector != null) {
-            sshSession.setSocketFactory(object : SocketFactory {
-                override fun createSocket(host: String, port: Int): Socket {
-                    val addresses = runCatching { InetAddress.getAllByName(host) }
-                        .getOrNull()
-                        ?.takeIf { it.isNotEmpty() }
-                    if (addresses == null) {
-                        val s = Socket()
-                        try {
-                            protector(s)
-                            s.connect(InetSocketAddress(host, port), timeoutMs)
-                            return s
-                        } catch (e: Exception) {
-                            runCatching { s.close() }
-                            throw e
-                        }
-                    }
-                    val perAddrTimeoutMs = (timeoutMs / addresses.size).coerceAtLeast(3_000)
-                    var lastErr: Exception? = null
-                    for (addr in addresses) {
-                        val s = Socket()
-                        try {
-                            protector(s)
-                            s.connect(InetSocketAddress(addr, port), perAddrTimeoutMs)
-                            return s
-                        } catch (e: Exception) {
-                            runCatching { s.close() }
-                            lastErr = e
-                        }
-                    }
-                    throw lastErr ?: IOException("Could not connect to $host:$port")
-                }
+        // The whole transport stack (TLS, proxy, payload) lives behind one
+        // JSch SocketFactory: JSch asks for a socket, we hand it a stream that
+        // is already a tunnel to the SSH server. Everything above this line —
+        // host-key checking, auth, keepalive, forwarding — is untouched.
+        val dialer = SshDialer(
+            settings = SshTransportSettings.from(config),
+            sshHost = localHost,
+            sshPort = localPort,
+            timeoutMs = timeoutMs,
+            protector = protector,
+            onStage = onStageChanged,
+        )
+        sshSession.setSocketFactory(object : SocketFactory {
+            override fun createSocket(host: String, port: Int): Socket = dialer.dial()
 
-                override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
-                override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
-            })
-        }
+            override fun getInputStream(socket: Socket): InputStream = socket.getInputStream()
+            override fun getOutputStream(socket: Socket): OutputStream = socket.getOutputStream()
+        })
 
         try {
             onStageChanged?.invoke("Establishing SSH connection")
@@ -332,6 +315,15 @@ class SshTunnelEngine(
     }
 
     private fun mapSshError(e: Exception, timeoutMs: Int): String {
+        // A transport failure already knows exactly what went wrong — the proxy
+        // rejected the login, the certificate did not match, the CONNECT answer
+        // was a 407. Passing those through matters: "Connection failed" tells
+        // the user nothing and hides which layer broke.
+        generateSequence(e as Throwable?) { it.cause }
+            .filterIsInstance<SshDialer.DialException>()
+            .firstOrNull()
+            ?.let { return it.message ?: "Transport setup failed" }
+
         val msg = e.message.orEmpty()
         val causeMsg = e.cause?.message.orEmpty()
         val combined = "$msg $causeMsg".lowercase(Locale.US)
@@ -343,9 +335,10 @@ class SshTunnelEngine(
             e is SocketTimeoutException || combined.contains("timeout") || combined.contains("timed out") ->
                 "SSH handshake timed out after ${timeoutMs / 1000}s"
             combined.contains("connection refused") ->
-                "SSH server refused the connection through the dnstt tunnel"
+                "The SSH server refused the connection"
             combined.contains("end of io stream") || combined.contains("connection reset") || combined.contains("broken pipe") ->
-                "Tunnel connection closed during SSH handshake (DNS timeout or dnstt/pubkey mismatch)"
+                "The connection closed during the SSH handshake — " +
+                    "the server may not be speaking SSH on that port"
             else -> "SSH connection failed: ${msg.ifBlank { e::class.java.simpleName }}"
         }
     }
