@@ -12,35 +12,34 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
-**লক করা ফাইলের প্রোটোকল আর দেখা যাবে না — History-তেও না।** আগের ভার্সনে যে ফাইল কেউ লক করে
-পাঠিয়েছে, তার History সারিতে আর Home-এর Recent Connections-এ প্রোটোকলের নাম (যেমন
-`DNSTT + SSH`) দেখা যেত। ভুলটা পুরোনো: আগের বিল্ডগুলো History-তে প্রোটোকলের নাম লিখে রাখত,
-আর লক করা ফাইলের বেলায়ও একইভাবে লিখত। এখন History সারি তার নিজের লেখা নামের উপর ভরসা করে না —
-যে ফাইলটার কথা বলছে, সেটা এখন লকড কি না দেখে। অ্যাপ খোলার সময় পুরোনো সারিগুলোও একবার ঠিক
-করে নেওয়া হয়, তাই আপডেট করার পরেই ঠিক হয়ে যাবে।
+**প্রোটোকল আর কোথাও দেখা যায় না — এবার পুরো অ্যাপ তন্ন তন্ন করে।** ১.১.২৩-এ History আর
+Home ঠিক হয়েছিল, কিন্তু অ্যাপের আরও ছয়টি জায়গা থেকে লক করা ফাইলের প্রোটোকলের নাম বেরোচ্ছিল।
+যেখানে যেখানে নামটা পৌঁছাতে পারে, সবগুলো বন্ধ করা হয়েছে:
 
-**A locked file's protocol is no longer shown — not even in History.** In the previous
-version, the History row and Home's Recent Connections printed the protocol name (for
-example `DNSTT + SSH`) for a file its sender had locked. The mistake was old: earlier builds
-recorded the protocol name into the history row, including for locked files. A history row no
-longer trusts the text stored beside it — it asks whether the file it names is locked right
-now. Rows already on the phone are repaired once at startup, so updating is enough.
+- Home-এর সংযোগ ব্যাজ। পর্দায় গার্ড ছিল, কিন্তু অবস্থাটা নিজেই প্রোটোকলটা বহন করত — এখন
+  লক করা সেশন কিছুই প্রকাশ করে না, সংযোগ চলাকালীন লক হয়ে গেলেও।
+- **Tools → Config Tester**-এর চারটি ধাপ আর ইঞ্জিনের নাম।
+- ইঞ্জিনের ব্যর্থতার বার্তা, যা Home-এর স্ট্যাটাস কার্ডে দেখায়।
+- এডিট করার রুট — লক করা ফাইলও এডিটরে খুলে যাচ্ছিল।
+- Configs-এর সার্চ: `dnstt` বা সার্ভারের ঠিকানা লিখলে লক করা ফাইল খুঁজে পাওয়া যেত।
+- টুলসের ডায়াগনস্টিক্সে ইঞ্জিনের নাম।
 
-**আরও তিনটি জায়গা বন্ধ।** Collection-এর ভেতরের ছোট টাইল প্রোটোকলের দুই অক্ষর দেখাত, ফাইল সেভ
-করার পরের বার্তা ও এডিটরের লগ প্রোটোকলের নাম নিত, আর সার্ভিস নিজের সিদ্ধান্তে লক ফ্ল্যাগটা
-আবার যাচাই করে না। তিনটিই এখন লক-সচেতন।
+**A locked file's protocol is now unreadable everywhere.** 1.1.23 fixed History and Home, but six
+other places still named it. Every path a protocol name can travel was closed:
 
-**Three more closed.** The small tile inside a Collection showed the protocol's two letters,
-the save confirmation and the editor's log line named the protocol, and the service did not
-re-check the lock flag on its own paths. All three now respect the lock.
+- Home's connection badge. The screen was guarded, but the state itself carried the
+  protocol — a locked session now publishes none at all, even if it becomes locked mid-connection.
+- **Tools → Config Tester**: four stage details and the engine's own name.
+- Engine failure text, which is drawn on Home's status card.
+- The edit routes, which would open a locked file in the DNSTT editor.
+- The Configs search: typing `dnstt` or a server address could find a locked file.
+- The engine's name in the Tools diagnostics detail line.
 
-**প্রোটোকল লুকানোই থাকে — অন্যান্য জিনিস অপরিবর্তিত।** সংযোগ, গতি, ব্যাটারি, ট্রানজিশন আর
-স্পর্শের শব্দ আগের মতোই আছে। কোনো ফিচার বাদ যায়নি, শুধু লক করা ফাইলের নাম আর কোথাও দেখা
-যায় না।
+**একটা ফাইল লক মানে সেটা ব্যবহার করা যাবে, জানা যাবে না।** নাম, ঠিকানা, ব্যবহারকারীর নাম,
+প্রোটোকল, ইঞ্জিন — কিছুই দেখা যাবে না। শুধু ফাইলের নাম আর প্যাডলক।
 
-**Nothing else moved.** Connecting, speed, battery, the screen transitions and the tap sounds
-are exactly as they were. Nothing was removed; a locked file's protocol is simply never
-named anywhere.
+**A locked file is for using, not for learning.** No protocol, no address, no username, no
+engine name — only the name its sender gave it and a padlock.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
