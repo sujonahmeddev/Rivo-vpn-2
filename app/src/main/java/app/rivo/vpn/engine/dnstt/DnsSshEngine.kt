@@ -261,8 +261,8 @@ class DnsSshEngine(
             disconnect()
             val rawMsg = dnsttDiag ?: (e.message ?: "SSH connection failed")
             val msg = if (config.locked) Redactor.redactForLocked(rawMsg, config) else rawMsg
-            logRepository.error(TAG, msg)
-            EngineConnectResult.Failure(msg)
+            logRepository.error(TAG, "Failed at ${e.stage?.id ?: "unknown"}: $msg")
+            EngineConnectResult.Failure(msg, e.stage)
         } catch (e: Exception) {
             val dnsttDiag = diagnoseDnsttFailure(process, recentOutput)
             disconnect()

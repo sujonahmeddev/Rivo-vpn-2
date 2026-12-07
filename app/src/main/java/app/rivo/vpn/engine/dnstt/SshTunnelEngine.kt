@@ -185,12 +185,22 @@ class SshTunnelEngine(
 
             session = sshSession
             socksForwarder = forwarder
+            // The tunnel is fully up: host key verified, auth done, forwarder
+            // bound and probe passed.
+            onStageChanged?.invoke(SshConnectStage.ESTABLISHED)
         } catch (e: Exception) {
             runCatching { socksForwarder?.stop() }
             socksForwarder = null
             runCatching { sshSession.disconnect() }
             if (e is SshConnectException) throw e
-            throw SshConnectException(mapSshError(e, timeoutMs))
+            // A transport failure buried in the chain knows the layer it
+            // broke in (TCP, TLS, proxy negotiation, payload) — surface it so
+            // the failure chip can name it instead of "unknown".
+            val stage = generateSequence(e as Throwable?) { it.cause }
+                .filterIsInstance<SshDialer.DialException>()
+                .firstOrNull()
+                ?.stage
+            throw SshConnectException(mapSshError(e, timeoutMs), stage)
         }
     }
 

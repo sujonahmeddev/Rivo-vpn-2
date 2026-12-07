@@ -41,7 +41,6 @@ import app.rivo.vpn.core.fileformat.RivoReadResult
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.ShareLinkCodec
 import app.rivo.vpn.core.model.ShareLinkResult
-import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.ui.components.SenderMessageCard
 import app.rivo.vpn.ui.theme.RivoColors
