@@ -164,7 +164,7 @@ class SshProxyManagerTest {
     @Test
     fun `resolver merges a stored proxy into the engine config, in memory only`() = runTest {
         val stored = proxy()
-        val config = sshConfig(proxyId = stored.id)
+        val config = sshConfig(proxyType = "HTTP", proxyId = stored.id)
         val result = SshProxyResolver.resolve(config) { id -> stored.takeIf { it.id == id } }
         assertTrue(result is SshProxyResolver.Result.Resolved)
         val merged = (result as SshProxyResolver.Result.Resolved).config
@@ -181,7 +181,7 @@ class SshProxyManagerTest {
 
     @Test
     fun `resolver refuses when the referenced proxy record is gone`() = runTest {
-        val config = sshConfig(proxyId = "deleted-proxy")
+        val config = sshConfig(proxyType = "HTTP", proxyId = "deleted-proxy")
         val result = SshProxyResolver.resolve(config) { null }
         assertTrue(result is SshProxyResolver.Result.Unresolvable)
         val message = (result as SshProxyResolver.Result.Unresolvable).message
