@@ -100,7 +100,7 @@ import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
-import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.net.tools.BestConfigReport
 import app.rivo.vpn.service.RivoVpnService
 import app.rivo.vpn.ui.components.EmptyState
@@ -936,7 +936,7 @@ fun ConfigsScreen(
                 ) {
                     RivoOutlinedButton(
                         onClick = {
-                            val validationErrors = EngineValidator.validate(cfg)
+                            val validationErrors = ProtocolValidator.validate(cfg)
                             if (validationErrors.isNotEmpty()) {
                                 testState = TestConnState.Failed(validationErrors.joinToString("; "))
                                 return@RivoOutlinedButton
