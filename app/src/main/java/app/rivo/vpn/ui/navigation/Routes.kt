@@ -31,6 +31,15 @@ object Routes {
     const val PROTOCOL_EDITOR_PATTERN = "protocol/{protocol}"
     const val PROTOCOL_EDIT_PATTERN = "protocol/{protocol}/{configId}"
 
+    /** The Proxy Manager; the pick variant locks the list to one proxy type. */
+    const val PROXY_MANAGER = "proxy-manager"
+    const val PROXY_MANAGER_PICK_PATTERN = "proxy-manager/pick/{type}"
+
+    fun proxyManager(): String = PROXY_MANAGER
+
+    fun proxyManagerPick(type: String): String =
+        "proxy-manager/pick/${Uri.encode(type.lowercase())}"
+
     val TAB_ROUTES = setOf(HOME, CONFIGS, TOOLS, SETTINGS)
 
     fun dnsttSshEdit(configId: String): String = "dnstt-ssh/${Uri.encode(configId)}"

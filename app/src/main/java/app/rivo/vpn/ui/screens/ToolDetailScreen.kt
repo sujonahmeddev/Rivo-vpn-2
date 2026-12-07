@@ -906,7 +906,22 @@ private fun DiagnosticsTool(graph: AppGraph) {
         onClick = {
             running = true
             scope.launch {
-                checks = NetworkTools.runDiagnostics(context, selected) { graph.createVpnEngine(selected) }
+                val resolved = when (val r = selected?.let { graph.resolveSshProxyForConnect(it) }) {
+                    is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Resolved -> r.config
+                    is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Unresolvable -> {
+                        checks = listOf(
+                            app.rivo.vpn.net.tools.DiagnosticCheckItem(
+                                name = "Upstream proxy",
+                                passed = false,
+                                detail = r.message,
+                            ),
+                        )
+                        running = false
+                        return@launch
+                    }
+                    else -> selected
+                }
+                checks = NetworkTools.runDiagnostics(context, resolved) { graph.createVpnEngine(resolved) }
                 running = false
             }
         },
@@ -1035,12 +1050,30 @@ private fun ConfigTesterTool(graph: AppGraph) {
             val target = selectedConfig ?: return@ToolActionButton
             running = true
             scope.launch {
+                val resolution = graph.resolveSshProxyForConnect(target)
+                if (resolution is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Unresolvable) {
+                    report = ConfigTestReport(
+                        verdict = "Upstream proxy missing or invalid",
+                        stages = listOf(
+                            ConfigTestStage(
+                                number = 1,
+                                label = "Upstream proxy",
+                                status = StageStatus.FAIL,
+                                detail = resolution.message,
+                                fixSuggestion = "Open the SSH configuration and select a proxy in the Proxy Manager",
+                            ),
+                        ),
+                    )
+                    running = false
+                    return@launch
+                }
+                val effective = (resolution as? app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Resolved)?.config ?: target
                 report = ConfigTester.run(
-                    config = target,
+                    config = effective,
                     connectionState = connState,
                     engineAvailable = { protocol -> graph.hasEngineFor(protocol) },
                     engineLabel = null,
-                    engineFactory = { graph.createVpnEngine(target) },
+                    engineFactory = { graph.createVpnEngine(effective) },
                 )
                 running = false
             }

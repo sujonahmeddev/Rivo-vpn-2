@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
@@ -120,6 +121,7 @@ fun SettingsScreen(
     onOpenSplitTunneling: () -> Unit,
     onOpenDeviceAccess: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenProxy: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -372,6 +374,13 @@ fun SettingsScreen(
                 title = "Smart Split Tunneling",
                 subtitle = splitModeLabel,
                 onClick = onOpenSplitTunneling,
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            SettingsNavRow(
+                icon = Icons.Filled.Security,
+                title = "Proxy",
+                subtitle = "Saved upstream proxies for SSH tunnels",
+                onClick = onOpenProxy,
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsSwitchRow(

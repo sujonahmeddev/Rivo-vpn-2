@@ -66,6 +66,9 @@ class SshDialer(
                             output = socket.getOutputStream(),
                             targetHost = sshHost,
                             targetPort = sshPort,
+                            // SOCKS4's user id is optional; the proxy
+                            // configuration's username doubles as it.
+                            userId = settings.proxyUsername,
                         )
                     } catch (e: SocksHandshake.SocksException) {
                         throw DialException(e.message ?: "SOCKS4 negotiation failed", e)

@@ -180,7 +180,34 @@ class RivoVpnService : VpnService() {
     ): Boolean {
         return tunnelMutex.withLock {
             cleanupTunnelResources()
-            Redactor.setActiveLockedConfig(config)
+            // SSH configs store only a *reference* to their saved proxy; the
+            // credentials live in the Proxy Manager's store. Resolve them here —
+            // the in-memory copy is never persisted — and refuse the connection
+            // with a specific message if the reference is broken.
+            val resolved = when (val r = graph.resolveSshProxyForConnect(config)) {
+                is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Resolved -> r.config
+                is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Unresolvable -> {
+                    val lockedInPlay = config.locked
+                    val safeErr = if (lockedInPlay) {
+                        app.rivo.vpn.core.security.Redactor.redactForLocked(r.message, config)
+                    } else {
+                        r.message
+                    }
+                    graph.logRepository.error(TAG, safeErr)
+                    graph.connectionStateHolder.setFailed(safeErr, config.id, config.name, if (config.locked) "Protected" else config.host, config.protocol, config.locked)
+                    recordFailureHistory(config, safeErr)
+                    if (settings.notifyError) {
+                        postErrorNotification(safeErr, settings.soundOnError)
+                    }
+                    if (!isReconnect) {
+                        stopForegroundCompat()
+                        stopSelf()
+                    }
+                    return@withLock false
+                }
+                app.rivo.vpn.engine.ssh.SshProxyResolver.Result.NoProxy -> config
+            }
+            Redactor.setActiveLockedConfig(resolved)
             // A locked config's host must never reach the UI or a log, so it is
             // pushed into the redactor's literal list in addition to being
             // replaced here. The placeholder stays neutral rather than saying
@@ -188,7 +215,7 @@ class RivoVpnService : VpnService() {
             graph.activeLockedConfig = if (config.locked) config else null
             val safeHost = if (config.locked) "Protected" else config.host
 
-            val engine = graph.createVpnEngine(config)
+            val engine = graph.createVpnEngine(resolved)
             activeEngine = engine
             // The engine's stage text names the protocol ("Starting VLESS
             // tunnel", "Verifying SSH host key"). Home already scrubs it; the
@@ -208,7 +235,7 @@ class RivoVpnService : VpnService() {
                 )
             }
             val connectResult = engine.connect(
-                config = config,
+                config = resolved,
                 timeoutOverrideMs = settings.connectTimeoutSeconds * 1000,
                 protector = { sock -> protect(sock) },
                 onStageChanged = stageUpdater,

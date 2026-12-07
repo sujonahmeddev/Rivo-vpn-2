@@ -92,3 +92,24 @@ interface LogDao {
     @Query("DELETE FROM connection_logs")
     suspend fun clearAll()
 }
+
+@Dao
+interface ProxyDao {
+    @Query("SELECT * FROM proxies ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<ProxyEntity>>
+
+    @Query("SELECT * FROM proxies ORDER BY updatedAt DESC")
+    suspend fun getAllOnce(): List<ProxyEntity>
+
+    @Query("SELECT * FROM proxies WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ProxyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ProxyEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<ProxyEntity>)
+
+    @Query("DELETE FROM proxies WHERE id = :id")
+    suspend fun deleteById(id: String)
+}

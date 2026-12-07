@@ -333,10 +333,14 @@ fun ExportScreen(
                 val options = buildExportOptions(now)
                 val titleToWrite = options.title
                 val expectedFileName = deriveExportFileName(titleToWrite)
+                val exportProxies = withContext(Dispatchers.IO) {
+                    graph.referencedProxiesForExport(resolvedConfigs)
+                }
                 val bytes = withContext(Dispatchers.IO) {
                     RivoFileFormat.write(
                         configs = resolvedConfigs,
                         options = options,
+                        proxies = exportProxies,
                     )
                 }
                 val fileName = withContext(Dispatchers.IO) {
@@ -1107,10 +1111,14 @@ fun ExportScreen(
                                     try {
                                         val now = System.currentTimeMillis()
                                         val options = buildExportOptions(now)
+                                        val exportProxies = withContext(Dispatchers.IO) {
+                                            graph.referencedProxiesForExport(resolvedConfigs)
+                                        }
                                         val bytes = withContext(Dispatchers.IO) {
                                             RivoFileFormat.write(
                                                 configs = resolvedConfigs,
                                                 options = options,
+                                                proxies = exportProxies,
                                             )
                                         }
                                         graph.setPendingQrShare(options.title, bytes)

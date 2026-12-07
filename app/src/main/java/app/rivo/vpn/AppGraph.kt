@@ -9,7 +9,10 @@ import app.rivo.vpn.core.security.CredentialCipher
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.data.db.RivoDatabase
 import app.rivo.vpn.data.prefs.SettingsDataStore
+import app.rivo.vpn.core.model.ProxyConfig
 import app.rivo.vpn.data.repository.ConfigRepository
+import app.rivo.vpn.data.repository.SshProxyImportMapping
+import app.rivo.vpn.data.repository.ProxyRepository
 import app.rivo.vpn.data.repository.HistoryRepository
 import app.rivo.vpn.data.repository.LogRepository
 import app.rivo.vpn.engine.VpnEngine
@@ -100,6 +103,88 @@ class AppGraph(val appContext: Context) {
             collectionDao = database.collectionDao(),
             cipher = credentialCipher,
         )
+    }
+
+    val proxyRepository: ProxyRepository by lazy {
+        ProxyRepository(database.proxyDao(), credentialCipher)
+    }
+
+    /**
+     * The SSH Proxy Manager stages a selection here for the SSH editor to
+     * consume — same consume-once pattern as the import queues, so the two
+     * screens stay detached.
+     */
+    private val _pendingProxySelection = MutableStateFlow<ProxyConfig?>(null)
+    val pendingProxySelection: StateFlow<ProxyConfig?> = _pendingProxySelection.asStateFlow()
+
+    fun setPendingProxySelection(proxy: ProxyConfig) {
+        _pendingProxySelection.value = proxy
+    }
+
+    /** Consumes and returns the staged proxy selection, or null. */
+    fun consumePendingProxySelection(): ProxyConfig? {
+        val current = _pendingProxySelection.value
+        _pendingProxySelection.value = null
+        return current
+    }
+
+    /**
+     * A one-shot draft of an open editor's values, stashed when the user
+     * leaves the SSH editor for the Proxy Manager. Navigation destroys the
+     * editor's composition, so the typed-but-unsaved fields would otherwise
+     * be lost on return.
+     */
+    data class EditorDraft(
+        val protocol: VpnProtocol,
+        val configId: String?,
+        val values: Map<String, String>,
+    )
+
+    private var editorDraft: EditorDraft? = null
+
+    fun stashEditorDraft(protocol: VpnProtocol, configId: String?, values: Map<String, String>) {
+        editorDraft = EditorDraft(protocol, configId, values)
+    }
+
+    /** Consumes and returns the matching draft, or null if it does not fit. */
+    fun consumeEditorDraft(protocol: VpnProtocol, configId: String?): EditorDraft? {
+        val current = editorDraft
+        editorDraft = null
+        return current?.takeIf { it.protocol == protocol && it.configId == configId }
+    }
+
+    /**
+     * Move legacy inline SSH proxy values onto saved proxy records.
+     * Idempotent; safe on every app start.
+     */
+    suspend fun migrateInlineSshProxies(): Int =
+        app.rivo.vpn.engine.ssh.SshProxyMigration.migrateInlineProxies(configRepository, proxyRepository)
+
+    /**
+     * Resolve the SSH proxy a config points at (inline in memory only) before
+     * connecting or testing. Callers on the connect path must handle
+     * [app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Unresolvable] by
+     * refusing the attempt with the message — never by connecting anyway.
+     */
+    suspend fun resolveSshProxyForConnect(
+        config: VpnConfig,
+    ): app.rivo.vpn.engine.ssh.SshProxyResolver.Result =
+        app.rivo.vpn.engine.ssh.SshProxyResolver.resolve(config) { id ->
+            proxyRepository.getById(id)
+        }
+
+    /** Proxies a .rivo file carries (referenced by its configs only). */
+    suspend fun referencedProxiesForExport(configs: List<VpnConfig>): List<ProxyConfig> =
+        proxyRepository.referencedProxies(configs)
+
+    /**
+     * Import the proxies a .rivo file carries, merge them with local proxies
+     * (same content = same record), rewrite imported configs' references, and
+     * return the rewritten configs for the caller to persist.
+     */
+    suspend fun importProxiesAndRewrite(configs: List<VpnConfig>, proxies: List<ProxyConfig>): List<VpnConfig> {
+        val idMap = proxyRepository.importProxies(proxies)
+        return SshProxyImportMapping.rewriteProxyReferences(configs, idMap)
     }
 
     val connectionStateHolder: ConnectionStateHolder by lazy {

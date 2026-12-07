@@ -943,9 +943,17 @@ fun ConfigsScreen(
                             }
                             testState = TestConnState.Testing
                             scope.launch {
-                                val engine = graph.createVpnEngine()
+                                // The SSH config may reference a saved proxy — the
+                                // credentials are merged in memory only.
+                                val resolution = graph.resolveSshProxyForConnect(cfg)
+                                if (resolution is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Unresolvable) {
+                                    testState = TestConnState.Failed(resolution.message)
+                                    return@launch
+                                }
+                                val target = (resolution as? app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Resolved)?.config ?: cfg
+                                val engine = graph.createVpnEngine(target)
                                 val res = try {
-                                    engine.connect(cfg, timeoutOverrideMs = 12_000)
+                                    engine.connect(target, timeoutOverrideMs = 12_000)
                                 } finally {
                                     engine.disconnect()
                                 }

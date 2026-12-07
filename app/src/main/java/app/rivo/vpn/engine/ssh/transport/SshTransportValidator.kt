@@ -22,16 +22,25 @@ object SshTransportValidator {
                 // Hidden fields keep their old values; not an error.
             }
             else -> {
-                val host = settings.proxyHost.trim()
-                if (host.isEmpty()) {
-                    errors += "Proxy address must not be empty"
-                } else if (!Formatters.isIpv4Literal(host) &&
-                    !Formatters.isIpv6Literal(host) &&
-                    !Formatters.isValidHost(host)
-                ) {
-                    errors += "Proxy address must be an IPv4/IPv6 address or a hostname"
+                if (settings.proxyId.isNotBlank()) {
+                    // The credential lives in the Proxy Manager's encrypted
+                    // store, keyed by id — there is nothing more to check
+                    // here, and the connect layer reports a missing record.
+                } else {
+                    val host = settings.proxyHost.trim()
+                    if (host.isEmpty()) {
+                        errors += "No upstream proxy is configured for this SSH tunnel — " +
+                            "open the SSH configuration and select a proxy in the Proxy Manager"
+                    } else if (!Formatters.isIpv4Literal(host) &&
+                        !Formatters.isIpv6Literal(host) &&
+                        !Formatters.isValidHost(host)
+                    ) {
+                        errors += "Proxy address must be an IPv4/IPv6 address or a hostname"
+                    }
+                    if (settings.proxyPort !in 1..65535 && host.isNotEmpty()) {
+                        errors += "Proxy port must be 1-65535"
+                    }
                 }
-                if (settings.proxyPort !in 1..65535) errors += "Proxy port must be 1-65535"
             }
         }
 

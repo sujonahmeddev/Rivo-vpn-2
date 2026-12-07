@@ -66,6 +66,7 @@ import app.rivo.vpn.ui.screens.ImportDialogHost
 import app.rivo.vpn.ui.screens.PerAppRoutingScreen
 import app.rivo.vpn.ui.screens.PlusMenuScreen
 import app.rivo.vpn.ui.screens.ProtocolEditorScreen
+import app.rivo.vpn.ui.screens.ProxyConfigScreen
 import app.rivo.vpn.ui.screens.QrScanScreen
 import app.rivo.vpn.ui.screens.QrShareScreen
 import app.rivo.vpn.ui.screens.SettingsScreen
@@ -473,6 +474,7 @@ private fun RivoAppShellContent(
                         onOpenSplitTunneling = { navController.navigate(Routes.SPLIT_TUNNELING) },
                         onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
                         onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                        onOpenProxy = { navigateSingleTop(Routes.PROXY_MANAGER) },
                         modifier = Modifier.padding(innerPadding),
                     )
                 }
@@ -510,6 +512,7 @@ private fun RivoAppShellContent(
                     graph = graph,
                     protocol = protocol,
                     onBack = { navController.popBackStack() },
+                    onPickProxy = { proxyType -> navController.navigate(Routes.proxyManagerPick(proxyType)) },
                     onSaved = {
                         val popped = navController.popBackStack(Routes.CONFIGS, inclusive = false)
                         if (!popped) navController.popBackStack(Routes.HOME, inclusive = false)
@@ -576,6 +579,7 @@ private fun RivoAppShellContent(
                             protocol = config.protocol,
                             configId = configId,
                             onBack = { navController.popBackStack() },
+                            onPickProxy = { proxyType -> navController.navigate(Routes.proxyManagerPick(proxyType)) },
                             onSaved = {
                                 navController.popBackStack(Routes.CONFIGS, inclusive = false)
                                 scope.launch {
@@ -620,6 +624,7 @@ private fun RivoAppShellContent(
                         protocol = protocol,
                         configId = configId,
                         onBack = { navController.popBackStack() },
+                        onPickProxy = { proxyType -> navController.navigate(Routes.proxyManagerPick(proxyType)) },
                         onSaved = {
                             navController.popBackStack()
                             scope.launch {
@@ -628,6 +633,26 @@ private fun RivoAppShellContent(
                         },
                     )
                 }
+            }
+
+            composable(Routes.PROXY_MANAGER) {
+                ProxyConfigScreen(
+                    graph = graph,
+                    pickType = null,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = Routes.PROXY_MANAGER_PICK_PATTERN,
+                arguments = listOf(navArgument("type") { type = NavType.StringType }),
+            ) { entry ->
+                val rawType = Uri.decode(entry.arguments?.getString("type").orEmpty())
+                ProxyConfigScreen(
+                    graph = graph,
+                    pickType = rawType,
+                    onBack = { navController.popBackStack() },
+                )
             }
 
             composable(Routes.DNSTT_SSH) {

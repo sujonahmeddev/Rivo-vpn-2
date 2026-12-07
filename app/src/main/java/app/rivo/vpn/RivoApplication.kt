@@ -23,6 +23,17 @@ class RivoApplication : Application() {
         // Move stored credentials onto the Keystore-backed key before anything
         // else reads them. All-or-nothing: if it aborts, every row stays exactly
         // as it was and the legacy path keeps decrypting.
+        // Move 1.1.26-style inline SSH proxy values onto proxy records.
+        // Idempotent; any config that fails to migrate keeps its original
+        // values and keeps connecting the old way.
+        appScope.launch {
+            runCatching { appGraph.migrateInlineSshProxies() }
+                .onSuccess { count ->
+                    if (count > 0) appGraph.logRepository.info("SSH", "Moved $count inline proxy configuration(s) to the Proxy Manager")
+                }
+                .onFailure { appGraph.logRepository.warn("SSH", "Inline proxy migration skipped — values kept as they are") }
+        }
+
         appScope.launch {
             when (val migration = appGraph.configRepository.migrateCredentialsToKeystore()) {
                 is CredentialMigration.Migrated ->

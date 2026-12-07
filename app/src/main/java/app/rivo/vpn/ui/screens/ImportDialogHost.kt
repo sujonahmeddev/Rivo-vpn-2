@@ -123,7 +123,19 @@ fun ImportDialogHost(graph: AppGraph) {
         }
         when (result) {
             is RivoReadResult.Success -> {
-                val outcome = graph.configRepository.importConfigs(result.configs)
+                // Persist the proxies the file carries first, then rewrite the
+                // configs' references to the local ids. If a proxy the file
+                // referenced was missing from it, the reference is dropped and
+                // the SSH editor asks for a selection — an honest fallback
+                // instead of a config that silently cannot connect.
+                val rewrittenConfigs = withContext(Dispatchers.IO) {
+                    // A proxy-record failure must not lose the configs the user
+                    // asked to import — worst case the SSH configs fall back to
+                    // "select a proxy", which is honest and recoverable.
+                    runCatching { graph.importProxiesAndRewrite(result.configs, result.proxies) }
+                        .getOrElse { result.configs }
+                }
+                val outcome = graph.configRepository.importConfigs(rewrittenConfigs)
                 graph.logRepository.info(
                     "Import",
                     "Imported ${outcome.imported.size} config(s) from \"${result.title}\" (${outcome.skippedDuplicates} duplicate(s) skipped)",
