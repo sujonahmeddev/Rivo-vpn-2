@@ -104,7 +104,7 @@ class SshProxyManagerTest {
     )
 
     @Test
-    fun `proxies round-trip through a .rivo file intact`() {
+    fun `proxies round-trip through a rivo file intact`() {
         val ssh = sshConfig(proxyType = "HTTP", proxyId = "proxy-1")
         val bytes = passwordProtectedWrite(listOf(ssh), listOf(proxy()))
         val read = RivoFileFormat.read(bytes, password = "correct-horse-battery")
@@ -123,7 +123,7 @@ class SshProxyManagerTest {
     }
 
     @Test
-    fun `a .rivo file written without proxies carries none`() {
+    fun `a rivo file written without proxies carries none`() {
         val bytes = passwordProtectedWrite(listOf(sshConfig()), emptyList())
         val read = RivoFileFormat.read(bytes, password = "correct-horse-battery")
         assertTrue(read is RivoReadResult.Success)
@@ -131,7 +131,7 @@ class SshProxyManagerTest {
     }
 
     @Test
-    fun `an old .rivo file without a proxies field still reads`() {
+    fun `an old rivo file without a proxies field still reads`() {
         // Simulate a 1.1.26-era payload shape (no proxies key at all) by
         // hand-encoding and re-reading it through the same reader.
         val ssh = sshConfig()
