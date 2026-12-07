@@ -64,6 +64,7 @@ import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.AppSettings
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.net.tools.ConfigTestReport
+import app.rivo.vpn.net.tools.ConfigTestStage
 import app.rivo.vpn.net.tools.ConfigTester
 import app.rivo.vpn.net.tools.DiagnosticCheckItem
 import app.rivo.vpn.net.tools.DnsLookupResult

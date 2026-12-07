@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,7 +37,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,7 +61,6 @@ import app.rivo.vpn.core.model.ProxyConfig
 import app.rivo.vpn.core.model.ProxyTypes
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.ui.components.EmptyState
-import app.rivo.vpn.ui.components.GlassCard
 import app.rivo.vpn.ui.components.RivoTextButton
 import app.rivo.vpn.ui.components.RivoTopBar
 import app.rivo.vpn.ui.theme.RivoColors
