@@ -193,7 +193,7 @@ class RivoVpnService : VpnService() {
                     } else {
                         r.message
                     }
-                    graph.logRepository.error(TAG, safeErr)
+                    graph.logRepository.error(TAG, "Failed at ${app.rivo.vpn.engine.SshConnectStage.RESOLVE_UPSTREAM_PROXY.id}: $safeErr")
                     graph.connectionStateHolder.setFailed(safeErr, config.id, config.name, if (config.locked) "Protected" else config.host, config.protocol, config.locked)
                     recordFailureHistory(config, safeErr)
                     if (settings.notifyError) {

@@ -7,6 +7,7 @@ import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.data.repository.LogRepository
 import app.rivo.vpn.engine.EngineConnectResult
+import app.rivo.vpn.engine.SshConnectStage
 import app.rivo.vpn.engine.TunnelStream
 import app.rivo.vpn.engine.VpnEngine
 import app.rivo.vpn.engine.dnstt.SshConnectException
@@ -68,13 +69,13 @@ class SshOnlyEngine(
         }
         if (config.locked) Redactor.setActiveLockedConfig(config)
 
-        onStageChanged?.invoke("Validating configuration")
+        onStageChanged?.invoke(SshConnectStage.VALIDATING.userText)
         val errors = SshOnlyValidator.validate(config)
         if (errors.isNotEmpty()) {
             val raw = errors.joinToString("; ")
             val msg = if (config.locked) Redactor.redactForLocked(raw, config) else raw
             if (config.locked) Redactor.clearActiveLockedSecrets()
-            return@withContext EngineConnectResult.Failure(msg)
+            return@withContext EngineConnectResult.Failure(msg, SshConnectStage.VALIDATING)
         }
 
         val (host, port) = resolveHostPort(config)
@@ -98,8 +99,8 @@ class SshOnlyEngine(
                 timeoutMs = timeoutMs,
                 protector = protector,
                 onStageChanged = { stage ->
-                    onStageChanged?.invoke(stage)
-                    logRepository.info(TAG, stage)
+                    onStageChanged?.invoke(stage.userText)
+                    logRepository.info(TAG, stage.userText)
                 },
             )
             val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
@@ -120,8 +121,8 @@ class SshOnlyEngine(
             disconnect()
             val raw = e.message ?: "SSH connection failed"
             val msg = if (config.locked) Redactor.redactForLocked(raw, config) else raw
-            logRepository.error(TAG, msg)
-            EngineConnectResult.Failure(msg)
+            logRepository.error(TAG, "Failed at ${e.stage?.id ?: "unknown"}: $msg")
+            EngineConnectResult.Failure(msg, e.stage)
         } catch (e: Exception) {
             disconnect()
             val raw = "SSH connection failed: ${e.message ?: e::class.java.simpleName}"

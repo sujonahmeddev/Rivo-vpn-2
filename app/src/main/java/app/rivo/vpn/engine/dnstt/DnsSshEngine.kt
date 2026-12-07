@@ -241,8 +241,8 @@ class DnsSshEngine(
                 timeoutMs = sshTimeoutMs,
                 protector = protector,
                 onStageChanged = { stage ->
-                    onStageChanged?.invoke(stage)
-                    logRepository.info(TAG, stage)
+                    onStageChanged?.invoke(stage.userText)
+                    logRepository.info(TAG, stage.userText)
                 },
             )
             val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
