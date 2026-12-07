@@ -42,7 +42,7 @@ class SshProxyManagerTest {
     )
 
     private fun sshConfig(
-        proxyType: String = "HTTP",
+        proxyType: String = "None",
         proxyId: String? = null,
         inlineHost: String? = null,
         extras: Map<String, String> = emptyMap(),
