@@ -64,6 +64,13 @@ fun SenderMessageCard(
     label: String = "",
     modifier: Modifier = Modifier,
     onLinkClick: ((String) -> Unit)? = null,
+    /**
+     * Structured JSON of the sender's message (see RichMessageCodec). When it
+     * decodes, the body renders with the formatting the sender chose and inline
+     * links tap through; when it is absent or unreadable, the plain [message]
+     * text renders exactly as before.
+     */
+    rich: String? = null,
 ) {
     val context = LocalContext.current
     // Refusals ("no app can open this link") use the app's snackbar like every
@@ -71,11 +78,13 @@ fun SenderMessageCard(
     val say = rememberSayer()
     val body = message.trim()
     val rawLink = link.trim()
+    val richDocument = remember(rich) { decodeRichMessage(rich) }
+    val showRich = richDocument != null && richDocument.text.isNotBlank()
     val preset = MessagePreset(id = "inline", message = body, link = rawLink, label = label)
     val buttonText = preset.buttonLabel()
     val safe = MessagePreset.isSafeLink(rawLink)
 
-    if (body.isEmpty() && !safe) return
+    if (body.isEmpty() && richDocument?.text?.isNotBlank() != true && !safe) return
 
     Column(
         modifier = modifier
@@ -108,7 +117,15 @@ fun SenderMessageCard(
             letterSpacing = 1.4.sp,
             color = RivoColors.PrimaryPurpleDark,
         )
-        if (body.isNotEmpty()) {
+        if (showRich) {
+            RichMessageText(
+                document = richDocument!!,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                color = RivoColors.PrimaryText,
+                maxLines = 4,
+            )
+        } else if (body.isNotEmpty()) {
             Text(
                 text = body,
                 fontSize = 14.sp,

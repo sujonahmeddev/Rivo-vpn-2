@@ -587,6 +587,7 @@ fun HomeScreen(
                     message = activeMessage,
                     link = activeLink,
                     label = activeLabel,
+                    rich = connectedOrSelected?.sourceMessageRich,
                 )
             }
         }

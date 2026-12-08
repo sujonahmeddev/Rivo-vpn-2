@@ -43,6 +43,13 @@ data class RivoPayload(
      */
     val linkLabel: String? = null,
     /**
+     * Structured, versioned JSON of the message document (see RichMessageCodec).
+     * Optional: files written before it decode with `messageRich = null`, and
+     * the recipient falls back to the plain [message] text. Newer readers ignore
+     * unknown keys, so this stays compatible in both directions.
+     */
+    val messageRich: String? = null,
+    /**
      * File title carried *inside* the encrypted payload. A locked file's
      * plaintext header carries no title, but the sender's own file name must
      * still reach the recipient, so it travels here instead.
@@ -69,6 +76,8 @@ data class RivoExportOptions(
     val message: String? = null,
     val link: String? = null,
     val linkLabel: String? = null,
+    /** Structured JSON of the message document; see RichMessageCodec. */
+    val messageRich: String? = null,
 )
 
 sealed class RivoReadResult {
@@ -83,6 +92,8 @@ sealed class RivoReadResult {
         val message: String? = null,
         val link: String? = null,
         val linkLabel: String? = null,
+        /** Structured JSON of the message document, when the sender used rich formatting. */
+        val messageRich: String? = null,
     ) : RivoReadResult()
 
     data object EmptyFile : RivoReadResult()
@@ -268,6 +279,13 @@ object RivoFileFormat {
         // A label with no link would reach the recipient as a button that goes
         // nowhere, so it is only written alongside one.
         val cleanLabel = options.linkLabel?.trim()?.takeIf { it.isNotEmpty() && cleanLink != null }
+        // Only a rich document that actually decodes is written; a malformed
+        // blob would otherwise reach every recipient. Re-encoded sanitized so
+        // caps (span count, field lengths) hold on disk.
+        val cleanMessageRich = options.messageRich
+            ?.let { app.rivo.vpn.core.model.RichMessageCodec.decodeDocument(it) }
+            ?.let { app.rivo.vpn.core.model.RichMessageCodec.encodeDocument(it) }
+            ?.takeIf { cleanMessage != null }
         val payloadBytes = json.encodeToString(
             RivoPayload(
                 schema = PAYLOAD_SCHEMA,
@@ -285,11 +303,13 @@ object RivoFileFormat {
                         sourceMessage = null,
                         sourceLink = null,
                         sourceLinkLabel = null,
+                        sourceMessageRich = null,
                     )
                 },
                 message = cleanMessage,
                 link = cleanLink,
                 linkLabel = cleanLabel,
+                messageRich = cleanMessageRich,
                 title = cleanTitle,
                 proxies = proxies,
             )
@@ -476,6 +496,12 @@ object RivoFileFormat {
         val fileMessage = payload.message?.trim()?.takeIf { it.isNotEmpty() }
         val fileLink = payload.link?.trim()?.takeIf { it.isNotEmpty() }
         val fileLinkLabel = payload.linkLabel?.trim()?.takeIf { it.isNotEmpty() }
+        // Only a well-formed structured document is carried onward; anything
+        // else degrades to the plain message text the recipient already sees.
+        val fileMessageRich = payload.messageRich
+            ?.let { app.rivo.vpn.core.model.RichMessageCodec.decodeDocument(it) }
+            ?.let { app.rivo.vpn.core.model.RichMessageCodec.encodeDocument(it) }
+            ?.takeIf { fileMessage != null }
         // The file's expiry becomes the config's own expiry, so the recipient's
         // list badge, details sheet and BestConfigFinder all see it. A config that
         // already carries an earlier expiry keeps the earlier one.
@@ -485,6 +511,7 @@ object RivoFileFormat {
                 sourceMessage = fileMessage,
                 sourceLink = fileLink,
                 sourceLinkLabel = fileLinkLabel,
+                sourceMessageRich = fileMessageRich,
                 expiresAt = listOfNotNull(it.expiresAt, fileExpiry).minOrNull(),
             )
         }
@@ -507,6 +534,7 @@ object RivoFileFormat {
             message = fileMessage,
             link = fileLink,
             linkLabel = fileLinkLabel,
+            messageRich = fileMessageRich,
         )
     }
 

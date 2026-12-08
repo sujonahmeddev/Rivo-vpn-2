@@ -64,6 +64,8 @@ private sealed class ImportDialogState {
         val link: String? = null,
         /** The sender's button text; blank falls back to a name derived from the link. */
         val linkLabel: String? = null,
+        /** Structured JSON of the sender's message; passed to the card for rich rendering. */
+        val messageRich: String? = null,
         /** Duplicates that received the notice because the file carried one. */
         val updatedNotice: Int = 0,
     ) : ImportDialogState()
@@ -152,6 +154,7 @@ fun ImportDialogHost(graph: AppGraph) {
                     message = result.message,
                     link = result.link,
                     linkLabel = result.linkLabel,
+                    messageRich = result.messageRich,
                     updatedNotice = outcome.updatedNotice,
                 )
             }
@@ -435,11 +438,14 @@ fun ImportDialogHost(graph: AppGraph) {
                         // so what the sender previewed is exactly what arrives. The
                         // button says "Join channel" (or the sender's own label):
                         // the URL itself is never printed.
-                        if (notice != null || noticeLink.isNotEmpty()) {
+                        if (notice != null || noticeLink.isNotEmpty() ||
+                            state.messageRich?.isNotBlank() == true
+                        ) {
                             SenderMessageCard(
                                 message = notice.orEmpty(),
                                 link = noticeLink,
                                 label = state.linkLabel.orEmpty(),
+                                rich = state.messageRich,
                                 modifier = Modifier.testTag("import_sender_notice"),
                             )
                         }

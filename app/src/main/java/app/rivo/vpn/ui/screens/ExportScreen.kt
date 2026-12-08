@@ -33,6 +33,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FileDownload
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import app.rivo.vpn.ui.components.RivoButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,7 +83,12 @@ import app.rivo.vpn.R
 import app.rivo.vpn.core.fileformat.RivoExportOptions
 import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.model.Formatters
+import app.rivo.vpn.core.model.RichMessageCodec
+import app.rivo.vpn.core.model.SavedMessage
 import app.rivo.vpn.core.model.MessagePreset
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.rivo.vpn.ui.components.RichEditorState
+import app.rivo.vpn.ui.components.RichTextEditor
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.ui.components.GlassCard
@@ -158,15 +166,19 @@ fun ExportScreen(
     // True when the switch is on because the selection contains a locked config
     // rather than because the user chose it.
     var lockForced by remember { mutableStateOf(false) }
-    var exportMessage by remember { mutableStateOf("") }
     var exportLink by remember { mutableStateOf("") }
     var exportLabel by remember { mutableStateOf("") }
-    // Which saved preset the fields currently mirror, so the list can show a tick.
-    var selectedPresetId by remember { mutableStateOf<String?>(null) }
-    var presets by remember { mutableStateOf<List<MessagePreset>>(emptyList()) }
-    // Settings -> Messages -> "Show message when exporting". Off hides this whole
-    // section; it never edits files already on someone's phone.
-    var messageSectionEnabled by remember { mutableStateOf(true) }
+    // Which saved message (if any) is attached to this export. Picking one
+    // never edits or deletes it — the ad-hoc editor hides while one is chosen.
+    var selectedSavedMessageId by remember { mutableStateOf<String?>(null) }
+    val savedMessages by graph.savedMessageStore.savedMessagesFlow
+        .collectAsStateWithLifecycle(emptyList())
+    val exportMessageState = remember { RichEditorState() }
+    // Settings -> Messages -> "Show message when exporting". Off hides this
+    // whole section; it never edits files already on someone's phone.
+    var messageSectionEnabled by remember { mutableStateOf(false) }
+    var showSaveAsDialog by remember { mutableStateOf(false) }
+    var saveAsTitle by remember { mutableStateOf("") }
     var prefillLoaded by remember { mutableStateOf(false) }
 
     var launchingSaf by remember { mutableStateOf(false) }
@@ -257,16 +269,21 @@ fun ExportScreen(
 
         if (!prefillLoaded) {
             val snap = graph.settingsDataStore.getSnapshot()
-            presets = snap.messagePresets
+            val saved = graph.savedMessageStore.snapshot()
             messageSectionEnabled = snap.exportMessageEnabled
-            val startingPreset = snap.messagePresets.firstOrNull { it.id == snap.activeMessagePresetId }
-            if (startingPreset != null) {
-                selectedPresetId = startingPreset.id
-                exportMessage = startingPreset.message
-                exportLink = startingPreset.link
-                exportLabel = startingPreset.label
+            // Resume on the saved message the user used last time, if it still
+            // exists. Otherwise restore the per-export draft as plain text.
+            val startingSaved = snap.activeMessagePresetId
+                .takeIf { id -> saved.any { it.id == id } }
+            if (startingSaved != null) {
+                selectedSavedMessageId = startingSaved
+            } else if (snap.exportMessage.isNotBlank()) {
+                exportMessageState.load(
+                    app.rivo.vpn.core.model.MessageDocument(text = snap.exportMessage),
+                )
+                exportLink = snap.exportLink
+                exportLabel = snap.exportLinkLabel
             } else {
-                exportMessage = snap.exportMessage
                 exportLink = snap.exportLink
                 exportLabel = snap.exportLinkLabel
             }
@@ -275,17 +292,38 @@ fun ExportScreen(
         resolving = false
     }
 
+    /**
+     * The (plain, structured-rich) pair the export should carry. A selected
+     * saved message wins over whatever is typed in the ad-hoc editor; the
+     * selected message itself is never modified.
+     */
+    fun currentMessagePayload(): Pair<String?, String?> {
+        val saved = savedMessages.firstOrNull { it.id == selectedSavedMessageId }
+        val document = saved?.document ?: run {
+            val typed = exportMessageState.toDocument()
+            if (typed.text.isBlank()) null else typed
+        }
+        val plain = document?.text?.trim()?.takeIf { it.isNotEmpty() }
+        val rich = document?.let { app.rivo.vpn.core.model.RichMessageCodec.encodeDocument(it) }
+        return plain to rich
+    }
+
     fun buildExportOptions(
         now: Long,
         title: String = fileTitle,
         expiry: Int = expiryDays,
-        message: String = exportMessage,
+        message: String? = null,
+        messageRich: String? = null,
         link: String = exportLink,
         label: String = exportLabel,
         lock: Boolean = lockFileEnabled,
         passwordValue: String? = if (passwordProtectEnabled) password else null,
         recipientList: List<String> = recipients,
     ): RivoExportOptions {
+        // Both call sites (SAF export, QR share) get the message payload for free.
+        val payload = if (message == null && messageRich == null) currentMessagePayload() else message to messageRich
+        val effectiveMessage = payload.first
+        val effectiveRich = payload.second
         val expiresAt = if (expiry > 0) now + expiry.toLong() * 86_400_000L else null
         // A locked file still carries the name the user typed. It is the one
         // thing the recipient may see (it is what they recognise in their file
@@ -300,7 +338,8 @@ fun ExportScreen(
             collectionName = resolvedCollectionName,
             createdAt = now,
             locked = lock,
-            message = message.trim().takeIf { it.isNotEmpty() },
+            message = effectiveMessage?.trim()?.takeIf { it.isNotEmpty() },
+            messageRich = effectiveRich,
             link = link.trim().takeIf { it.isNotEmpty() },
             // Only with a link: a label alone would reach the recipient as a
             // button that goes nowhere.
@@ -331,6 +370,10 @@ fun ExportScreen(
             try {
                 val now = System.currentTimeMillis()
                 val options = buildExportOptions(now)
+                // Remember which saved message went into this file, so the
+                // next export starts on it. A per-export note clears the
+                // selection record instead of pointing at a stale preset.
+                scope.launch { graph.settingsDataStore.setActiveMessagePresetId(selectedSavedMessageId ?: "") }
                 val titleToWrite = options.title
                 val expectedFileName = deriveExportFileName(titleToWrite)
                 val exportProxies = withContext(Dispatchers.IO) {
@@ -789,8 +832,9 @@ fun ExportScreen(
                     }
 
                     // The message. Hidden entirely when the user turned it off in
-                    // Settings, and it never edits a saved preset in place —
-                    // picking one copies it into the fields below.
+                    // Settings. Picking a saved message never edits or deletes it —
+                    // the file only carries a copy. Otherwise a per-export message is
+                    // written right here with the rich editor.
                     if (messageSectionEnabled) {
                         GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
                             Text(
@@ -800,7 +844,7 @@ fun ExportScreen(
                                 color = RivoColors.PrimaryText,
                             )
 
-                            if (presets.isNotEmpty()) {
+                            if (savedMessages.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = "Saved messages",
@@ -810,13 +854,11 @@ fun ExportScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    presets.forEach { preset ->
-                                        val title = preset.message.trim().ifBlank {
-                                            preset.buttonLabel().ifBlank { "Link only" }
-                                        }
+                                    savedMessages.forEach { saved ->
+                                        val selected = saved.id == selectedSavedMessageId
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            color = if (preset.id == selectedPresetId) {
+                                            color = if (selected) {
                                                 RivoColors.SoftPurple
                                             } else {
                                                 RivoColors.Background
@@ -824,58 +866,131 @@ fun ExportScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable {
-                                                    selectedPresetId = preset.id
-                                                    exportMessage = preset.message
-                                                    exportLink = preset.link
-                                                    exportLabel = preset.label
+                                                    selectedSavedMessageId = if (selected) null else saved.id
                                                 }
-                                                .testTag("export_preset_${preset.id}"),
+                                                .testTag("export_saved_message_${saved.id}"),
                                         ) {
-                                            Text(
-                                                text = title,
-                                                fontSize = 12.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                color = RivoColors.PrimaryText,
-                                                modifier = Modifier.padding(
-                                                    horizontal = 12.dp,
-                                                    vertical = 9.dp,
-                                                ),
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = saved.title,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        color = RivoColors.PrimaryText,
+                                                    )
+                                                    Text(
+                                                        text = "Modified " + Formatters.formatDateTime(saved.modifiedAt),
+                                                        fontSize = 10.sp,
+                                                        color = RivoColors.SecondaryText,
+                                                    )
+                                                }
+                                                if (selected) {
+                                                    Icon(
+                                                        Icons.Filled.Check,
+                                                        contentDescription = "Selected",
+                                                        tint = RivoColors.PrimaryPurple,
+                                                        modifier = Modifier.size(18.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(12.dp))
                             }
 
-                            OutlinedTextField(
-                                value = exportMessage,
-                                onValueChange = {
-                                    exportMessage = it
-                                    selectedPresetId = null
-                                },
-                                label = { Text("Message (optional)") },
-                                maxLines = 3,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = RivoColors.PrimaryPurple,
-                                    unfocusedBorderColor = RivoColors.Border,
-                                    focusedContainerColor = Color.White,
-                                    unfocusedContainerColor = Color.White,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("export_message_input"),
-                            )
+                            val selectedSaved = savedMessages.firstOrNull { it.id == selectedSavedMessageId }
+                            if (selectedSaved != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("export_using_saved_message"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Using saved message",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = RivoColors.PrimaryPurpleDark,
+                                        )
+                                        Text(
+                                            text = selectedSaved.title,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = RivoColors.PrimaryText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Copied into the file; the saved message is not changed.",
+                                            fontSize = 10.sp,
+                                            color = RivoColors.SecondaryText,
+                                        )
+                                    }
+                                    RivoIconButton(
+                                        onClick = { selectedSavedMessageId = null },
+                                        modifier = Modifier.testTag("export_clear_saved_selection"),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "Use a different message",
+                                            tint = RivoColors.SecondaryText,
+                                        )
+                                    }
+                                }
+                            } else {
+                                RichTextEditor(
+                                    state = exportMessageState,
+                                    testTagPrefix = "export_message",
+                                    minLines = 3,
+                                    placeholder = "Write a message for this file…",
+                                )
+                                // Save this per-export note as a reusable message.
+                                val typed = exportMessageState.text.trim()
+                                val alreadySaved =
+                                    typed.isNotEmpty() &&
+                                        savedMessages.any { it.document.text.trim() == typed }
+                                if (typed.isNotEmpty() && !alreadySaved) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = RivoColors.SoftPurple,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                saveAsTitle = app.rivo.vpn.core.model.RichMessageCodec
+                                                    .titleFromText(exportMessageState.text)
+                                                showSaveAsDialog = true
+                                            }
+                                            .testTag("export_save_preset"),
+                                    ) {
+                                        Text(
+                                            text = "Save this message for next time",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = RivoColors.PrimaryPurpleDark,
+                                            modifier = Modifier.padding(
+                                                horizontal = 12.dp,
+                                                vertical = 10.dp,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+
                             Spacer(modifier = Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = exportLink,
-                                onValueChange = {
-                                    exportLink = it
-                                    selectedPresetId = null
-                                },
+                                onValueChange = { exportLink = it },
                                 label = { Text("Link (optional)") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = RivoColors.PrimaryPurple,
@@ -893,10 +1008,7 @@ fun ExportScreen(
                             // broken and shows tracking parameters.
                             OutlinedTextField(
                                 value = exportLabel,
-                                onValueChange = {
-                                    exportLabel = it
-                                    selectedPresetId = null
-                                },
+                                onValueChange = { exportLabel = it },
                                 label = { Text("Button label (optional)") },
                                 placeholder = { Text("e.g. chanel") },
                                 singleLine = true,
@@ -912,49 +1024,6 @@ fun ExportScreen(
                                     .testTag("export_label_input"),
                             )
 
-                            // Saving is offered only when the text is not already
-                            // saved, so the button never makes a duplicate.
-                            val alreadySaved = presets.any { saved ->
-                                saved.message == exportMessage.trim() &&
-                                    saved.link == exportLink.trim() &&
-                                    saved.label == exportLabel.trim()
-                            }
-                            val canSave = (exportMessage.trim().isNotEmpty() ||
-                                exportLink.trim().isNotEmpty()) && !alreadySaved
-                            if (canSave) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = RivoColors.SoftPurple,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            val preset = MessagePreset(
-                                                id = "preset-${System.currentTimeMillis().toString(36)}",
-                                                message = exportMessage.trim(),
-                                                link = exportLink.trim(),
-                                                label = exportLabel.trim(),
-                                            )
-                                            presets = presets + preset
-                                            selectedPresetId = preset.id
-                                            scope.launch {
-                                                graph.settingsDataStore.setMessagePresets(presets)
-                                                graph.settingsDataStore.setActiveMessagePresetId(preset.id)
-                                            }
-                                            say("Saved — next time it is one tap")
-                                        }
-                                        .testTag("export_save_preset"),
-                                ) {
-                                    Text(
-                                        text = "Save this message for next time",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = RivoColors.PrimaryPurpleDark,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    )
-                                }
-                            }
-
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = if (exportLink.isBlank()) {
@@ -965,7 +1034,7 @@ fun ExportScreen(
                                     "The recipient taps “" +
                                         MessagePreset(
                                             id = "preview",
-                                            message = exportMessage,
+                                            message = "",
                                             link = exportLink,
                                             label = exportLabel,
                                         ).buttonLabel() +
@@ -979,13 +1048,8 @@ fun ExportScreen(
                         // What the recipient will actually see, drawn with the same
                         // component Home and the import dialog use, so the preview
                         // cannot drift from reality.
-                        val previewPreset = MessagePreset(
-                            id = "preview",
-                            message = exportMessage.trim(),
-                            link = exportLink.trim(),
-                            label = exportLabel.trim(),
-                        )
-                        if (previewPreset.isUsable) {
+                        val (previewPlain, previewRich) = currentMessagePayload()
+                        if (previewPlain != null || exportLink.isNotBlank()) {
                             Spacer(modifier = Modifier.height(12.dp))
                             Text(
                                 text = "Recipient sees this",
@@ -995,12 +1059,73 @@ fun ExportScreen(
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             SenderMessageCard(
-                                message = previewPreset.message,
-                                link = previewPreset.link,
-                                label = previewPreset.label,
+                                message = previewPlain.orEmpty(),
+                                link = exportLink.trim(),
+                                label = exportLabel.trim(),
+                                rich = previewRich,
+                            )
+                        }
+
+                        // Save-for-next-time dialog. Title defaults to the first
+                        // line of the note; the document (formatting included)
+                        // travels as one versioned blob.
+                        if (showSaveAsDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showSaveAsDialog = false },
+                                shape = RoundedCornerShape(22.dp),
+                                title = { Text("Save as new message?") },
+                                text = {
+                                    Column {
+                                        Text(
+                                            text = "It appears in Settings → Saved messages for one-tap reuse.",
+                                            fontSize = 12.sp,
+                                            color = RivoColors.SecondaryText,
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        OutlinedTextField(
+                                            value = saveAsTitle,
+                                            onValueChange = { saveAsTitle = it.take(120) },
+                                            label = { Text("Title") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("export_save_title_input"),
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(
+                                        onClick = {
+                                            val doc = exportMessageState.toDocument()
+                                            val now = System.currentTimeMillis()
+                                            val title = saveAsTitle.trim().ifBlank {
+                                                app.rivo.vpn.core.model.RichMessageCodec.titleFromText(doc.text)
+                                            }
+                                            val id = "msg-" + java.util.UUID.randomUUID().toString()
+                                            scope.launch {
+                                                graph.savedMessageStore.upsert(
+                                                    app.rivo.vpn.core.model.SavedMessage.create(
+                                                        id = id,
+                                                        title = title,
+                                                        document = doc,
+                                                        now = now,
+                                                    ),
+                                                )
+                                                say("Message saved")
+                                            }
+                                            selectedSavedMessageId = id
+                                            showSaveAsDialog = false
+                                        },
+                                        modifier = Modifier.testTag("export_save_confirm"),
+                                    ) { Text("Save") }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { showSaveAsDialog = false }) { Text("Cancel") }
+                                },
                             )
                         }
                     }
+
 
                     // Lock file switch
                     GlassCard(cornerRadius = 20.dp, modifier = Modifier.fillMaxWidth()) {
@@ -1111,6 +1236,7 @@ fun ExportScreen(
                                     try {
                                         val now = System.currentTimeMillis()
                                         val options = buildExportOptions(now)
+                                        scope.launch { graph.settingsDataStore.setActiveMessagePresetId(selectedSavedMessageId ?: "") }
                                         val exportProxies = withContext(Dispatchers.IO) {
                                             graph.referencedProxiesForExport(resolvedConfigs)
                                         }

@@ -137,7 +137,10 @@ class ConfigRepository(
             val notice = candidate.sourceMessage?.trim()?.takeIf { it.isNotEmpty() }
             val link = candidate.sourceLink?.trim()?.takeIf { it.isNotEmpty() }
             val label = candidate.sourceLinkLabel?.trim()?.takeIf { it.isNotEmpty() }
-            if (notice == null && link == null) continue
+            // Refresh carries the structured document too, so an updated file
+            // replaces the stored formatting instead of stranding it.
+            val rich = candidate.sourceMessageRich?.takeIf { it.isNotBlank() }
+            if (notice == null && link == null && rich == null) continue
 
             val fresh = toWrite.values.firstOrNull { VpnConfig.isDuplicate(it, candidate) }
             if (fresh != null) {
@@ -145,16 +148,22 @@ class ConfigRepository(
                     sourceMessage = notice ?: fresh.sourceMessage,
                     sourceLink = link ?: fresh.sourceLink,
                     sourceLinkLabel = label ?: fresh.sourceLinkLabel,
+                    sourceMessageRich = rich ?: fresh.sourceMessageRich,
                 )
                 continue
             }
 
             val stored = existing.firstOrNull { VpnConfig.isDuplicate(it, candidate) } ?: continue
-            if (stored.sourceMessage == notice && stored.sourceLink == link) continue
+            if (stored.sourceMessage == notice && stored.sourceLink == link &&
+                stored.sourceMessageRich == rich
+            ) {
+                continue
+            }
             toWrite[stored.id] = stored.copy(
                 sourceMessage = notice ?: stored.sourceMessage,
                 sourceLink = link ?: stored.sourceLink,
                 sourceLinkLabel = label ?: stored.sourceLinkLabel,
+                sourceMessageRich = rich ?: stored.sourceMessageRich,
             )
             updatedIds += stored.id
         }
@@ -279,6 +288,7 @@ class ConfigRepository(
             sourceMessage = config.sourceMessage,
             sourceLink = config.sourceLink,
             sourceLinkLabel = config.sourceLinkLabel,
+            sourceMessageRich = config.sourceMessageRich,
             subtype = config.subtype.takeIf { it != app.rivo.vpn.core.model.ConfigSubtype.NONE }?.name,
             protocolDataCipher = protocolDataCipher,
         )
@@ -322,6 +332,7 @@ class ConfigRepository(
             sourceMessage = entity.sourceMessage,
             sourceLink = entity.sourceLink,
             sourceLinkLabel = entity.sourceLinkLabel,
+            sourceMessageRich = entity.sourceMessageRich,
             subtype = app.rivo.vpn.core.model.ConfigSubtype.fromStored(entity.subtype),
             protocolData = protocolData,
         )

@@ -32,8 +32,12 @@ data class AppSettings(
     val exportLink: String = "",
     /** Label shown on the recipient's button instead of the raw URL. */
     val exportLinkLabel: String = "",
-    /** Master switch: when false the Export screen does not offer a message at all. */
-    val exportMessageEnabled: Boolean = true,
+    /**
+     * Master switch: when false the Export screen does not offer a message at
+     * all. Defaults to off — an export carries a notice only when the sender
+     * asked for one. Never deletes or modifies saved messages.
+     */
+    val exportMessageEnabled: Boolean = false,
     /** Saved message presets, one tap each on the Export screen. Ships empty. */
     val messagePresets: List<MessagePreset> = emptyList(),
     /** Which preset the Export screen should start on; blank means "none". */

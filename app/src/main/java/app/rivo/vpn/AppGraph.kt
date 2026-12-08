@@ -9,6 +9,7 @@ import app.rivo.vpn.core.security.CredentialCipher
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.data.db.RivoDatabase
 import app.rivo.vpn.data.prefs.SettingsDataStore
+import app.rivo.vpn.data.prefs.SavedMessageStore
 import app.rivo.vpn.core.model.ProxyConfig
 import app.rivo.vpn.data.repository.ConfigRepository
 import app.rivo.vpn.data.repository.SshProxyImportMapping
@@ -152,6 +153,22 @@ class AppGraph(val appContext: Context) {
         editorDraft = null
         return current?.takeIf { it.protocol == protocol && it.configId == configId }
     }
+
+    /**
+     * The saved-message library (Settings → Saved Messages). Independent
+     * storage from app settings on purpose: it is the user's content, and a
+     * settings key can never take it down with it.
+     */
+    val savedMessageStore: SavedMessageStore by lazy {
+        SavedMessageStore(appContext)
+    }
+
+    /**
+     * One-time import of the legacy plain-text message library into saved
+     * messages. Idempotent, adds only, and never touches the legacy key.
+     */
+    suspend fun migrateLegacyMessagePresets(): Int =
+        savedMessageStore.migrateLegacyPresetsIfNeeded(settingsDataStore.getSnapshot().messagePresets)
 
     /**
      * Move legacy inline SSH proxy values onto saved proxy records.

@@ -146,6 +146,7 @@ class LockedAndMigrationRobolectricTest {
                 RivoDatabase.MIGRATION_6_7,
                 RivoDatabase.MIGRATION_7_8,
                 RivoDatabase.MIGRATION_8_9,
+                RivoDatabase.MIGRATION_9_10,
             )
             .allowMainThreadQueries()
             .build()
@@ -374,7 +375,7 @@ class LockedAndMigrationRobolectricTest {
         v7.close()
 
         val migrated = Room.databaseBuilder(context, RivoDatabase::class.java, dbFile.absolutePath)
-            .addMigrations(RivoDatabase.MIGRATION_7_8, RivoDatabase.MIGRATION_8_9)
+            .addMigrations(RivoDatabase.MIGRATION_7_8, RivoDatabase.MIGRATION_8_9, RivoDatabase.MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {

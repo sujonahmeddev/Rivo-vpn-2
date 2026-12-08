@@ -43,6 +43,12 @@ data class VpnConfig(
      * link" otherwise) — a raw https:// on a button looks broken.
      */
     val sourceLinkLabel: String? = null,
+    /**
+     * Structured JSON (see RichMessageCodec) of the sender's message with its
+     * formatting and inline links. Null for plain-text messages and for files
+     * written before this existed; the plain [sourceMessage] then renders.
+     */
+    val sourceMessageRich: String? = null,
     val subtype: ConfigSubtype = ConfigSubtype.NONE,
     val protocolData: Map<String, String> = emptyMap(),
 ) {
