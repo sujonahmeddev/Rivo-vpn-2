@@ -359,7 +359,8 @@ class RichMessageTest {
         assertEquals(MessageStyle.LINK, span.type)
         assertEquals("https://t.me/RivoDev", span.value)
         assertEquals("https://t.me/RivoDev", document.text.substring(span.start, span.end))
-    }\n
+    }
+
     // ---------------------------------------------- line selection indices
 
     @Test
