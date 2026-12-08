@@ -187,19 +187,6 @@ class Part1To5UiRobolectricTest {
      * `waitUntil` runs on the Compose test clock, so the launched edit() gets
      * a chance to complete before the snapshot is asserted.
      */
-    private fun waitForSettings(
-        graph: app.rivo.vpn.AppGraph,
-        predicate: (app.rivo.vpn.core.model.AppSettings) -> Boolean,
-    ): app.rivo.vpn.core.model.AppSettings {
-        var latest: app.rivo.vpn.core.model.AppSettings? = null
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            latest = runBlocking { graph.settingsDataStore.getSnapshot() }
-            predicate(latest!!)
-        }
-        composeRule.waitForIdle()
-        return latest!!
-    }
-
     @Test
     fun `Part 4 and Part 5 - Settings persists export message, Export prefills and opens QrShareScreen, Home shows message bar only when connected`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()

@@ -25,9 +25,20 @@ import app.rivo.vpn.core.model.MessageUrl
 import app.rivo.vpn.core.model.RichMessageCodec
 import app.rivo.vpn.ui.theme.RivoColors
 
-/** ARGB hex → Color; null when the stored value is not a colour. */
-private fun parseHexColor(value: String): Color? =
-    runCatching { Color(value.toLong(16)) }.getOrNull()
+/**
+ * ARGB hex → Color; null when the stored value is not a colour. A 6-digit
+ * `RRGGBB` value is padded to `FFRRGGBB` — without the alpha byte it would
+ * parse as a 24-bit ARGB long and render fully transparent.
+ */
+private fun parseHexColor(value: String): Color? {
+    val cleaned = value.removePrefix("#")
+    val argb = when (cleaned.length) {
+        6 -> "FF$cleaned"
+        8 -> cleaned
+        else -> return null
+    }
+    return runCatching { Color(argb.toLong(16)) }.getOrNull()
+}
 
 private val BULLET_MARKER = Regex("^•\\s+")
 private val NUMBER_MARKER = Regex("^\\d+\\.\\s+")

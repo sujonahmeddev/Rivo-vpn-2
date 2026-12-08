@@ -976,6 +976,9 @@ fun RichTextEditor(
     }
 }
 
-/** Local helper so palette swatches parse the same hex both sides use. */
-internal fun parseHexForUi(hex: String): androidx.compose.ui.graphics.Color =
-    androidx.compose.ui.graphics.Color(hex.toLong(16))
+/** Local helper so palette swatches parse the same hex both sides use. 6-digit hex is padded to an opaque ARGB value. */
+internal fun parseHexForUi(hex: String): androidx.compose.ui.graphics.Color {
+    val cleaned = hex.removePrefix("#")
+    val argb = if (cleaned.length == 6) "FF$cleaned" else cleaned
+    return androidx.compose.ui.graphics.Color(argb.toLong(16))
+}

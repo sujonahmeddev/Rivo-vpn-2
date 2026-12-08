@@ -359,5 +359,67 @@ class RichMessageTest {
         assertEquals(MessageStyle.LINK, span.type)
         assertEquals("https://t.me/RivoDev", span.value)
         assertEquals("https://t.me/RivoDev", document.text.substring(span.start, span.end))
+    }\n
+    // ---------------------------------------------- line selection indices
+
+    @Test
+    fun `collapsed caret sits on the line whose range contains it`() {
+        val text = "abc\ndef"
+        assertEquals(intArrayOf(0), RichMessageOps.lineIndicesFor(text, 0, 0))
+        assertEquals(intArrayOf(0), RichMessageOps.lineIndicesFor(text, 2, 2))
+        assertEquals(intArrayOf(1), RichMessageOps.lineIndicesFor(text, 5, 5))
+        assertEquals(intArrayOf(1), RichMessageOps.lineIndicesFor(text, 7, 7)) // end of text
+    }
+
+    @Test
+    fun `caret at a newline position counts as the end of the line before`() {
+        val text = "abc\ndef"
+        assertEquals(intArrayOf(0), RichMessageOps.lineIndicesFor(text, 3, 3))
+    }
+
+    @Test
+    fun `collapsed caret on an empty line hits the empty line only`() {
+        val text = "a\n\nb"
+        assertEquals(intArrayOf(1), RichMessageOps.lineIndicesFor(text, 2, 2))
+    }
+
+    @Test
+    fun `collapsed caret at the very start lands on the first line`() {
+        assertEquals(intArrayOf(0), RichMessageOps.lineIndicesFor("hello", 0, 0))
+    }
+
+    @Test
+    fun `non empty selection spans every overlapped line`() {
+        val text = "abc\ndef\nghi"
+        assertEquals(intArrayOf(0, 1), RichMessageOps.lineIndicesFor(text, 2, 6))
+        assertEquals(intArrayOf(0, 1, 2), RichMessageOps.lineIndicesFor(text, 0, text.length))
+        assertEquals(intArrayOf(1), RichMessageOps.lineIndicesFor(text, 4, 6))
+    }
+
+    @Test
+    fun `selection that ends at an empty line start still selects that line`() {
+        val text = "a\n\nb"
+        // Empty line at index 2; selection [0, 2] including the boundary.
+        assertEquals(intArrayOf(0, 1), RichMessageOps.lineIndicesFor(text, 0, 2))
+    }
+
+    @Test
+    fun `empty line inside a selection is selected`() {
+        val text = "a\n\nb"
+        assertEquals(intArrayOf(0, 1, 2), RichMessageOps.lineIndicesFor(text, 0, 4))
+    }
+
+    @Test
+    fun `reversed and out of bounds selections are coerced`() {
+        val text = "abc\ndef"
+        // start > end collapses to a caret at start.
+        assertEquals(intArrayOf(1), RichMessageOps.lineIndicesFor(text, 5, 2))
+        // Beyond the end of the text clamps to the end.
+        assertEquals(intArrayOf(1), RichMessageOps.lineIndicesFor(text, 99, 200))
+    }
+
+    @Test
+    fun `whole document selection of a single line`() {
+        assertEquals(intArrayOf(0), RichMessageOps.lineIndicesFor("one line", 0, 8))
     }
 }
