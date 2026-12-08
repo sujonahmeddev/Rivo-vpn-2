@@ -82,6 +82,11 @@ def main() -> int:
                             break
                 name = "%s.%s" % (case.get("classname", "?"), case.get("name", "?"))
                 print("::error::%s :: %s | %s" % (name[:200], detail, where))
+                # TEMP DEBUG: dump the full failure body so the thread that
+                # blew up can be identified from the Checks API.
+                if "setCurrentState" in message or "setCurrentState" in "\n".join(body):
+                    for trace_line in body[:80]:
+                        print("::error::TRACE %s" % trace_line.strip()[:400])
                 printed += 1
                 if printed >= 200:
                     return 0
