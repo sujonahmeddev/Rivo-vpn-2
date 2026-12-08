@@ -12,6 +12,28 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
+**SSH মডিউল — স্পেসিফিকেশন-মিলিয়ে পূর্ণ করে দেওয়া হলো।** এই রিলিজে SSH মডিউলটি একটি পূর্ণাঙ্গ
+নিরীক্ষা (audit) ও মেরামত হলো। **Payload** এখন প্রতিটি ট্রান্সপোর্ট মোডেই কাজ করে — Proxy Type = None,
+HTTP, SOCKS4, SOCKS5, TLS সহ বা ছাড়া — ট্রান্সপোর্ট স্তরগুলো প্রতিষ্ঠিত হওয়ার পরে Payload পাঠানো হয়
+এবং SSH শুরু হওয়ার আগে এর প্রতিক্রিয়া যাচাই করা হয় (আগে Direct/SOCKS মোডে Payload নীরবে অগ্রাহ্য
+হতো)। **অজানা প্লেসহোল্ডার** (যেমন নিজস্ব সার্ভারের মার্কার) অপরিবর্তিত পাঠানো হয় — ডিলিট বা রিজেক্ট
+নয়। **খালি Payload + ক্রেডেনশিয়াল দেওয়া HTTP প্রোক্সি** হলে ডিফল্ট CONNECT স্বয়ংক্রিয়ভাবে
+`Proxy-Authorization` পাঠায় (আগে ৪০৭ দিয়ে ব্যর্থ হতো)। এডিটরে নতুন **Response Position** সিলেক্টর
+(কেবল `pre_request` — যেটির বাস্তব ইমপ্লিমেন্টেশন আছে) এবং Payload/Response Status সবসময় দৃশ্যমান।
+
+**SSH module — brought in line with its specification.** This release completes an audit and
+repair of the SSH module. **Payload** now works in every transport mode — Proxy Type None,
+HTTP, SOCKS4, SOCKS5, with or without TLS — sent after the transport layers are established,
+with its response validated before SSH starts (previously a payload was silently ignored on
+direct and SOCKS connections). **Unknown placeholders** — including markers belonging to your
+own injection endpoint — are transmitted literally instead of being rejected. An **HTTP proxy
+with credentials and a blank payload** now gets `Proxy-Authorization` on the default CONNECT
+instead of a guaranteed 407. The editor gains a **Response Position** selector (only
+`pre_request` — the one implemented position), a canonical field order, and Payload/Response
+Status are always visible. Everything remains backward-compatible with 1.1.27 configurations.
+
+**আগের রিলিজ থেকে সংক্ষেপে** · What also shipped in 1.1.27: SSH Proxy Manager below.
+
 **SSH Proxy Manager — একবার সেভ করলে বারবার লাগে না।** Settings থেকে **Proxy Manager**-এ
 নিজের প্রক্সি (HTTP / SOCKS4 / SOCKS5, ইউজারনেম/পাসওয়ার্ডসহ) একবার সেভ করুন — SSH কনফিগগুলো
 এখন আর প্রক্সির পাসওয়ার্ড inline রাখে না, শুধু রেফারেন্স রাখে। একই প্রক্সি অনেক কনফিগে বসে;
