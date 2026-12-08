@@ -259,7 +259,7 @@ class DnsttSshMasterVerificationTest {
                 config = baseConfig(),
                 timeoutMs = 3_000,
                 protector = null,
-                onStageChanged = { stages += it },
+                onStageChanged = { stages += it.userText },
             )
             fail("Expected SshConnectException when tunnel drops during SSH handshake")
         } catch (e: SshConnectException) {

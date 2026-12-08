@@ -7,6 +7,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.cert.CertificateException
+import app.rivo.vpn.engine.SshConnectStage
 
 /**
  * Builds the TCP stream that SSH runs on, one layer at a time.
@@ -30,10 +31,14 @@ class SshDialer(
     private val sshPort: Int,
     private val timeoutMs: Int,
     private val protector: ((Socket) -> Boolean)?,
-    private val onStage: ((String) -> Unit)? = null,
+    private val onStage: ((SshConnectStage) -> Unit)? = null,
 ) {
 
-    class DialException(message: String, cause: Throwable? = null) : IOException(message, cause)
+    class DialException(
+        message: String,
+        cause: Throwable? = null,
+        val stage: SshConnectStage = SshConnectStage.CONNECTING_TO_SERVER,
+    ) : IOException(message, cause)
 
     /**
      * Opens the stream and leaves it positioned at the first SSH byte.
@@ -43,14 +48,24 @@ class SshDialer(
      */
     fun dial(): Socket {
         val (host, port) = settings.dialTarget(sshHost, sshPort)
-        if (host.isEmpty()) throw DialException("Proxy address must not be empty")
-        if (port !in 1..65535) throw DialException("Proxy port must be 1-65535")
+        if (settings.proxyType == SshProxyType.NONE) {
+            if (host.isEmpty()) {
+                throw DialException("SSH server address must not be empty", null, SshConnectStage.CONNECTING_TO_SERVER)
+            }
+        } else {
+            if (host.isEmpty()) {
+                throw DialException("Proxy address must not be empty", null, SshConnectStage.RESOLVE_UPSTREAM_PROXY)
+            }
+            if (port !in 1..65535) {
+                throw DialException("Proxy port must be 1-65535", null, SshConnectStage.RESOLVE_UPSTREAM_PROXY)
+            }
+        }
 
         var socket: Socket = connectTcp(host, port)
 
         try {
             if (settings.tlsType == SshTlsType.TLS) {
-                onStage?.invoke("Starting TLS")
+                onStage?.invoke(SshConnectStage.TLS_HANDSHAKE)
                 val serverName = settings.tlsServerName(sshHost)
                 socket = TlsTransport.wrap(socket, serverName, settings.verifyCertificate, timeoutMs)
             }
@@ -59,20 +74,23 @@ class SshDialer(
                 SshProxyType.NONE -> Unit
                 SshProxyType.HTTP -> negotiateHttp(socket)
                 SshProxyType.SOCKS4 -> {
-                    onStage?.invoke("Negotiating SOCKS4")
+                    onStage?.invoke(SshConnectStage.NEGOTIATING_SOCKS4)
                     try {
                         SocksHandshake.connectSocks4(
                             input = socket.getInputStream(),
                             output = socket.getOutputStream(),
                             targetHost = sshHost,
                             targetPort = sshPort,
+                            // SOCKS4's user id is optional; the proxy
+                            // configuration's username doubles as it.
+                            userId = settings.proxyUsername,
                         )
                     } catch (e: SocksHandshake.SocksException) {
-                        throw DialException(e.message ?: "SOCKS4 negotiation failed", e)
+                        throw DialException(e.message ?: "SOCKS4 negotiation failed", e, SshConnectStage.NEGOTIATING_SOCKS4)
                     }
                 }
                 SshProxyType.SOCKS5 -> {
-                    onStage?.invoke("Negotiating SOCKS5")
+                    onStage?.invoke(SshConnectStage.NEGOTIATING_SOCKS5)
                     try {
                         SocksHandshake.connectSocks5(
                             input = socket.getInputStream(),
@@ -83,7 +101,7 @@ class SshDialer(
                             password = settings.proxyPassword,
                         )
                     } catch (e: SocksHandshake.SocksException) {
-                        throw DialException(e.message ?: "SOCKS5 negotiation failed", e)
+                        throw DialException(e.message ?: "SOCKS5 negotiation failed", e, SshConnectStage.NEGOTIATING_SOCKS5)
                     }
                 }
             }
@@ -95,20 +113,25 @@ class SshDialer(
         } catch (e: Exception) {
             runCatching { socket.close() }
             if (e is DialException) throw e
-            if (e is TlsTransport.TlsException) throw DialException(e.message ?: "TLS failed", e)
-            if (e is CertificateException) throw DialException("Certificate validation failed", e)
+            if (e is TlsTransport.TlsException) throw DialException(e.message ?: "TLS failed", e, SshConnectStage.TLS_HANDSHAKE)
+            if (e is CertificateException) throw DialException("Certificate validation failed", e, SshConnectStage.TLS_HANDSHAKE)
             throw DialException(e.message ?: "Transport setup failed", e)
         }
     }
 
     private fun connectTcp(host: String, port: Int): Socket {
-        onStage?.invoke(if (settings.proxyType == SshProxyType.NONE) "Connecting to SSH server" else "Connecting to proxy")
+        val tcpStage = if (settings.proxyType == SshProxyType.NONE) {
+            SshConnectStage.CONNECTING_TO_SERVER
+        } else {
+            SshConnectStage.CONNECTING_TO_PROXY
+        }
+        onStage?.invoke(tcpStage)
         val addresses = try {
             InetAddress.getAllByName(host)
         } catch (e: Exception) {
-            throw DialException("Could not resolve \"$host\"", e)
+            throw DialException("Could not resolve \"$host\"", e, tcpStage)
         }
-        if (addresses.isEmpty()) throw DialException("Could not resolve \"$host\"")
+        if (addresses.isEmpty()) throw DialException("Could not resolve \"$host\"", null, tcpStage)
 
         val perAddress = (timeoutMs / addresses.size).coerceAtLeast(3_000)
         var last: Exception? = null
@@ -132,7 +155,7 @@ class SshDialer(
             is java.net.NoRouteToHostException -> "No route to $host:$port"
             else -> "Could not connect to $host:$port (${reason?.message ?: "unknown error"})"
         }
-        throw DialException(message, reason)
+        throw DialException(message, reason, tcpStage)
     }
 
     /**
@@ -143,7 +166,7 @@ class SshDialer(
      * the server has already sent stay in the stream for JSch to read.
      */
     private fun negotiateHttp(socket: Socket) {
-        onStage?.invoke("Requesting tunnel from proxy")
+        onStage?.invoke(SshConnectStage.SENDING_PAYLOAD)
         val targets = HttpConnectPayload.Targets(
             sshHost = sshHost,
             sshPort = sshPort,
@@ -156,7 +179,7 @@ class SshDialer(
         } else {
             when (val check = HttpConnectPayload.validate(settings.payload, targets)) {
                 is HttpConnectPayload.PayloadCheck.Invalid ->
-                    throw DialException("Invalid HTTP payload: ${check.reason}")
+                    throw DialException("Invalid HTTP payload: ${check.reason}", null, SshConnectStage.SENDING_PAYLOAD)
                 HttpConnectPayload.PayloadCheck.Valid -> Unit
             }
             applyProxyAuth(HttpConnectPayload.build(settings.payload, targets))
@@ -167,20 +190,20 @@ class SshDialer(
             output.write(request.toByteArray(Charsets.ISO_8859_1))
             output.flush()
         } catch (e: IOException) {
-            throw DialException("Could not send the payload to the proxy: ${e.message}", e)
+            throw DialException("Could not send the payload to the proxy: ${e.message}", e, SshConnectStage.SENDING_PAYLOAD)
         }
 
         val input: InputStream = socket.getInputStream()
-        onStage?.invoke("Reading proxy response")
+        onStage?.invoke(SshConnectStage.READING_PROXY_RESPONSE)
         when (val result = HttpConnectPayload.read(input, responseDeadlineMs(socket))) {
             is HttpConnectPayload.ReadResult.Parsed -> {
                 val problem = HttpConnectPayload.checkResponse(settings.expected, result.response)
-                if (problem != null) throw DialException(problem)
+                if (problem != null) throw DialException(problem, null, SshConnectStage.READING_PROXY_RESPONSE)
             }
             is HttpConnectPayload.ReadResult.Malformed ->
-                throw DialException("Unexpected HTTP response from proxy: ${result.reason}")
+                throw DialException("Unexpected HTTP response from proxy: ${result.reason}", null, SshConnectStage.READING_PROXY_RESPONSE)
             is HttpConnectPayload.ReadResult.Incomplete ->
-                throw DialException(result.reason)
+                throw DialException(result.reason, null, SshConnectStage.READING_PROXY_RESPONSE)
         }
     }
 

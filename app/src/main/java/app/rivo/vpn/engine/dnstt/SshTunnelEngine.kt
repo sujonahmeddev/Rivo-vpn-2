@@ -11,6 +11,7 @@ import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.jcraft.jsch.SocketFactory
 import com.jcraft.jsch.UIKeyboardInteractive
+import app.rivo.vpn.engine.SshConnectStage
 import com.jcraft.jsch.UserInfo
 import java.io.Closeable
 import java.io.DataInputStream
@@ -47,7 +48,7 @@ class SshTunnelEngine(
         config: VpnConfig,
         timeoutMs: Int,
         protector: ((Socket) -> Boolean)?,
-        onStageChanged: ((String) -> Unit)? = null,
+        onStageChanged: ((SshConnectStage) -> Unit)? = null,
     ) {
         disconnect()
         val jsch = JSch()
@@ -70,7 +71,7 @@ class SshTunnelEngine(
 
         jsch.hostKeyRepository = object : HostKeyRepository {
             override fun check(host: String, key: ByteArray): Int {
-                onStageChanged?.invoke("Verifying SSH host key")
+                onStageChanged?.invoke(SshConnectStage.VERIFYING_HOST_KEY)
                 if (hostKeyStore != null) {
                     return when (hostKeyStore.check(serverId, key, pinned)) {
                         SshHostKeyStore.CheckOutcome.MATCHED -> HostKeyRepository.OK
@@ -110,11 +111,11 @@ class SshTunnelEngine(
             override fun getPassphrase(): String? = if (privateKeyPem.isNotEmpty()) password else null
             override fun getPassword(): String? = if (privateKeyPem.isEmpty()) password else null
             override fun promptPassword(message: String?): Boolean {
-                onStageChanged?.invoke("Authenticating SSH")
+                onStageChanged?.invoke(SshConnectStage.AUTHENTICATING)
                 return privateKeyPem.isEmpty() && password.isNotEmpty()
             }
             override fun promptPassphrase(message: String?): Boolean {
-                onStageChanged?.invoke("Authenticating SSH")
+                onStageChanged?.invoke(SshConnectStage.AUTHENTICATING)
                 return privateKeyPem.isNotEmpty() && password.isNotEmpty()
             }
             override fun promptYesNo(message: String?): Boolean = false
@@ -126,7 +127,7 @@ class SshTunnelEngine(
                 prompt: Array<out String>?,
                 echo: BooleanArray?,
             ): Array<String>? {
-                onStageChanged?.invoke("Authenticating SSH")
+                onStageChanged?.invoke(SshConnectStage.AUTHENTICATING)
                 if (prompt == null || prompt.isEmpty() || password.isEmpty()) return null
                 return Array(prompt.size) { password }
             }
@@ -168,9 +169,9 @@ class SshTunnelEngine(
         })
 
         try {
-            onStageChanged?.invoke("Establishing SSH connection")
+            onStageChanged?.invoke(SshConnectStage.SSH_HANDSHAKE)
             sshSession.connect(timeoutMs)
-            onStageChanged?.invoke("Authenticating SSH")
+            onStageChanged?.invoke(SshConnectStage.AUTHENTICATING)
             pendingFirstUseKey?.let { trustedKey ->
                 if (hostKeyStore != null) {
                     hostKeyStore.recordOnSuccess(serverId, trustedKey)
@@ -184,12 +185,22 @@ class SshTunnelEngine(
 
             session = sshSession
             socksForwarder = forwarder
+            // The tunnel is fully up: host key verified, auth done, forwarder
+            // bound and probe passed.
+            onStageChanged?.invoke(SshConnectStage.ESTABLISHED)
         } catch (e: Exception) {
             runCatching { socksForwarder?.stop() }
             socksForwarder = null
             runCatching { sshSession.disconnect() }
             if (e is SshConnectException) throw e
-            throw SshConnectException(mapSshError(e, timeoutMs))
+            // A transport failure buried in the chain knows the layer it
+            // broke in (TCP, TLS, proxy negotiation, payload) — surface it so
+            // the failure chip can name it instead of "unknown".
+            val stage = generateSequence(e as Throwable?) { it.cause }
+                .filterIsInstance<SshDialer.DialException>()
+                .firstOrNull()
+                ?.stage
+            throw SshConnectException(mapSshError(e, timeoutMs), stage)
         }
     }
 
@@ -391,7 +402,10 @@ class SshTunnelEngine(
 
             if (!probeOk) {
                 stop()
-                throw SshConnectException("SSH dynamic SOCKS forwarder failed to start on 127.0.0.1:$port")
+                throw SshConnectException(
+                    "SSH dynamic SOCKS forwarder failed to start on 127.0.0.1:$port",
+                    SshConnectStage.STARTING_FORWARDER,
+                )
             }
         }
 
@@ -540,4 +554,7 @@ class SshTunnelEngine(
     }
 }
 
-class SshConnectException(message: String) : Exception(message)
+class SshConnectException(
+    message: String,
+    val stage: SshConnectStage? = null,
+) : Exception(message)

@@ -60,6 +60,8 @@ enum class SshResponsePosition(val label: String, val key: String) {
  */
 data class SshTransportSettings(
     val proxyType: SshProxyType = SshProxyType.NONE,
+    /** id of the saved proxy record, or empty for none/legacy-inline/direct. */
+    val proxyId: String = "",
     val proxyHost: String = "",
     val proxyPort: Int = 0,
     val proxyUsername: String = "",
@@ -120,6 +122,7 @@ data class SshTransportSettings(
             val tlsType = SshTlsType.from(str(VpnConfig.KEY_SSH_TLS_TYPE))
             return SshTransportSettings(
                 proxyType = proxyType,
+                proxyId = str(VpnConfig.KEY_SSH_PROXY_ID),
                 proxyHost = str(VpnConfig.KEY_SSH_PROXY_HOST),
                 proxyPort = str(VpnConfig.KEY_SSH_PROXY_PORT).trim().toIntOrNull() ?: 0,
                 proxyUsername = str(VpnConfig.KEY_SSH_PROXY_USERNAME),

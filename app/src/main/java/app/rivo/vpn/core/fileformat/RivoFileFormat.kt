@@ -2,6 +2,7 @@ package app.rivo.vpn.core.fileformat
 
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
+import app.rivo.vpn.core.model.ProxyConfig
 import app.rivo.vpn.core.security.DeviceTokenCodec
 import app.rivo.vpn.engine.EngineValidator
 import app.rivo.vpn.engine.ProtocolValidator
@@ -47,6 +48,14 @@ data class RivoPayload(
      * still reach the recipient, so it travels here instead.
      */
     val title: String? = null,
+    /**
+     * Proxy records the exported configs reference. SSH configs reference
+     * proxies by id; without the proxy records the recipient would receive an
+     * SSH configuration that cannot connect. Older readers ignore this field,
+     * which is safe: their connections simply lack the proxy, exactly as
+     * before this existed.
+     */
+    val proxies: List<ProxyConfig> = emptyList(),
 )
 
 data class RivoExportOptions(
@@ -66,6 +75,8 @@ sealed class RivoReadResult {
     data class Success(
         val title: String,
         val configs: List<VpnConfig>,
+        /** Proxies the file carried, if any. Import persists them (see ImportDialogHost). */
+        val proxies: List<ProxyConfig> = emptyList(),
         val expiresAt: Long?,
         val viaRecipient: Boolean = false,
         val viaPassword: Boolean = false,
@@ -124,9 +135,16 @@ object RivoFileFormat {
         val wrappedKey: ByteArray,
     )
 
+    /**
+     * @param proxies Proxy records carried inside the encrypted payload, used
+     *   when an SSH configuration references a saved proxy. The caller passes
+     *   only the records referenced by [configs] — nothing else the device
+     *   stores rides along.
+     */
     fun write(
         configs: List<VpnConfig>,
         options: RivoExportOptions,
+        proxies: List<ProxyConfig> = emptyList(),
     ): ByteArray {
         require(configs.isNotEmpty()) { "At least one configuration is required to export" }
 
@@ -273,6 +291,7 @@ object RivoFileFormat {
                 link = cleanLink,
                 linkLabel = cleanLabel,
                 title = cleanTitle,
+                proxies = proxies,
             )
         ).toByteArray(Charsets.UTF_8)
         val payloadNonce = ByteArray(NONCE_LEN).also { secureRandom.nextBytes(it) }
@@ -475,6 +494,7 @@ object RivoFileFormat {
             // the sender typed travels inside the encrypted payload instead, so
             // the recipient sees the file name the sender chose. Only files
             // written before that existed fall back to the neutral placeholder.
+            proxies = payload.proxies,
             title = if (payload.configs.any { it.locked }) {
                 payload.title?.trim()?.takeIf { it.isNotEmpty() } ?: LOCKED_TITLE
             } else {

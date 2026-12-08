@@ -497,12 +497,23 @@ class SshTransportTest {
     }
 
     @Test
-    fun `validation rejects a proxy without an address`() {
+    fun `validation demands a saved proxy when none is selected`() {
         val config = sshConfig().copy(
             protocolData = mapOf(VpnConfig.KEY_SSH_PROXY_TYPE to "HTTP"),
         )
         val errors = SshTransportValidator.validate(config)
-        assertTrue(errors.any { it.contains("Proxy address must not be empty") })
+        assertTrue(errors.any { it.contains("No upstream proxy is configured") })
+    }
+
+    @Test
+    fun `validation accepts a stored proxy reference without inline fields`() {
+        val config = sshConfig().copy(
+            protocolData = mapOf(
+                VpnConfig.KEY_SSH_PROXY_TYPE to "HTTP",
+                VpnConfig.KEY_SSH_PROXY_ID to "proxy-1",
+            ),
+        )
+        assertEquals(emptyList<String>(), SshTransportValidator.validate(config))
     }
 
     @Test

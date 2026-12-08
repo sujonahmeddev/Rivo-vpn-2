@@ -70,3 +70,19 @@ data class ConnectionLogEntity(
     val tag: String,
     val message: String,
 )
+
+@Entity(tableName = "proxies")
+data class ProxyEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    /** SshProxyType.key: http | socks4 | socks5. NONE is never stored. */
+    val type: String,
+    val address: String,
+    val port: Int,
+    /** Username, or the SOCKS4 user id. Empty when the proxy needs no login. */
+    val username: String,
+    /** Password is always ciphered with the app's credential cipher. */
+    val passwordCipher: String? = null,
+    val createdAt: Long,
+    val updatedAt: Long,
+)

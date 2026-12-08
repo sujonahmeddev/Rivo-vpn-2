@@ -68,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,6 +88,7 @@ import app.rivo.vpn.core.model.ConfigSubtype
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.ShareLinkCodec
 import app.rivo.vpn.core.model.ShareLinkResult
+import app.rivo.vpn.core.model.ProxyConfig
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import app.rivo.vpn.engine.ProtocolValidator
@@ -130,6 +132,11 @@ fun ProtocolEditorScreen(
     onSaved: () -> Unit,
     modifier: Modifier = Modifier,
     configId: String? = null,
+    /**
+     * Navigate to the Proxy Manager in pick mode for the given proxy type
+     * (`http` / `socks4` / `socks5`). Null hides the proxy-picker card.
+     */
+    onPickProxy: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val fields = remember(protocol) { fieldSpecsFor(protocol) }
@@ -142,6 +149,20 @@ fun ProtocolEditorScreen(
     var showHelpDialog by remember { mutableStateOf(false) }
     var linkError by remember { mutableStateOf<String?>(null) }
     val showSecretKeys = remember { mutableStateMapOf<String, Boolean>() }
+
+    // A proxy staged by the Proxy Manager (pick mode) is consumed here exactly
+    // once. Only a type-compatible selection is applied; anything else is
+    // discarded rather than silently swapping in a proxy the form can't use.
+    val pendingProxySelection by graph.pendingProxySelection.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingProxySelection) {
+        val staged = pendingProxySelection ?: return@LaunchedEffect
+        val currentType = values[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
+        if (protocol == VpnProtocol.SSH && staged.type.equals(currentType, ignoreCase = true)) {
+            values[VpnConfig.KEY_SSH_PROXY_ID] = staged.id
+            validationErrors = emptyList()
+        }
+        graph.consumePendingProxySelection()
+    }
 
     fun resetFrom(config: VpnConfig?) {
         values.clear()
@@ -172,9 +193,21 @@ fun ProtocolEditorScreen(
                 else -> config.data(spec.key).ifBlank { defaultsFor(protocol, spec.key) }
             }
         }
+        if (config.protocol == VpnProtocol.SSH) {
+            values[VpnConfig.KEY_SSH_PROXY_ID] = config.data(VpnConfig.KEY_SSH_PROXY_ID)
+        }
     }
 
     LaunchedEffect(protocol, configId) {
+        // A draft stashed when the user detoured to the Proxy Manager wins
+        // over any reload — it carries the typed-but-unsaved fields back.
+        graph.consumeEditorDraft(protocol, configId)?.let { draft ->
+            values.clear()
+            values.putAll(draft.values)
+            loadedConfigId = configId ?: ""
+            savedConfigId = configId
+            return@LaunchedEffect
+        }
         if (configId.isNullOrBlank()) {
             if (loadedConfigId == null) {
                 resetFrom(null)
@@ -232,6 +265,10 @@ fun ProtocolEditorScreen(
             }
             if (!extras.containsKey(VpnConfig.EXTRA_TIMEOUT)) {
                 extras[VpnConfig.EXTRA_TIMEOUT] = "15"
+            }
+            // The saved proxy's id rides along — no field renders it.
+            values[VpnConfig.KEY_SSH_PROXY_ID]?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                data[VpnConfig.KEY_SSH_PROXY_ID] = it
             }
         }
         val password = if (protocol == VpnProtocol.WIREGUARD) {
@@ -490,9 +527,38 @@ fun ProtocolEditorScreen(
                         icon = spec.icon,
                         options = spec.options,
                         selected = values[spec.key].orEmpty().ifBlank { spec.options.first() },
-                        onSelect = { values[spec.key] = it; validationErrors = emptyList() },
+                        onSelect = { selected ->
+                            // Switching the proxy family never carries a reference
+                            // across types; the user must pick a fresh proxy.
+                            val previous = values[spec.key].orEmpty()
+                            if (spec.key == VpnConfig.KEY_SSH_PROXY_TYPE &&
+                                !selected.equals(previous, ignoreCase = true)
+                            ) {
+                                values.remove(VpnConfig.KEY_SSH_PROXY_ID)
+                            }
+                            values[spec.key] = selected
+                            validationErrors = emptyList()
+                        },
                         testTag = "field_${spec.key}",
                     )
+                    if (spec.key == VpnConfig.KEY_SSH_PROXY_TYPE &&
+                        !values[spec.key].orEmpty().equals("None", ignoreCase = true) &&
+                        onPickProxy != null
+                    ) {
+                        ProxyConfigSelector(
+                            graph = graph,
+                            requiredTypeLabel = values[spec.key].orEmpty(),
+                            proxyId = values[VpnConfig.KEY_SSH_PROXY_ID].orEmpty(),
+                            onConfigure = {
+                                // Navigation destroys this composition; stash the
+                                // unsaved fields so the detour loses nothing.
+                                graph.stashEditorDraft(protocol, configId, values.toMap())
+                                onPickProxy(
+                                    values[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty().lowercase(),
+                                )
+                            },
+                        )
+                    }
                 } else {
                     val isSecret = spec.kind == FieldKind.SECRET
                     val visible = showSecretKeys[spec.key] == true
@@ -988,31 +1054,6 @@ private fun fieldSpecsFor(protocol: VpnProtocol): List<FieldSpec> {
                 VpnConfig.KEY_SSH_PROXY_TYPE, "Proxy type", "", Icons.Filled.Router,
                 options = listOf("None", "HTTP", "SOCKS4", "SOCKS5"),
             ),
-            FieldSpec(
-                VpnConfig.KEY_SSH_PROXY_HOST, "Proxy address", "proxy.example.com",
-                Icons.Filled.Public,
-                visibleWhen = { !it[VpnConfig.KEY_SSH_PROXY_TYPE].equals("None", true) },
-            ),
-            FieldSpec(
-                VpnConfig.KEY_SSH_PROXY_PORT, "Proxy port", "8080", Icons.Filled.Link,
-                visibleWhen = { !it[VpnConfig.KEY_SSH_PROXY_TYPE].equals("None", true) },
-            ),
-            FieldSpec(
-                VpnConfig.KEY_SSH_PROXY_USERNAME, "Proxy username", "optional",
-                Icons.Filled.Person,
-                visibleWhen = {
-                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
-                    type.equals("HTTP", true) || type.equals("SOCKS5", true)
-                },
-            ),
-            FieldSpec(
-                VpnConfig.KEY_SSH_PROXY_PASSWORD, "Proxy password", "optional",
-                Icons.Filled.Lock, FieldKind.SECRET,
-                visibleWhen = {
-                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
-                    type.equals("HTTP", true) || type.equals("SOCKS5", true)
-                },
-            ),
 
             // ---- Payload / response -----------------------------------
             FieldSpec(
@@ -1243,4 +1284,136 @@ private fun exampleLink(protocol: VpnProtocol): String = when (protocol) {
     VpnProtocol.WIREGUARD -> "wg://privatekey@host:51820?publickey=…#name"
     VpnProtocol.PROXY -> "socks://user:pass@host:1080#name"
     else -> ""
+}
+
+/**
+ * SSH-only: the "Configure Proxy" card shown when an upstream proxy is
+ * selected. It never hosts proxy credentials — only a reference — which is
+ * what keeps the SSH form usable without credential clutter and keeps every
+ * SSH tunnel pointing at a record in the Proxy Manager.
+ */
+@Composable
+private fun ProxyConfigSelector(
+    graph: AppGraph,
+    requiredTypeLabel: String,
+    proxyId: String,
+    onConfigure: () -> Unit,
+) {
+    var lookupDone by remember(proxyId) { mutableStateOf(false) }
+    var proxy by remember(proxyId) { mutableStateOf<ProxyConfig?>(null) }
+    LaunchedEffect(proxyId) {
+        lookupDone = false
+        proxy = if (proxyId.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { graph.proxyRepository.getById(proxyId) }
+        }
+        lookupDone = true
+    }
+
+    val missing = proxyId.isNotBlank() && lookupDone && proxy == null
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("ssh_proxy_selector"),
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, if (missing) RivoColors.Error else RivoColors.Border),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Router,
+                    contentDescription = null,
+                    tint = RivoColors.PrimaryPurple,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "UPSTREAM PROXY",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = RivoColors.PrimaryText,
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            when {
+                !lookupDone -> Text(
+                    text = "Loading proxy…",
+                    fontSize = 13.sp,
+                    color = RivoColors.SecondaryText,
+                )
+                proxy != null -> {
+                    Text(
+                        text = proxy!!.name.ifBlank { "$requiredTypeLabel proxy" },
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = RivoColors.PrimaryText,
+                    )
+                    Text(
+                        text = "$requiredTypeLabel · ${proxy!!.address}:${proxy!!.port}" +
+                            (if (proxy!!.username.isNotBlank()) " · authenticated" else ""),
+                        fontSize = 12.sp,
+                        color = RivoColors.SecondaryText,
+                    )
+                }
+                missing -> Text(
+                    text = "The proxy selected for this SSH configuration no longer exists. " +
+                        "Please select another proxy.",
+                    fontSize = 13.sp,
+                    color = RivoColors.Error,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                else -> Text(
+                    text = "No $requiredTypeLabel proxy selected. The SSH connection will not " +
+                        "start until one is chosen.",
+                    fontSize = 13.sp,
+                    color = RivoColors.SecondaryText,
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButtonLike(
+                onClick = onConfigure,
+                label = when {
+                    proxy != null -> "Change proxy"
+                    missing -> "Select another proxy"
+                    else -> "Configure Proxy"
+                },
+                testTag = "ssh_configure_proxy",
+            )
+        }
+    }
+}
+
+/** Small outlined action button matching the app's outlined-button look. */
+@Composable
+private fun OutlinedButtonLike(
+    onClick: () -> Unit,
+    label: String,
+    testTag: String,
+) {
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.5.dp, RivoColors.PrimaryPurple),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.testTag(testTag),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Router,
+            contentDescription = null,
+            tint = RivoColors.PrimaryPurple,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            color = RivoColors.PrimaryPurple,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp,
+        )
+    }
 }

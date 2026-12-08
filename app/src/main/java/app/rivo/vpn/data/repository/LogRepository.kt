@@ -61,15 +61,19 @@ class LogRepository(private val logDao: LogDao) {
             (listOf(entry) + current).take(500)
         }
         scope.launch {
-            logDao.insert(
-                ConnectionLogEntity(
-                    timestamp = ts,
-                    level = level.name,
-                    tag = safeTag,
-                    message = safeMessage,
+            runCatching {
+                logDao.insert(
+                    ConnectionLogEntity(
+                        timestamp = ts,
+                        level = level.name,
+                        tag = safeTag,
+                        message = safeMessage,
+                    )
                 )
-            )
-            logDao.trimTo500()
+                logDao.trimTo500()
+            }.onFailure {
+                System.err.println("LogRepository: failed to persist log line: ${it.message}")
+            }
         }
     }
 

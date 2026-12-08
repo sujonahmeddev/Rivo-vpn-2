@@ -20,7 +20,13 @@ data class TunnelStream(
 
 sealed class EngineConnectResult {
     data class Success(val handshakeMs: Long) : EngineConnectResult()
-    data class Failure(val message: String) : EngineConnectResult()
+
+    /**
+     * [stage] is the connection stage at which the attempt failed, when the
+     * engine knows it. Engines that do not report stages leave it null; the
+     * UI keeps working with [message] alone.
+     */
+    data class Failure(val message: String, val stage: SshConnectStage? = null) : EngineConnectResult()
 }
 
 interface VpnEngine {

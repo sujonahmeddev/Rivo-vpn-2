@@ -13,8 +13,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConfigCollectionEntity::class,
         ConnectionHistoryEntity::class,
         ConnectionLogEntity::class,
+        ProxyEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class RivoDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class RivoDatabase : RoomDatabase() {
     abstract fun collectionDao(): CollectionDao
     abstract fun historyDao(): HistoryDao
     abstract fun logDao(): LogDao
+    abstract fun proxyDao(): ProxyDao
 
     companion object {
         val MIGRATION_3_4 = object : Migration(3, 4) {
@@ -99,13 +101,39 @@ abstract class RivoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v8 -> v9 adds the proxies table for the SSH Proxy Manager.
+         *
+         * Purely additive: the table starts empty and no existing row is read.
+         * SSH configurations keep every value they have; the inline proxy fields
+         * they carry from 1.1.26 are moved onto proxy records by the one-time
+         * SshProxyMigration at app start instead, because protocolData is
+         * ciphered and cannot be touched from SQL.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS proxies (" +
+                        "id TEXT NOT NULL PRIMARY KEY," +
+                        "name TEXT NOT NULL," +
+                        "type TEXT NOT NULL," +
+                        "address TEXT NOT NULL," +
+                        "port INTEGER NOT NULL," +
+                        "username TEXT NOT NULL DEFAULT ''," +
+                        "passwordCipher TEXT," +
+                        "createdAt INTEGER NOT NULL," +
+                        "updatedAt INTEGER NOT NULL)",
+                )
+            }
+        }
+
         fun build(context: Context): RivoDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RivoDatabase::class.java,
                 "rivo_vpn.db",
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

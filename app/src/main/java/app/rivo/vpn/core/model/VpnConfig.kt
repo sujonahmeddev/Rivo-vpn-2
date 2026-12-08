@@ -322,6 +322,10 @@ data class VpnConfig(
         const val KEY_SSH_RESPONSE_STATUS = "sshResponseStatus"
         const val KEY_SSH_RESPONSE_POSITION = "sshResponsePosition"
         const val KEY_SSH_PROXY_TYPE = "sshProxyType"
+        // Reference to a saved ProxyConfig (Proxies table) for the SSH tunnel.
+        // The id, never the name. Absent on configs that predate the Proxy
+        // Manager or carry a custom HTTP payload against a raw endpoint.
+        const val KEY_SSH_PROXY_ID = "sshProxyId"
         const val KEY_SSH_PROXY_HOST = "sshProxyHost"
         const val KEY_SSH_PROXY_PORT = "sshProxyPort"
         const val KEY_SSH_PROXY_USERNAME = "sshProxyUsername"

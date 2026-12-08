@@ -14,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,10 +39,8 @@ import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Notifications
@@ -51,6 +48,7 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Router
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
@@ -120,6 +118,7 @@ fun SettingsScreen(
     onOpenSplitTunneling: () -> Unit,
     onOpenDeviceAccess: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenProxy: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -372,6 +371,13 @@ fun SettingsScreen(
                 title = "Smart Split Tunneling",
                 subtitle = splitModeLabel,
                 onClick = onOpenSplitTunneling,
+            )
+            HorizontalDivider(color = RivoColors.Hairline)
+            SettingsNavRow(
+                icon = Icons.Filled.Security,
+                title = "Proxy",
+                subtitle = "Saved upstream proxies for SSH tunnels",
+                onClick = onOpenProxy,
             )
             HorizontalDivider(color = RivoColors.Hairline)
             SettingsSwitchRow(

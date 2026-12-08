@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -100,7 +99,7 @@ import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.security.Redactor
 import app.rivo.vpn.engine.EngineConnectResult
-import app.rivo.vpn.engine.EngineValidator
+import app.rivo.vpn.engine.ProtocolValidator
 import app.rivo.vpn.net.tools.BestConfigReport
 import app.rivo.vpn.service.RivoVpnService
 import app.rivo.vpn.ui.components.EmptyState
@@ -936,16 +935,24 @@ fun ConfigsScreen(
                 ) {
                     RivoOutlinedButton(
                         onClick = {
-                            val validationErrors = EngineValidator.validate(cfg)
+                            val validationErrors = ProtocolValidator.validate(cfg)
                             if (validationErrors.isNotEmpty()) {
                                 testState = TestConnState.Failed(validationErrors.joinToString("; "))
                                 return@RivoOutlinedButton
                             }
                             testState = TestConnState.Testing
                             scope.launch {
-                                val engine = graph.createVpnEngine()
+                                // The SSH config may reference a saved proxy — the
+                                // credentials are merged in memory only.
+                                val resolution = graph.resolveSshProxyForConnect(cfg)
+                                if (resolution is app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Unresolvable) {
+                                    testState = TestConnState.Failed(resolution.message)
+                                    return@launch
+                                }
+                                val target = (resolution as? app.rivo.vpn.engine.ssh.SshProxyResolver.Result.Resolved)?.config ?: cfg
+                                val engine = graph.createVpnEngine(target)
                                 val res = try {
-                                    engine.connect(cfg, timeoutOverrideMs = 12_000)
+                                    engine.connect(target, timeoutOverrideMs = 12_000)
                                 } finally {
                                     engine.disconnect()
                                 }
