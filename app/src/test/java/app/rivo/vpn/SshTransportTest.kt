@@ -725,6 +725,7 @@ class SshTransportTest {
             val input = java.io.DataInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
             // Greeting: version, method count, methods.
+            input.readUnsignedByte() // version (0x05)
             val methodCount = input.readUnsignedByte()
             input.skipBytes(methodCount)
             // We require username/password.
