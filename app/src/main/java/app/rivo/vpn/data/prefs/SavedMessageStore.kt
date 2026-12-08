@@ -82,9 +82,8 @@ class SavedMessageStore(private val context: Context) {
      * stays as an untouched fallback. This only *adds* equivalent entries the
      * first time it runs (flagged), deriving a title from the body. Plain
      * messages come across as single-paragraph unformatted documents; the
-     * legacy link becomes a link span over the trailing word? No — the link is
-     * kept as its own line inside the text with a link span over it, so the
-     * recipient-visible meaning survives the migration.
+     * legacy link is kept as its own line inside the text with a link span
+     * over it, so the recipient-visible meaning survives the migration.
      *
      * Returns the number of messages imported (0 when already migrated).
      */
