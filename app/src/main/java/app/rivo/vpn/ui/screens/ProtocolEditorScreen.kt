@@ -1018,6 +1018,7 @@ private fun defaultsFor(protocol: VpnProtocol, key: String): String = when (key)
     VpnConfig.KEY_SSH_TLS_TYPE -> "None"
     VpnConfig.KEY_SSH_TLS_VERIFY -> "Verify"
     VpnConfig.KEY_SSH_RESPONSE_STATUS -> "200 Connection established"
+    VpnConfig.KEY_SSH_RESPONSE_POSITION -> "pre_request"
     VpnConfig.EXTRA_KEEP_ALIVE -> "30"
     VpnConfig.EXTRA_TIMEOUT -> "15"
     else -> ""
@@ -1049,21 +1050,22 @@ private fun fieldSpecsFor(protocol: VpnProtocol): List<FieldSpec> {
             FieldSpec(K_USERNAME, "Username", "root", Icons.Filled.Person),
             FieldSpec(K_PASSWORD, "Password", "Enter password", Icons.Filled.Lock, FieldKind.SECRET),
 
-            // ---- Proxy ------------------------------------------------
+            // ---- Auth -------------------------------------------------
             FieldSpec(
-                VpnConfig.KEY_SSH_PROXY_TYPE, "Proxy type", "", Icons.Filled.Router,
-                options = listOf("None", "HTTP", "SOCKS4", "SOCKS5"),
+                VpnConfig.EXTRA_PRIVATE_KEY, "Private key (PEM)", "-----BEGIN OPENSSH PRIVATE KEY-----",
+                Icons.Filled.VpnKey, FieldKind.MULTILINE,
             ),
 
             // ---- Payload / response -----------------------------------
+            // Always shown: a configured payload is sent in every transport
+            // mode after the transport layers are up (direct, HTTP, SOCKS,
+            // with or without TLS), and the response is validated before SSH
+            // starts. Nothing here is decoration — an empty payload simply
+            // sends nothing.
             FieldSpec(
                 VpnConfig.KEY_SSH_PAYLOAD, "Payload (HTTP request header)",
                 "CONNECT [host_port] HTTP/1.1\nHost: [host_port]\nProxy-Connection: Keep-Alive",
                 Icons.Filled.Code, FieldKind.MULTILINE,
-                visibleWhen = {
-                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
-                    type.equals("HTTP", true) || it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true)
-                },
             ),
             FieldSpec(
                 VpnConfig.KEY_SSH_RESPONSE_STATUS, "Response status",
@@ -1074,10 +1076,17 @@ private fun fieldSpecsFor(protocol: VpnProtocol): List<FieldSpec> {
                     "201 Created",
                     "204 No Content",
                 ),
-                visibleWhen = {
-                    val type = it[VpnConfig.KEY_SSH_PROXY_TYPE].orEmpty()
-                    type.equals("HTTP", true) || it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true)
-                },
+            ),
+            FieldSpec(
+                VpnConfig.KEY_SSH_RESPONSE_POSITION, "Response position",
+                "pre_request", Icons.Filled.SwapVert,
+                options = listOf("pre_request"),
+            ),
+
+            // ---- Proxy ------------------------------------------------
+            FieldSpec(
+                VpnConfig.KEY_SSH_PROXY_TYPE, "Proxy type", "", Icons.Filled.Router,
+                options = listOf("None", "HTTP", "SOCKS4", "SOCKS5"),
             ),
 
             // ---- TLS --------------------------------------------------
@@ -1105,12 +1114,6 @@ private fun fieldSpecsFor(protocol: VpnProtocol): List<FieldSpec> {
                 Icons.Filled.VerifiedUser,
                 options = listOf("Verify", "Do not verify"),
                 visibleWhen = { it[VpnConfig.KEY_SSH_TLS_TYPE].equals("TLS", true) },
-            ),
-
-            // ---- Auth -------------------------------------------------
-            FieldSpec(
-                VpnConfig.EXTRA_PRIVATE_KEY, "Private key (PEM)", "-----BEGIN OPENSSH PRIVATE KEY-----",
-                Icons.Filled.VpnKey, FieldKind.MULTILINE,
             ),
 
             // ---- Advanced connection ----------------------------------

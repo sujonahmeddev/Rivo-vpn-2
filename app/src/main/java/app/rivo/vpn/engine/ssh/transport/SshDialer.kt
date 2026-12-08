@@ -17,8 +17,14 @@ import app.rivo.vpn.engine.SshConnectStage
  * rather than "Connection failed":
  *
  * ```
- * TCP ──► [TLS] ──► [HTTP CONNECT | SOCKS4 | SOCKS5] ──► SSH
+ * TCP ──► [TLS] ──► [HTTP CONNECT | SOCKS4 | SOCKS5] ──► [payload]? ──► SSH
  * ```
+ *
+ * When a payload is configured it is sent after the transport layers are
+ * established — through the proxy when one is selected, directly to the
+ * destination otherwise — and its response is validated before SSH starts.
+ * With an HTTP proxy and no payload, the default CONNECT is sent instead and
+ * carries `Proxy-Authorization` when proxy credentials are configured.
  *
  * TLS sits *outside* the proxy when both are configured: the proxy is reached
  * over TLS, and its CONNECT/SOCKS exchange happens inside that encrypted stream.
@@ -72,7 +78,9 @@ class SshDialer(
 
             when (settings.proxyType) {
                 SshProxyType.NONE -> Unit
-                SshProxyType.HTTP -> negotiateHttp(socket)
+                // Handled by the payload step below: an HTTP proxy always gets
+                // a request — the user's payload, or the default CONNECT.
+                SshProxyType.HTTP -> Unit
                 SshProxyType.SOCKS4 -> {
                     onStage?.invoke(SshConnectStage.NEGOTIATING_SOCKS4)
                     try {
@@ -104,6 +112,16 @@ class SshDialer(
                         throw DialException(e.message ?: "SOCKS5 negotiation failed", e, SshConnectStage.NEGOTIATING_SOCKS5)
                     }
                 }
+            }
+
+            // The transport hop is fixed; now the configured payload goes over
+            // it (Mode C): through the proxy when one is selected, or straight
+            // to the destination otherwise. An HTTP proxy always gets a
+            // request — the user's payload, or the default CONNECT with proxy
+            // authentication applied. Anything else without a payload sends
+            // nothing, so Mode A stays a bare TCP stream into SSH.
+            if (settings.proxyType == SshProxyType.HTTP || settings.payload.isNotBlank()) {
+                negotiateHttp(socket)
             }
 
             // Whatever the deadline was for negotiation, hand the socket back
@@ -175,7 +193,10 @@ class SshDialer(
         )
 
         val request = if (settings.payload.isBlank()) {
-            HttpConnectPayload.defaultConnect(targets)
+            // The default CONNECT must carry proxy credentials exactly like a
+            // user-supplied payload — an HTTP proxy that requires auth would
+            // otherwise answer 407 on a blank payload field.
+            applyProxyAuth(HttpConnectPayload.defaultConnect(targets))
         } else {
             when (val check = HttpConnectPayload.validate(settings.payload, targets)) {
                 is HttpConnectPayload.PayloadCheck.Invalid ->
@@ -208,11 +229,17 @@ class SshDialer(
     }
 
     /**
-     * Adds `Proxy-Authorization` when the user configured proxy credentials and
-     * the payload does not already carry one — never a duplicate header, and
-     * never a rewrite of what the user wrote.
+     * Adds `Proxy-Authorization` when the user configured HTTP proxy
+     * credentials and the payload does not already carry one — never a
+     * duplicate header, and never a rewrite of what the user wrote.
+     *
+     * Only the HTTP proxy path carries this header: for SOCKS, authentication
+     * happens inside the SOCKS handshake, and for a direct connection there is
+     * no proxy to answer to — injecting it elsewhere would leak the proxy
+     * credentials into a stream they were never meant for.
      */
     private fun applyProxyAuth(request: String): String {
+        if (settings.proxyType != SshProxyType.HTTP) return request
         if (settings.proxyUsername.isEmpty() && settings.proxyPassword.isEmpty()) return request
         val headEnd = request.indexOf("\r\n\r\n")
         val head = if (headEnd < 0) request else request.substring(0, headEnd)
