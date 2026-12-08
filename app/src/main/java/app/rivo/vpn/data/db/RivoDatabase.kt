@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ConnectionLogEntity::class,
         ProxyEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class RivoDatabase : RoomDatabase() {
@@ -127,13 +127,25 @@ abstract class RivoDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v9 -> v10 adds the sender's structured rich message. Purely additive:
+         * every row written before this keeps its plain `sourceMessage` and
+         * reads back with `sourceMessageRich = null`, which renders exactly as
+         * it did before — as formatted-less plain text.
+         */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE configurations ADD COLUMN sourceMessageRich TEXT")
+            }
+        }
+
         fun build(context: Context): RivoDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,
                 RivoDatabase::class.java,
                 "rivo_vpn.db",
             )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
         }

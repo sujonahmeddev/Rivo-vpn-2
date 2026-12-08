@@ -1,20 +1,15 @@
 package app.rivo.vpn
 
 import android.content.Intent
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.printToString
 import androidx.test.core.app.ApplicationProvider
 import app.rivo.vpn.core.model.ConnectionStatus
 import app.rivo.vpn.core.model.VpnConfig
@@ -270,7 +265,12 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("top_bar_back").performClick()
         composeRule.waitForIdle()
 
-        // Settings Export message persists to DataStore
+        // Saved messages: off by default, opt in, create through the rich
+        // editor, and the library — not the old settings fields — holds them.
+        runBlocking {
+            graph.savedMessageStore.snapshot().forEach { graph.savedMessageStore.delete(it.id) }
+            graph.settingsDataStore.setActiveMessagePresetId("")
+        }
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
         // Settings opens with General expanded. Closing it first puts the
@@ -285,35 +285,48 @@ class Part1To5UiRobolectricTest {
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
-        // Assert the section really opened before scrolling inside it: a missing
-        // node and an unreachable node otherwise fail with the same message.
-        composeRule.onNodeWithTag("settings_export_message_input").assertExists()
-        // Both fields start empty in this test, so typing is enough; keeping the
-        // chain to the stable actions avoids version-specific text-clearance APIs.
-        composeRule.onNodeWithTag("settings_export_message_input")
+        // Off by default: the manager row is not offered until the switch flips.
+        assertTrue(
+            "the saved-message manager must not be offered while the setting is off",
+            composeRule.onAllNodesWithTag("settings_new_message", useUnmergedTree = true)
+                .fetchSemanticsNodes().isEmpty(),
+        )
+        composeRule.onNodeWithTag("settings_export_message_enabled")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_new_message")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("message_editor_title")
             .performScrollTo()
             .performTextInput("Default Channel Note")
-        composeRule.onNodeWithTag("settings_export_link_input")
+        composeRule.onNodeWithTag("message_editor_input")
             .performScrollTo()
-            .performTextInput("https://rivo.example")
-        // Saving is an explicit action now: the fields are a draft until the user
-        // keeps them, so a half-typed message does not overwrite the library on
-        // every keystroke.
-        composeRule.onNodeWithTag("settings_save_preset")
+            .performTextInput("Premium access for subscribers")
+        composeRule.onNodeWithTag("message_editor_save")
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
 
-        // The save runs through a coroutine on the test dispatcher and writes the
-        // message and the link as two separate edits, so waiting for only one of
-        // them makes this test race the second.
-        val snap = waitForSettings(graph) {
-            it.exportMessage == "Default Channel Note" && it.exportLink == "https://rivo.example"
+        var savedList = emptyList<app.rivo.vpn.core.model.SavedMessage>()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            savedList = runBlocking { graph.savedMessageStore.snapshot() }
+            savedList.size == 1 &&
+                savedList.single().title == "Default Channel Note" &&
+                savedList.single().document.text == "Premium access for subscribers"
         }
-        assertEquals("Default Channel Note", snap.exportMessage)
-        assertEquals("https://rivo.example", snap.exportLink)
+        composeRule.waitForIdle()
+        assertEquals("Premium access for subscribers", savedList.single().document.text)
+        // The composer opens on the saved message the user just kept, so it is
+        // one tap to reuse on this very export.
+        assertEquals(
+            savedList.single().id,
+            runBlocking { graph.settingsDataStore.getSnapshot().activeMessagePresetId },
+        )
 
-        // Saving now confirms through the app's own snackbar, which sits over the
+        // Saving confirms through the app's own snackbar, which sits over the
         // bottom of the screen - in front of the export selection card's
         // Continue button. A tap there would land on the message instead of the
         // button, so let it expire first, as a person would.
@@ -340,75 +353,64 @@ class Part1To5UiRobolectricTest {
         composeRule.onNodeWithTag("export_selection_continue_button").performClick()
         composeRule.waitForIdle()
 
-        // Say where the app is, if the composer is not on screen yet: the tags
-        // present are enough to tell "still selecting" from "composer, empty".
-        fun currentTags(): String = Regex("Tag: '([^']+)'").findAll(
-            composeRule.onRoot(useUnmergedTree = true).printToString(maxDepth = 60),
-        ).map { it.groupValues[1] }.distinct().joinToString(",")
-
+        // The composer waits are keyed on the export composer itself: with a
+        // saved message preselected the ad-hoc rich editor is hidden, so the
+        // right "we are on the composer" witness is the lock switch, which the
+        // composer always draws.
         val onComposer = runCatching {
             composeRule.waitUntil(timeoutMillis = 10_000) {
-                composeRule.onAllNodesWithTag("export_message_input", useUnmergedTree = true)
+                composeRule.onAllNodesWithTag("export_lock_switch", useUnmergedTree = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
             true
         }.getOrDefault(false)
         if (!onComposer) {
-            // Re-select and press once more: this flow is known to be timing
-            // sensitive inside a shell whose screens now animate.
             composeRule.onNodeWithTag("export_config_card_msg-cfg-1").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("export_selection_continue_button").performClick()
             composeRule.waitForIdle()
             val retry = runCatching {
                 composeRule.waitUntil(timeoutMillis = 10_000) {
-                    composeRule.onAllNodesWithTag("export_message_input", useUnmergedTree = true)
+                    composeRule.onAllNodesWithTag("export_lock_switch", useUnmergedTree = true)
                         .fetchSemanticsNodes().isNotEmpty()
                 }
                 true
             }.getOrDefault(false)
             if (!retry) {
-                throw AssertionError(
-                    "DIAG composer never appeared. tags=[${currentTags()}]",
-                )
+                throw AssertionError("DIAG composer never appeared.")
             }
         }
 
-        // Checked through the fields, not by text: the same message also appears
-        // in the saved-preset chip and in the "Recipient sees this" preview, so a
-        // bare text match cannot say which one it found. Waited for, because the
-        // composer fills them from Settings in a suspending LaunchedEffect.
-        val prefilled = runCatching {
-            composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodesWithTag("export_message_input", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .any { node ->
-                        node.config[SemanticsProperties.EditableText].text == "Default Channel Note"
-                    }
-            }
-            true
-        }.getOrDefault(false)
-        if (!prefilled) {
-            val snapNow = runBlocking { graph.settingsDataStore.getSnapshot() }
-            val values = composeRule.onAllNodesWithTag("export_message_input", useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .map { it.config[SemanticsProperties.EditableText].text }
-            throw AssertionError(
-                "DIAG composer empty. dbMessage=[${snapNow.exportMessage}] " +
-                    "presets=${snapNow.messagePresets.size} active=[${snapNow.activeMessagePresetId}] " +
-                    "values=[${values.joinToString("|")}]",
-            )
+        // The saved message created in Settings is offered and starts selected;
+        // the ad-hoc editor is hidden while one is chosen.
+        var savedId: String? = null
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            val items = runBlocking { graph.savedMessageStore.snapshot() }
+            savedId = items.firstOrNull { it.title == "Default Channel Note" }?.id
+            savedId != null &&
+                composeRule.onAllNodesWithTag("export_saved_message_$savedId", useUnmergedTree = true)
+                    .fetchSemanticsNodes().isNotEmpty()
         }
+        composeRule.waitForIdle()
+        assertTrue(
+            "the saved message must start selected on the export composer",
+            composeRule.onAllNodesWithTag("export_using_saved_message", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
+        // Deselect it and write a per-export override instead; the library must
+        // not notice.
+        composeRule.onNodeWithTag("export_clear_saved_selection")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_message_input")
-            .assertTextContains("Default Channel Note")
-        composeRule.onNodeWithTag("export_link_input")
-            .assertTextContains("https://rivo.example")
-            .assertTextContains("https://rivo.example")
-        composeRule.onNodeWithTag("export_message_input")
-            .performTextClearance()
-        composeRule.onNodeWithTag("export_message_input")
+            .performScrollTo()
             .performTextInput("Per-export override")
-        assertEquals("Default Channel Note", runBlocking { graph.settingsDataStore.getSnapshot().exportMessage })
+        assertEquals(1, runBlocking { graph.savedMessageStore.snapshot().size })
+        assertEquals(
+            "Default Channel Note",
+            runBlocking { graph.savedMessageStore.snapshot().single().title },
+        )
 
         composeRule.onNodeWithTag("export_share_qr_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {

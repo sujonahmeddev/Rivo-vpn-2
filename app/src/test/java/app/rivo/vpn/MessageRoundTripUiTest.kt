@@ -12,7 +12,6 @@ import androidx.test.core.app.ApplicationProvider
 import app.rivo.vpn.core.fileformat.RivoExportOptions
 import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.fileformat.RivoReadResult
-import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import kotlinx.coroutines.runBlocking
@@ -173,21 +172,21 @@ class MessageRoundTripUiTest {
     }
 
     @Test
-    fun `the Settings library offers a saved preset and hides on off`() {
+    fun `the saved-message library is offered and turning the setting off hides it`() {
         val app = ApplicationProvider.getApplicationContext<RivoApplication>()
         val graph = app.appGraph
         runBlocking {
-            graph.settingsDataStore.setMessagePresets(
-                listOf(
-                    MessagePreset(
-                        id = "p1",
-                        message = "Premium access",
-                        link = "https://t.me/RivoDev",
-                        label = "chanel",
-                    ),
+            graph.savedMessageStore.snapshot().forEach { graph.savedMessageStore.delete(it.id) }
+            graph.savedMessageStore.upsert(
+                app.rivo.vpn.core.model.SavedMessage.create(
+                    id = "p1",
+                    title = "Premium access",
+                    document = app.rivo.vpn.core.model.MessageDocument(text = "Premium access"),
+                    now = System.currentTimeMillis(),
                 ),
             )
             graph.settingsDataStore.setActiveMessagePresetId("p1")
+            graph.settingsDataStore.setExportMessageEnabled(true)
         }
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()
@@ -196,25 +195,24 @@ class MessageRoundTripUiTest {
             .performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("settings_preset_p1").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_manage_saved_messages").assertExists()
         // Turning the section off hides it for new exports only.
         composeRule.onNodeWithTag("settings_export_message_enabled")
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
         assertTrue(
-            "the fields disappear when the section is off",
-            composeRule.onAllNodesWithTag("settings_export_message_input",
+            "the saved-message manager must disappear when the setting is off",
+            composeRule.onAllNodesWithTag("settings_manage_saved_messages",
                 useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
         )
         val snapshot = runBlocking { graph.settingsDataStore.getSnapshot() }
         assertEquals(false, snapshot.exportMessageEnabled)
-        // ...but the saved preset itself is untouched.
-        assertEquals(1, snapshot.messagePresets.size)
+        // ...but the saved message itself is untouched.
+        assertEquals(1, runBlocking { graph.savedMessageStore.snapshot().size })
 
-        // Leave the app the way it was found: the setting is global, and a later
-        // test in the same run must not be told the message section is off.
-        runBlocking { graph.settingsDataStore.setExportMessageEnabled(true) }
+        // Leave the app the way it was found: off is the default.
+        runBlocking { graph.settingsDataStore.setExportMessageEnabled(false) }
     }
 
     @Test

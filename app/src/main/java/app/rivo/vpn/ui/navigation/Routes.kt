@@ -35,6 +35,14 @@ object Routes {
     const val PROXY_MANAGER = "proxy-manager"
     const val PROXY_MANAGER_PICK_PATTERN = "proxy-manager/pick/{type}"
 
+    /** Saved messages manager and the rich message editor. */
+    const val SAVED_MESSAGES = "saved-messages"
+    const val MESSAGE_EDITOR_PATTERN = "saved-message/{messageId}"
+
+    fun savedMessageEditor(messageId: String): String = "saved-message/${Uri.encode(messageId)}"
+    /** `messageId` is "new" for a fresh message, or a saved message id to edit. */
+    const val MESSAGE_EDITOR_NEW = "new"
+
     fun proxyManager(): String = PROXY_MANAGER
 
     fun proxyManagerPick(type: String): String =

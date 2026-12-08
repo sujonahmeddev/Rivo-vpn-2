@@ -83,7 +83,7 @@ class SettingsDataStore(private val context: Context) {
             exportMessage = prefs[Keys.EXPORT_MESSAGE] ?: "",
             exportLink = prefs[Keys.EXPORT_LINK] ?: "",
             exportLinkLabel = prefs[Keys.EXPORT_LINK_LABEL] ?: "",
-            exportMessageEnabled = prefs[Keys.EXPORT_MESSAGE_ENABLED] ?: true,
+            exportMessageEnabled = prefs[Keys.EXPORT_MESSAGE_ENABLED] ?: false,
             messagePresets = MessagePresetCodec.decode(prefs[Keys.MESSAGE_PRESETS]),
             activeMessagePresetId = prefs[Keys.ACTIVE_MESSAGE_PRESET] ?: "",
         )

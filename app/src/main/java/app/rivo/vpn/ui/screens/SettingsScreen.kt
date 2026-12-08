@@ -65,6 +65,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import app.rivo.vpn.ui.components.RivoIconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import app.rivo.vpn.ui.components.RivoRadioButton
@@ -98,7 +99,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.AppSettings
 import app.rivo.vpn.core.model.Formatters
-import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.ui.components.RivoSectionLabel
 import app.rivo.vpn.ui.components.RivoSwitch
 import app.rivo.vpn.ui.components.rememberSayer
@@ -119,6 +119,8 @@ fun SettingsScreen(
     onOpenDeviceAccess: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenProxy: () -> Unit = {},
+    onOpenSavedMessages: () -> Unit = {},
+    onNewMessage: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -132,21 +134,12 @@ fun SettingsScreen(
         graph.settingsDataStore.settingsFlow.map<AppSettings, AppSettings?> { it }
     }.collectAsStateWithLifecycle(initialValue = null)
     var exportFieldsInitialized by remember { mutableStateOf(false) }
-    var exportMessage by remember { mutableStateOf("") }
-    var exportLink by remember { mutableStateOf("") }
-    var exportLabel by remember { mutableStateOf("") }
-    var exportMessageEnabled by remember { mutableStateOf(true) }
-    var presets by remember { mutableStateOf<List<MessagePreset>>(emptyList()) }
-    // Which saved preset is open for editing; null means "a new one".
-    var editingPresetId by remember { mutableStateOf<String?>(null) }
+    var exportMessageEnabled by remember { mutableStateOf(false) }
+    val savedMessages by graph.savedMessageStore.savedMessagesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     LaunchedEffect(loadedSettings) {
         val snap = loadedSettings
         if (snap != null && !exportFieldsInitialized) {
-            exportMessage = snap.exportMessage
-            exportLink = snap.exportLink
-            exportLabel = snap.exportLinkLabel
             exportMessageEnabled = snap.exportMessageEnabled
-            presets = snap.messagePresets
             exportFieldsInitialized = true
         }
     }
@@ -456,15 +449,15 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // MESSAGES — the library the Export screen draws its presets from.
+        // MESSAGES — the saved-message library the Export screen offers.
         SettingsAccordion(
             section = SettingsSection.EXPORT_MESSAGE,
             title = "Messages",
             summary = when {
                 !exportMessageEnabled -> "Off"
-                presets.isEmpty() -> "No saved messages"
-                presets.size == 1 -> "1 saved message"
-                else -> "${presets.size} saved messages"
+                savedMessages.isEmpty() -> "No saved messages"
+                savedMessages.size == 1 -> "1 saved message"
+                else -> "${savedMessages.size} saved messages"
             },
             openSection = openSection,
             onToggle = ::toggle,
@@ -496,158 +489,53 @@ fun SettingsScreen(
                 )
 
                 if (exportMessageEnabled) {
-                    if (presets.isEmpty()) {
-                        Text(
-                            text = "No saved messages yet. Write one below and tap Save — it is " +
-                                "then one tap to reuse on every export.",
-                            fontSize = 11.sp,
-                            color = RivoColors.SecondaryText,
-                        )
-                    } else {
-                        presets.forEach { preset ->
-                            val isEditing = preset.id == editingPresetId
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        if (isEditing) {
-                                            editingPresetId = null
-                                        } else {
-                                            editingPresetId = preset.id
-                                            exportMessage = preset.message
-                                            exportLink = preset.link
-                                            exportLabel = preset.label
-                                        }
-                                    }
-                                    .testTag("settings_preset_${preset.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = preset.message.trim().ifBlank {
-                                            preset.buttonLabel().ifBlank { "Link only" }
-                                        },
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        color = RivoColors.PrimaryText,
-                                    )
-                                    if (preset.label.trim().isNotEmpty()) {
-                                        Text(
-                                            text = "Button: ${preset.label.trim()}",
-                                            fontSize = 11.sp,
-                                            color = RivoColors.SecondaryText,
-                                        )
-                                    }
-                                }
-                                RivoIconButton(
-                                    onClick = {
-                                        val removed = presets.filterNot { it.id == preset.id }
-                                        presets = removed
-                                        if (editingPresetId == preset.id) editingPresetId = null
-                                        scope.launch {
-                                            graph.settingsDataStore.setMessagePresets(removed)
-                                            if (removed.isEmpty()) {
-                                                graph.settingsDataStore.setActiveMessagePresetId("")
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("settings_preset_delete_${preset.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = "Delete saved message",
-                                        tint = RivoColors.SecondaryText,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = exportMessage,
-                        onValueChange = { value -> exportMessage = value },
-                        label = { Text("Message") },
-                        maxLines = 3,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = RivoColors.PrimaryPurple,
-                            unfocusedBorderColor = RivoColors.Border,
-                        ),
+                    // The manager holds the library: titles, formatting, preview,
+                    // delete. The Export screen draws its saved-message list from
+                    // the same store.
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("settings_export_message_input"),
-                    )
-                    OutlinedTextField(
-                        value = exportLink,
-                        onValueChange = { value -> exportLink = value },
-                        label = { Text("Link") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = RivoColors.PrimaryPurple,
-                            unfocusedBorderColor = RivoColors.Border,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_export_link_input"),
-                    )
-                    // The button text, so the URL never has to be printed.
-                    OutlinedTextField(
-                        value = exportLabel,
-                        onValueChange = { value -> exportLabel = value },
-                        label = { Text("Button label") },
-                        placeholder = { Text("e.g. chanel") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = RivoColors.PrimaryPurple,
-                            unfocusedBorderColor = RivoColors.Border,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_export_label_input"),
-                    )
-
-                    val canSave = exportMessage.trim().isNotEmpty() || exportLink.trim().isNotEmpty()
-                    RivoButton(
-                        onClick = {
-                            val preset = MessagePreset(
-                                id = editingPresetId
-                                    ?: "preset-${System.currentTimeMillis().toString(36)}",
-                                message = exportMessage.trim(),
-                                link = exportLink.trim(),
-                                label = exportLabel.trim(),
-                            )
-                            val updated = if (editingPresetId != null) {
-                                presets.map { if (it.id == preset.id) preset else it }
-                            } else {
-                                presets + preset
-                            }
-                            presets = updated
-                            editingPresetId = null
-                            scope.launch {
-                                graph.settingsDataStore.setMessagePresets(updated)
-                                graph.settingsDataStore.setActiveMessagePresetId(preset.id)
-                                // The plain fields are kept in step so a fresh
-                                // install and an upgraded one behave the same.
-                                graph.settingsDataStore.setExportMessage(preset.message)
-                                graph.settingsDataStore.setExportLink(preset.link)
-                                graph.settingsDataStore.setExportLinkLabel(preset.label)
-                            }
-                            // Same surface as every other confirmation in the
-                            // app (see rememberSayer): a Toast ignored the app's
-                            // colour and shape and landed over the bottom bar.
-                            say("Message saved")
-                        },
-                        enabled = canSave,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = RivoColors.PrimaryPurple),
-                        modifier = Modifier.testTag("settings_save_preset"),
+                            .clickable { onOpenSavedMessages() }
+                            .testTag("settings_manage_saved_messages")
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (editingPresetId != null) "Update message" else "Save message")
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Saved messages",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RivoColors.PrimaryText,
+                            )
+                            Text(
+                                text = if (savedMessages.isEmpty()) {
+                                    "Nothing saved yet"
+                                } else {
+                                    "${savedMessages.size} saved message(s) — create, edit, preview or delete"
+                                },
+                                fontSize = 11.sp,
+                                color = RivoColors.SecondaryText,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = RivoColors.SecondaryText,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onNewMessage,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_new_message"),
+                    ) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("New message")
                     }
 
                     Text(

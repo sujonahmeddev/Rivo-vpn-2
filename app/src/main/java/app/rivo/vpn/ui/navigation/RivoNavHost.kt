@@ -66,6 +66,8 @@ import app.rivo.vpn.ui.screens.ImportDialogHost
 import app.rivo.vpn.ui.screens.PerAppRoutingScreen
 import app.rivo.vpn.ui.screens.PlusMenuScreen
 import app.rivo.vpn.ui.screens.ProtocolEditorScreen
+import app.rivo.vpn.ui.screens.MessageEditorScreen
+import app.rivo.vpn.ui.screens.SavedMessagesScreen
 import app.rivo.vpn.ui.screens.ProxyConfigScreen
 import app.rivo.vpn.ui.screens.QrScanScreen
 import app.rivo.vpn.ui.screens.QrShareScreen
@@ -475,6 +477,8 @@ private fun RivoAppShellContent(
                         onOpenDeviceAccess = { navigateSingleTop(Routes.DEVICE_ACCESS) },
                         onOpenAbout = { navController.navigate(Routes.ABOUT) },
                         onOpenProxy = { navigateSingleTop(Routes.PROXY_MANAGER) },
+                        onOpenSavedMessages = { navigateSingleTop(Routes.SAVED_MESSAGES) },
+                        onNewMessage = { navController.navigate(Routes.savedMessageEditor(Routes.MESSAGE_EDITOR_NEW)) },
                         modifier = Modifier.padding(innerPadding),
                     )
                 }
@@ -761,6 +765,29 @@ private fun RivoAppShellContent(
                     toolId = toolId,
                     graph = graph,
                     onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.SAVED_MESSAGES) {
+                SavedMessagesScreen(
+                    graph = graph,
+                    onBack = { navController.popBackStack() },
+                    onNewMessage = { navController.navigate(Routes.savedMessageEditor(Routes.MESSAGE_EDITOR_NEW)) },
+                    onEditMessage = { id -> navController.navigate(Routes.savedMessageEditor(id)) },
+                )
+            }
+
+            composable(
+                route = Routes.MESSAGE_EDITOR_PATTERN,
+                arguments = listOf(navArgument("messageId") { type = NavType.StringType }),
+            ) { entry ->
+                val raw = entry.arguments?.getString("messageId").orEmpty()
+                val messageId = Uri.decode(raw)
+                MessageEditorScreen(
+                    graph = graph,
+                    messageId = messageId,
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() },
                 )
             }
 

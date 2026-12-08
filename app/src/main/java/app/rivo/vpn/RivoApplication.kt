@@ -27,6 +27,13 @@ class RivoApplication : Application() {
         // Idempotent; any config that fails to migrate keeps its original
         // values and keeps connecting the old way.
         appScope.launch {
+            runCatching { appGraph.migrateLegacyMessagePresets() }
+                .onSuccess { count ->
+                    if (count > 0) appGraph.logRepository.info("Messages", "Imported $count saved message(s) from the legacy library")
+                }
+                .onFailure { appGraph.logRepository.warn("Messages", "Legacy message import skipped — saved messages kept as they are") }
+        }
+        appScope.launch {
             runCatching { appGraph.migrateInlineSshProxies() }
                 .onSuccess { count ->
                     if (count > 0) appGraph.logRepository.info("SSH", "Moved $count inline proxy configuration(s) to the Proxy Manager")
