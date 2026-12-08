@@ -12,6 +12,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.rivo.vpn.core.fileformat.RivoExportOptions
 import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.fileformat.RivoReadResult
+import app.rivo.vpn.core.model.MessageDocument
+import app.rivo.vpn.core.model.SavedMessage
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import kotlinx.coroutines.runBlocking
@@ -178,10 +180,10 @@ class MessageRoundTripUiTest {
         runBlocking {
             graph.savedMessageStore.snapshot().forEach { graph.savedMessageStore.delete(it.id) }
             graph.savedMessageStore.upsert(
-                app.rivo.vpn.core.model.SavedMessage.create(
+                SavedMessage.create(
                     id = "p1",
                     title = "Premium access",
-                    document = app.rivo.vpn.core.model.MessageDocument(text = "Premium access"),
+                    document = MessageDocument(text = "Premium access"),
                     now = System.currentTimeMillis(),
                 ),
             )
