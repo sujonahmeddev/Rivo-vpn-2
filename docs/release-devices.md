@@ -12,6 +12,34 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
+**SSH Proxy Manager — একবার সেভ করলে বারবার লাগে না।** Settings থেকে **Proxy Manager**-এ
+নিজের প্রক্সি (HTTP / SOCKS4 / SOCKS5, ইউজারনেম/পাসওয়ার্ডসহ) একবার সেভ করুন — SSH কনফিগগুলো
+এখন আর প্রক্সির পাসওয়ার্ড inline রাখে না, শুধু রেফারেন্স রাখে। একই প্রক্সি অনেক কনফিগে বসে;
+পরে পাসওয়ার্ড বদলাতে হলে শুধু একটি রেকর্ড বদলালেই সবাই আপডেট। রেকর্ডের পাসওয়ার্ড ডিভাইসে
+এনক্রিপ্টেড অবস্থায় থাকে। **.rivo এক্সপোর্টে** শুধু যে প্রক্সিগুলো আসলে রেফারেন্স করা হয় সেগুলোই
+সাথে যায়; ইমপোর্ট করার সময় একই প্রক্সি ফিঙ্গারপ্রিন্ট মিলিয়ে এক হয়, রেফারেন্স ঠিক করে রিরাইট
+হয়, অব্যবহারযোগ্য রেফারেন্স বাদ যায়। **১.১.২৬ থেকে আপগ্রেড করলে** পুরনো inline প্রক্সি মানগুলো
+app চালুর সময় একবার স্বয়ংক্রিয়ভাবে রেকর্ডে মাইগ্রেট হয়ে যায় — কোনো কনফিগের মাইগ্রেশন অংশে
+ব্যঘাত ঘটলে সেই কনফিগ অবিকল থাকে, লক করা ফাইল ছোঁয়া হয় না, এবং একাধিকবার চালালেও দ্বিগুণ
+হয় না। সংযোগ ব্যর্থ হলে ব্যর্থতার স্তর জানানো হয়: প্রক্সি রেজলভ, TCP, TLS, প্রক্সির সাথে
+হ্যান্ডশেক, HTTP payload, প্রক্সির প্রতিক্রিয়া যাচাই, SSH handshake, হোস্ট কী যাচাই,
+অথেন্টিকেশন, লোকাল forwarder — আর লগে লেখা থাকে `Failed at <stage>`, যাতে কী ভাঙল বোঝা যায়।
+
+**SSH Proxy Manager — save once, use everywhere.** Save your proxies (HTTP / SOCKS4 / SOCKS5,
+with username and password) once under **Settings → Proxy Manager** — SSH configs no longer
+carry inline proxy credentials, only a reference. One record can sit behind many configs;
+rotate the password in one place and every config follows. Record passwords stay encrypted at
+rest on the device. A **.rivo export** only carries the proxies its configs actually reference;
+on import, matching proxies are merged by content fingerprint, references are rewritten
+correctly, and dangling references are dropped. **Upgrading from 1.1.26** moves the old inline
+values onto saved records automatically at app start — one config failing never touches another,
+locked files are left alone, and running the migration twice changes nothing. When a connection
+fails you are told which layer failed — proxy resolution, TCP, TLS, proxy negotiation, HTTP
+payload, proxy response check, SSH handshake, host-key verification, authentication, or the
+local forwarder — and the log records `Failed at <stage>` so the failure layer is never silent.
+
+**আগের রিলিজ থেকে সংক্ষেপে** · What also shipped in 1.1.26: the Advanced SSH tunnel below.
+
 **অ্যাডভান্সড SSH টানেল — এখন এটা আসল।** SSH কনফিগে আগে শুধু Address, Port, Username আর
 Password থাকত। এখন এডিটরে একটি আলাদা অংশ যোগ হয়েছে: **Payload** —
 সেখানে যা HTTP অনুরোধ লিখবেন সেটাই সকেটে পাঠানো হয়, `[host_port]`, `[host]`, `[port]`-এর মতো
@@ -36,15 +64,17 @@ explicit opt-in only). Fields appear only when they apply — pick Proxy Type = 
 fields disappear. When a connection fails you are told what failed — DNS, the proxy's answer
 (407/403/405/502), the TLS certificate, SOCKS — never a bare "connection failed".
 
-**অবশ্যই জানা থাকতে হবে**: এগুলো এখনো **CI-তে (কম্পাইল ও ৩২১টি টেস্ট) যাচাই করা** — কোনো প্রকৃত
-ফোন/এমুলেটরে রিয়েল সার্ভারের বিরুদ্ধে চালানো হয়নি। Payload-এর response position শুধু
+**অবশ্যই জানা থাকতে হবে**: এগুলো এখনো **CI-তে (কম্পাইল, ইউনিট টেস্ট, Lint) যাচাই করা** — কোনো প্রকৃত
+ফোন/এমুলেটরে রিয়েল সার্ভারের বিরুদ্ধে চালানো হয়নি। ১.১.২৬→১.১.২৭ মাইগ্রেশন একবারের মতো ও
+স্বয়ংক্রিয়; লক করা কনফিগ মাইগ্রেশন বাদ দেয়। Payload-এর response position শুধু
 `pre_request` — Payload পাঠানোর পর উত্তর যাচাই হয়, তারপর SSH শুরু হয়। আপনি নিজের সার্ভারে
 যাচাই করুন এবং সমস্যা জানালে রিপোর্ট করুন।
 
-**Known limit:** these paths are verified on CI only (compile + 321 tests against real loopback
-servers) — never end-to-end on a physical device against a real server. The payload's response
-position implements only `pre_request`: the response is read and validated before the SSH
-handshake starts. Please test with your own server and report back.
+**Known limit:** these paths are verified on CI only (compile + unit tests + Lint against
+loopback harnesses) — never end-to-end on a physical device against a real server. The 1.1.26
+→ 1.1.27 migration is one-time and automatic; locked configs are skipped. The payload's
+response position implements only `pre_request`: the response is read and validated before the
+SSH handshake starts. Please test with your own server and report back.
 
 ## কোন ফাইল কোন ডিভাইসে চলবে · Which file works on which device
 
