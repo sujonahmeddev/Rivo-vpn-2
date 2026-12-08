@@ -169,14 +169,73 @@ object RichMessageCodec {
         // shape and decode element by element, keeping the good ones.
         val array = runCatching { json.parseToJsonElement(text) }.getOrNull()
             as? kotlinx.serialization.json.JsonArray
-            ?: return emptyList()
-        return array
-            .mapNotNull { element ->
-                runCatching { json.decodeFromJsonElement(SavedMessage.serializer(), element) }
+        if (array != null) {
+            return array
+                .mapNotNull { element ->
+                    runCatching { json.decodeFromJsonElement(SavedMessage.serializer(), element) }
+                        .getOrNull()
+                        ?.let { sanitizeSavedOrNull(it) }
+                }
+                .take(MAX_MESSAGES)
+        }
+        // Last resort: the JSON itself is broken, so no element survives a
+        // strict parse. Split the top-level array by hand — respecting strings
+        // and nesting — and keep any element that decodes cleanly on its own.
+        // One corrupt entry must never sink the whole library.
+        return salvageLibraryObjects(text)
+            .mapNotNull { chunk ->
+                runCatching { json.decodeFromString<SavedMessage>(chunk) }
                     .getOrNull()
                     ?.let { sanitizeSavedOrNull(it) }
             }
             .take(MAX_MESSAGES)
+    }
+
+    /**
+     * Split the body of a top-level JSON array into its top-level element
+     * substrings. Only objects (`{…}`) at depth 1 in the array are returned;
+     * anything else (stray text, unterminated fragments) is dropped.
+     */
+    private fun salvageLibraryObjects(text: String): List<String> {
+        val start = text.indexOf('[')
+        val end = text.lastIndexOf(']')
+        if (start < 0 || end <= start + 1) return emptyList()
+        val body = text.substring(start + 1, end)
+        val out = ArrayList<String>()
+        var depth = 0
+        var inString = false
+        var escaped = false
+        var elementStart = -1
+        for (i in body.indices) {
+            val ch = body[i]
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (inString) {
+                when (ch) {
+                    '\\' -> escaped = true
+                    '"' -> inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{' -> {
+                    if (depth == 0) elementStart = i
+                    depth += 1
+                }
+                '}' -> {
+                    if (depth > 0) depth -= 1
+                    if (depth == 0 && elementStart >= 0) {
+                        out.add(body.substring(elementStart, i + 1))
+                        elementStart = -1
+                    }
+                }
+                ',' -> if (depth == 0) elementStart = -1
+            }
+        }
+        return out
     }
 
     private fun sanitizeSavedOrNull(message: SavedMessage): SavedMessage? {

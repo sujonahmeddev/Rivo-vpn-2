@@ -149,6 +149,7 @@ fun SavedMessagesScreen(
     previewTarget?.let { message ->
         AlertDialog(
             onDismissRequest = { previewTarget = null },
+            shape = RoundedCornerShape(22.dp),
             title = {
                 Text(message.title, fontWeight = FontWeight.Bold)
             },
@@ -197,6 +198,7 @@ fun SavedMessagesScreen(
     deleteTarget?.let { message ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Delete saved message?", fontWeight = FontWeight.Bold) },
             text = {
                 Text(

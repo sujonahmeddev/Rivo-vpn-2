@@ -1072,6 +1072,7 @@ fun ExportScreen(
                         if (showSaveAsDialog) {
                             AlertDialog(
                                 onDismissRequest = { showSaveAsDialog = false },
+                                shape = RoundedCornerShape(22.dp),
                                 title = { Text("Save as new message?") },
                                 text = {
                                     Column {

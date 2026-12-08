@@ -271,6 +271,7 @@ class Part1To5UiRobolectricTest {
         runBlocking {
             graph.savedMessageStore.snapshot().forEach { graph.savedMessageStore.delete(it.id) }
             graph.settingsDataStore.setActiveMessagePresetId("")
+            graph.settingsDataStore.setExportMessageEnabled(false)
         }
         composeRule.onNodeWithTag("tab_settings").performClick()
         composeRule.waitForIdle()

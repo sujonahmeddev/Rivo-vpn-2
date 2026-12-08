@@ -78,7 +78,7 @@ class RichMessageTest {
         var d = doc("hello world")
         d = RichMessageOps.toggleInline(d, 0, 5, MessageStyle.BOLD) // bold "hello"
         // Insert inside the span.
-        var rebased = RichMessageOps.transformOnEdit("hello world", "hellX world", d.spans)
+        var rebased = RichMessageOps.transformOnEdit("hello world", "hellXo world", d.spans)
         assertEquals(listOf(MessageSpan(0, 6, "bold")), rebased)
         // Insert exactly at the end of the span (after "hello").
         rebased = RichMessageOps.transformOnEdit("hello world", "helloX world", d.spans)
