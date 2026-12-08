@@ -281,7 +281,7 @@ object RichMessageOps {
         toggleOff: Boolean,
     ): MessageDocument {
         val ranges = lineRanges(document.text)
-        val targets = lineIndices.mapNotNull { ranges.getOrNull(it) }
+        val targets: List<IntRange> = lineIndices.mapNotNull { ranges.getOrNull(it) }
         if (targets.isEmpty()) return document
 
         // Currently every targeted paragraph already carries exactly this value?
@@ -296,15 +296,21 @@ object RichMessageOps {
         val added = if (allSame && toggleOff) {
             emptyList()
         } else {
-            targets.mapNotNull { r ->
-                if (r.isEmpty()) null else MessageSpan(r.first, r.last + 1, type, value)
+            val out = ArrayList<MessageSpan>(targets.size)
+            for (i in targets.indices) {
+                val r = targets[i]
+                val spanStart = r.start
+                val spanEnd = r.endInclusive
+                if (spanStart > spanEnd) continue
+                out.add(MessageSpan(spanStart, spanEnd + 1, type, value))
             }
+            out
         }
         return document.copy(spans = normalizeSpans(kept + added, document.text.length))
     }
 
-    private val bulletMarker = Regex("^•\s+")
-    private val numberMarker = Regex("^\\d+\\.\s+")
+    private val bulletMarker = Regex("^•\\s+")
+    private val numberMarker = Regex("^\\d+\\.\\s+")
 
     /**
      * Toggle a bullet or numbered list on the paragraphs in the selection.

@@ -67,7 +67,7 @@ fun buildMessageAnnotatedString(
             )
             MessageStyle.LIST -> addStyle(
                 androidx.compose.ui.text.ParagraphStyle(
-                    textIndent = androidx.compose.ui.text.TextIndent(restLine = 14.sp),
+                    textIndent = androidx.compose.ui.text.style.TextIndent(restLine = 14.sp),
                 ),
                 span.start,
                 span.end,
