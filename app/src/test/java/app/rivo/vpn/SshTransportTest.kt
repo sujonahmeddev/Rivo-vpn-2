@@ -108,14 +108,22 @@ class SshTransportTest {
     }
 
     @Test
-    fun `an unknown placeholder is rejected rather than silently sent`() {
+    fun `an unknown placeholder is preserved and sent literally`() {
+        // The specification requires unknown placeholders to be preserved and
+        // transmitted as-is — the server may use markers this app knows
+        // nothing about, and refusing to send them would break those setups.
         val targets = HttpConnectPayload.Targets("ssh.example.com", 22)
-        val bad = HttpConnectPayload.validate(
+        val check = HttpConnectPayload.validate(
             "CONNECT [host_port] HTTP/1.1\nX-Origin: [nonsense]",
             targets,
         )
-        assertTrue(bad is HttpConnectPayload.PayloadCheck.Invalid)
-        assertTrue((bad as HttpConnectPayload.PayloadCheck.Invalid).reason.contains("[nonsense]"))
+        assertTrue(check is HttpConnectPayload.PayloadCheck.Valid)
+        val built = HttpConnectPayload.build(
+            "CONNECT [host_port] HTTP/1.1\nX-Origin: [nonsense]",
+            targets,
+        )
+        assertTrue(built.contains("CONNECT ssh.example.com:22 HTTP/1.1"))
+        assertTrue(built.contains("X-Origin: [nonsense]"))
     }
 
     @Test
@@ -529,7 +537,10 @@ class SshTransportTest {
     }
 
     @Test
-    fun `validation rejects an HTTP payload on a SOCKS proxy`() {
+    fun `validation accepts an HTTP payload on a SOCKS proxy`() {
+        // With the transport rework, the payload is sent over the SOCKS tunnel
+        // after the handshake — this is Mode C of the specification, so the
+        // combination is valid and must not produce a validation error.
         val config = sshConfig().copy(
             protocolData = mapOf(
                 VpnConfig.KEY_SSH_PROXY_TYPE to "SOCKS5",
@@ -538,8 +549,10 @@ class SshTransportTest {
                 VpnConfig.KEY_SSH_PAYLOAD to "CONNECT [host_port] HTTP/1.1",
             ),
         )
+        val errors = SshTransportValidator.validate(config)
         assertTrue(
-            SshTransportValidator.validate(config).any { it.contains("SOCKS proxies do not take an HTTP payload") },
+            "payload-on-SOCKS must not be rejected, got: $errors",
+            errors.none { it.contains("payload", ignoreCase = true) },
         )
     }
 
@@ -654,6 +667,175 @@ class SshTransportTest {
                 "the SSH banner must survive the HTTP layer",
                 "SSH-2.0-Rivo\r\n",
                 banner.copyOf(read).toString(Charsets.ISO_8859_1),
+            )
+        } finally {
+            runCatching { server.close() }
+            thread.interrupt()
+        }
+    }
+
+    @Test
+    fun `direct mode sends the configured payload before SSH starts`() {
+        var captured = ""
+        val (server, thread) = serve { socket ->
+            val input = socket.getInputStream()
+            val builder = StringBuilder()
+            while (!builder.contains("\r\n\r\n")) {
+                val b = input.read()
+                if (b < 0) break
+                builder.append(b.toChar())
+            }
+            captured = builder.toString()
+            socket.getOutputStream().apply {
+                write("HTTP/1.1 200 Connection established\r\n\r\n".toByteArray())
+                write("SSH-2.0-DirectPayload\r\n".toByteArray())
+                flush()
+            }
+            Thread.sleep(200)
+        }
+        try {
+            val dialer = SshDialer(
+                settings = SshTransportSettings(
+                    // No proxy, no TLS — the payload goes straight to the
+                    // destination the user configured.
+                    proxyType = SshProxyType.NONE,
+                    payload = "CONNECT [host_port] HTTP/1.1\nHost: [host_port]",
+                ),
+                sshHost = "127.0.0.1",
+                sshPort = server.localPort,
+                timeoutMs = 5_000,
+                protector = null,
+            )
+            val socket = dialer.dial()
+            socket.close()
+            assertTrue(
+                "the payload must reach the server, got: $captured",
+                captured.contains("CONNECT 127.0.0.1:${server.localPort} HTTP/1.1"),
+            )
+        } finally {
+            runCatching { server.close() }
+            thread.interrupt()
+        }
+    }
+
+    @Test
+    fun `SOCKS5 carries the configured payload after the handshake`() {
+        var captured = ""
+        val (server, thread) = serve { socket ->
+            val input = java.io.DataInputStream(socket.getInputStream())
+            val output = socket.getOutputStream()
+            // Greeting: version, method count, methods.
+            val methodCount = input.readUnsignedByte()
+            input.skipBytes(methodCount)
+            // We require username/password.
+            output.write(byteArrayOf(0x05, 0x02))
+            // Sub-negotiation.
+            input.readUnsignedByte() // version
+            val userLen = input.readUnsignedByte()
+            input.skipBytes(userLen)
+            val passLen = input.readUnsignedByte()
+            input.skipBytes(passLen)
+            output.write(byteArrayOf(0x01, 0x00))
+            // CONNECT request.
+            input.readUnsignedByte() // version
+            input.readUnsignedByte() // command
+            input.readUnsignedByte() // reserved
+            when (val atyp = input.readUnsignedByte()) {
+                0x01 -> input.skipBytes(4)
+                0x04 -> input.skipBytes(16)
+                0x03 -> {
+                    val len = input.readUnsignedByte()
+                    input.skipBytes(len)
+                }
+                else -> error("unexpected ATYP $atyp")
+            }
+            input.skipBytes(2) // port
+            output.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00))
+            // The payload must arrive after the SOCKS exchange.
+            val builder = StringBuilder()
+            while (!builder.contains("\r\n\r\n")) {
+                val b = input.read()
+                if (b < 0) break
+                builder.append(b.toChar())
+            }
+            captured = builder.toString()
+            output.apply {
+                write("HTTP/1.1 200 Connection established\r\n\r\n".toByteArray())
+                write("SSH-2.0-SocksPayload\r\n".toByteArray())
+                flush()
+            }
+            Thread.sleep(200)
+        }
+        try {
+            val dialer = SshDialer(
+                settings = SshTransportSettings(
+                    proxyType = SshProxyType.SOCKS5,
+                    proxyHost = "127.0.0.1",
+                    proxyPort = server.localPort,
+                    proxyUsername = "proxyuser",
+                    proxyPassword = "proxypass",
+                    payload = "CONNECT [host_port] HTTP/1.1\nHost: [host_port]",
+                ),
+                sshHost = "ssh.example.com",
+                sshPort = 22,
+                timeoutMs = 5_000,
+                protector = null,
+            )
+            val socket = dialer.dial()
+            socket.close()
+            assertTrue(
+                "the payload must be sent through the SOCKS tunnel, got: $captured",
+                captured.contains("CONNECT ssh.example.com:22 HTTP/1.1"),
+            )
+        } finally {
+            runCatching { server.close() }
+            thread.interrupt()
+        }
+    }
+
+    @Test
+    fun `the default CONNECT carries proxy credentials when the payload is blank`() {
+        var captured = ""
+        val (server, thread) = serve { socket ->
+            val input = socket.getInputStream()
+            val builder = StringBuilder()
+            while (!builder.contains("\r\n\r\n")) {
+                val b = input.read()
+                if (b < 0) break
+                builder.append(b.toChar())
+            }
+            captured = builder.toString()
+            socket.getOutputStream().apply {
+                write("HTTP/1.1 200 Connection established\r\n\r\n".toByteArray())
+                write("SSH-2.0-DefaultConnect\r\n".toByteArray())
+                flush()
+            }
+            Thread.sleep(200)
+        }
+        try {
+            val dialer = SshDialer(
+                settings = SshTransportSettings(
+                    proxyType = SshProxyType.HTTP,
+                    proxyHost = "127.0.0.1",
+                    proxyPort = server.localPort,
+                    proxyUsername = "proxyuser",
+                    proxyPassword = "proxypass",
+                    // no payload: the default CONNECT must still authenticate
+                ),
+                sshHost = "ssh.example.com",
+                sshPort = 22,
+                timeoutMs = 5_000,
+                protector = null,
+            )
+            val socket = dialer.dial()
+            socket.close()
+            val token = app.rivo.vpn.core.util.Base64Codec.encode(
+                "proxyuser:proxypass".toByteArray(Charsets.ISO_8859_1),
+            )
+            assertTrue(captured.contains("CONNECT ssh.example.com:22 HTTP/1.1"))
+            assertTrue(
+                "default CONNECT must carry proxy credentials, got: $captured",
+                captured.contains("Proxy-Authorization: Basic $token"),
             )
         } finally {
             runCatching { server.close() }

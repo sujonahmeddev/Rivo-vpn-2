@@ -75,13 +75,12 @@ object SshTransportValidator {
                     errors += "Payload: ${check.reason}"
                 HttpConnectPayload.PayloadCheck.Valid -> Unit
             }
-            if (settings.proxyType == SshProxyType.NONE && settings.tlsType != SshTlsType.TLS) {
-                errors += "A payload only does something with a proxy or TLS; " +
-                    "set Proxy Type or TLS Type, or clear the payload"
-            }
-            if (settings.proxyType == SshProxyType.SOCKS4 || settings.proxyType == SshProxyType.SOCKS5) {
-                errors += "SOCKS proxies do not take an HTTP payload"
-            }
+            // A configured payload is sent in every transport mode (direct,
+            // HTTP, SOCKS4/5, with or without TLS) after the transport layers
+            // are up, and its response is validated before SSH starts — so a
+            // socket is never opened only to discover this combination was
+            // unsupported. There is deliberately no "payload here does
+            // nothing" error.
         }
 
         if (HttpConnectPayload.parseExpected(settings.expectedStatus) == null) {

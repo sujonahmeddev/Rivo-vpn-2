@@ -66,27 +66,14 @@ object HttpConnectPayload {
                 out.append(replacement)
                 i = close + 1
             } else {
-                // An unrecognised [...] is left alone here; validate() reports it.
+                // An unrecognised [...] is left alone, per the specification:
+                // unknown placeholders are transmitted literally.
                 out.append(ch)
                 i++
             }
         }
         return out.toString()
     }
-
-    /** Placeholders still present after substitution, lower-cased and de-duplicated. */
-    fun unresolvedPlaceholders(payload: String): List<String> =
-        Regex("\\[[a-z0-9_]+]", RegexOption.IGNORE_CASE)
-            .findAll(payload)
-            .map { it.value.lowercase() }
-            .filter { it !in KNOWN_PLACEHOLDERS }
-            .distinct()
-            .toList()
-
-    private val KNOWN_PLACEHOLDERS = setOf(
-        "[host_port]", "[ssh_host_port]", "[host]", "[ssh_host]",
-        "[port]", "[ssh_port]", "[proxy_host]", "[proxy_port]",
-    )
 
     /** Result of a structural check of the payload. */
     sealed interface PayloadCheck {
@@ -126,18 +113,14 @@ object HttpConnectPayload {
             return PayloadCheck.Invalid("Request must end with an HTTP version such as HTTP/1.1")
         }
 
-        // Unknown [tokens] anywhere in the request — including header lines —
-        // are rejected rather than transmitted literally.
-        val leftover = unresolvedPlaceholders(text)
-        if (leftover.isNotEmpty()) {
-            return PayloadCheck.Invalid(
-                "Unknown placeholder ${leftover.first()} — use [host_port], [host], [port]"
-            )
-        }
-
         for (index in 1 until lines.size) {
             val header = lines[index].trim()
             if (header.isEmpty()) continue
+            // Unknown [tokens] are deliberately NOT rejected here: the
+            // specification requires them to be preserved and transmitted
+            // literally, which is what the substitution above already does.
+            // Some injection endpoints use markers this app knows nothing
+            // about; refusing to send them would break those servers.
             val colon = header.indexOf(':')
             if (colon <= 0) {
                 return PayloadCheck.Invalid("Header line ${index + 1} is missing a colon: \"$header\"")
