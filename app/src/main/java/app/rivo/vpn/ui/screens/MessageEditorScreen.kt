@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.rivo.vpn.AppGraph
 import app.rivo.vpn.core.model.Formatters
 import app.rivo.vpn.core.model.MessageDocument
@@ -183,12 +184,18 @@ fun MessageEditorScreen(
                                 document = document,
                             )
                         }
-                        scope.launch {
-                            graph.savedMessageStore.upsert(message)
-                            // The export composer opens on the message the user
-                            // just saved — the "write once, reuse on every
-                            // export" promise.
-                            graph.settingsDataStore.setActiveMessagePresetId(message.id)
+                        // Explicit Dispatchers.Main: the composition scope's default
+                        // dispatcher is not the thread the lifecycle registry
+                        // recognizes as main under Robolectric, and onSaved()
+                        // pops the back stack (NavBackStackEntry lifecycle).
+                        scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                            withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                graph.savedMessageStore.upsert(message)
+                                // The export composer opens on the message the user
+                                // just saved — the "write once, reuse on every
+                                // export" promise.
+                                graph.settingsDataStore.setActiveMessagePresetId(message.id)
+                            }
                             say("Message saved")
                             onSaved()
                         }
