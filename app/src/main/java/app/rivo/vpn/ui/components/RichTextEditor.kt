@@ -137,8 +137,9 @@ class RichEditorState(initial: MessageDocument = MessageDocument()) {
         redoStack.clear()
     }
 
-    private val selectionMin get() = minOf(selection.start, selection.end)
-    private val selectionMax get() = maxOf(selection.start, selection.end)
+    /** Min/max of the current selection; safe for callers that should not touch TextRange. */
+    val selectionMin get() = minOf(selection.start, selection.end)
+    val selectionMax get() = maxOf(selection.start, selection.end)
 
     private fun takeSnapshot() = RichEditorSnapshot(text, spans, selection)
 
@@ -741,8 +742,8 @@ fun RichTextEditor(
             )
             ToolbarIcon(
                 onClick = {
-                    val s = minOf(state.selection.start, state.selection.end)
-                    val e = maxOf(state.selection.start, state.selection.end)
+                    val s = state.selectionMin
+                    val e = state.selectionMax
                     if (s != e) clipboard.setText(androidx.compose.ui.text.AnnotatedString(state.text.substring(s, e)))
                 },
                 contentDescription = "Copy",
@@ -775,8 +776,8 @@ fun RichTextEditor(
                             linkText = state.text.substring(existing.start, existing.end.coerceAtMost(state.text.length))
                             linkUrl = existing.value
                         } else {
-                            val s = minOf(state.selection.start, state.selection.end)
-                            val e = maxOf(state.selection.start, state.selection.end)
+                            val s = state.selectionMin
+                            val e = state.selectionMax
                             linkText = if (s != e) state.text.substring(s, e) else ""
                             linkUrl = ""
                         }
