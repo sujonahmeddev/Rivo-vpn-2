@@ -322,11 +322,13 @@ class Part1To5UiRobolectricTest {
         composeRule.waitForIdle()
         assertEquals("Premium access for subscribers", savedList.single().document.text)
         // The composer opens on the saved message the user just kept, so it is
-        // one tap to reuse on this very export.
-        assertEquals(
-            savedList.single().id,
-            runBlocking { graph.settingsDataStore.getSnapshot().activeMessagePresetId },
-        )
+        // one tap to reuse on this very export. The settings write lands a
+        // beat after the store's, so wait for it instead of racing it.
+        var recordedId = ""
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            recordedId = runBlocking { graph.settingsDataStore.getSnapshot().activeMessagePresetId }
+            recordedId == savedList.single().id
+        }
 
         // Saving confirms through the app's own snackbar, which sits over the
         // bottom of the screen - in front of the export selection card's
