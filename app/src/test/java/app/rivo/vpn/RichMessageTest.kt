@@ -7,7 +7,7 @@ import app.rivo.vpn.core.model.MessageUrl
 import app.rivo.vpn.core.model.RichMessageCodec
 import app.rivo.vpn.core.model.RichMessageOps
 import app.rivo.vpn.core.model.SavedMessage
-import app.rivo.vpn.core.model.SavedMessageMigration
+import app.rivo.vpn.data.prefs.SavedMessageMigration
 import app.rivo.vpn.data.prefs.SavedMessageStorage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -257,7 +257,7 @@ class RichMessageTest {
     // ------------------------------------------------------------ file io
 
     @Test
-    fun `the rich document travels inside the .rivo payload`() {
+    fun `the rich document travels inside the rivo payload`() {
         val config = app.rivo.vpn.core.fileformat.RivoExportOptions(
             title = "Pack",
             message = "Premium access",
