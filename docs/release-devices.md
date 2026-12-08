@@ -12,6 +12,12 @@ phone and install it directly.
 
 ## এই রিলিজে নতুন কী · What's new in <!--TAG-->
 
+**RIVO মেসেজ সিস্টেম — একবার লিখুন, প্রতিটি এক্সপোর্টে সাথে যায়।** Settings → **Messages**-এ এখন একটি **Saved messages** লাইব্রেরি আছে — নিজের যেকোনো বার্তা (সাবস্ক্রিপশন নোট, সাপোর্টের লিংক, বিজ্ঞাপন) একবার পূর্ণ রিচ-টেক্সট এডিটরে লিখে সেভ করুন: **বোল্ড, ইটালিক, আন্ডারলাইন, স্ট্রাইকথ্রু, টেক্সট সাইজ, রঙ ও হাইলাইট, লিংক, অ্যালাইনমেন্ট (বামে/মাঝখানে/ডানে/জাস্টিফাইড), বুলেট ও নাম্বারড লিস্ট**সহ। এক্সপোর্টের সময় Export স্ক্রিন সেভ করা মেসেজগুলো প্রস্তাব করে; যেটি বেছে নেবেন সেটি ফাইলের সাথে **এনক্রিপ্টেড** অবস্থায় বেরিয়ে যায়। গ্রহীতারা ইমপোর্টের পরপরই মেসেজটি দেখতে পায়, এবং হোমে কানেক্ট থাকলেও আবার চোখে পড়ে। আগের সাধারণ প্রিসেটগুলো প্রথমবার ব্যবহারেই লাইব্রেরিতে মাইগ্রেট হয়ে যায় — লিংক ঠিক রেখে। Settings-এ **Show message when exporting** বন্ধ করলে এক্সপোর্ট থেকে মেসেজ সেকশন পুরো বাদ; আগে পাঠানো ফাইলগুলোতে মেসেজ ফাইলের ভেতরেই থাকে, তাই সেগুলো বদলায় না।
+
+**The RIVO Message System — write once, it rides along on every export.** Settings → **Messages** now holds a **Saved messages** library: write the notice you keep reusing (subscription note, support link, announcement) once in a full rich-text editor — **bold, italic, underline, strikethrough, font size, text colour and highlight, links, alignment (left / centre / right / justified) and bullet & numbered lists**. On export, the Export screen offers your saved messages; whichever you pick travels **encrypted inside the file**. Recipients see the message right after importing — and again on Home whenever they are connected. Legacy plain-text presets migrate into the library automatically the first time, with links kept intact. Turn off **Show message when exporting** in Settings and the message section disappears from the export flow; files already sent keep theirs, because the message lives inside the file.
+
+**আগের রিলিজ থেকে সংক্ষেপে** · What also shipped in 1.1.28: the SSH module below.
+
 **SSH মডিউল — স্পেসিফিকেশন-মিলিয়ে পূর্ণ করে দেওয়া হলো।** এই রিলিজে SSH মডিউলটি একটি পূর্ণাঙ্গ
 নিরীক্ষা (audit) ও মেরামত হলো। **Payload** এখন প্রতিটি ট্রান্সপোর্ট মোডেই কাজ করে — Proxy Type = None,
 HTTP, SOCKS4, SOCKS5, TLS সহ বা ছাড়া — ট্রান্সপোর্ট স্তরগুলো প্রতিষ্ঠিত হওয়ার পরে Payload পাঠানো হয়
