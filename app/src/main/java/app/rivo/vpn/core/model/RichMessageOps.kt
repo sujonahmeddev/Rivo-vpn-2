@@ -237,7 +237,11 @@ object RichMessageOps {
         require(align in setOf("left", "center", "right", "justify"))
         val indices = lineIndicesFor(document.text, selectionStart, selectionEnd)
         val ranges = lineRanges(document.text)
-        val targets = indices.mapNotNull { ranges.getOrNull(it) }
+        val targets = ArrayList<IntRange>(indices.size)
+        for (i in indices) {
+            val r = ranges.getOrNull(i) ?: continue
+            targets.add(r)
+        }
         if (align == "left") {
             val kept = document.spans.filter { span ->
                 span.type != MessageStyle.ALIGN ||
@@ -266,9 +270,19 @@ object RichMessageOps {
         val kept = spans.filter { span ->
             span.type != MessageStyle.LIST || targets.none { t -> span.start < t.last + 1 && span.end > t.first }
         }
-        val added = if (kind == null) emptyList() else lineIndices.mapNotNull { i ->
-            val r = ranges[i]
-            if (r.isEmpty()) MessageSpan(r.first, r.first + 1, MessageStyle.LIST, kind) else MessageSpan(r.first, r.last + 1, MessageStyle.LIST, kind)
+        val added = if (kind == null) {
+            emptyList()
+        } else {
+            val out = ArrayList<MessageSpan>(lineIndices.size)
+            for (i in lineIndices) {
+                val r: IntRange = ranges[i]
+                if (r.isEmpty()) {
+                    out.add(MessageSpan(r.start, r.start + 1, MessageStyle.LIST, kind))
+                } else {
+                    out.add(MessageSpan(r.start, r.endInclusive + 1, MessageStyle.LIST, kind))
+                }
+            }
+            out
         }
         return document.copy(spans = normalizeSpans(kept + added, document.text.length))
     }
@@ -281,7 +295,11 @@ object RichMessageOps {
         toggleOff: Boolean,
     ): MessageDocument {
         val ranges = lineRanges(document.text)
-        val targets: List<IntRange> = lineIndices.mapNotNull { ranges.getOrNull(it) }
+        val targets = ArrayList<IntRange>(lineIndices.size)
+        for (i in lineIndices) {
+            val r = ranges.getOrNull(i) ?: continue
+            targets.add(r)
+        }
         if (targets.isEmpty()) return document
 
         // Currently every targeted paragraph already carries exactly this value?
