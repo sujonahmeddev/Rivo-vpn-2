@@ -251,7 +251,19 @@ jobs:
           done
           ls -l "$DIR" || true
           echo "pre-downloaded $downloaded jar(s); this step is best-effort"
-          echo "ROBOLECTRIC_DEPS_DIR=$DIR" >> "$GITHUB_ENV"
+          # Only point Robolectric at this directory when every jar it asked
+          # for is actually here. Otherwise the property makes the test JVM
+          # refuse to look anywhere else and every Robolectric class fails
+          # with "Path is not a file".
+          complete=1
+          for V in $VERSION; do
+            [ -s "$DIR/android-all-instrumented-$V.jar" ] || complete=0
+          done
+          if [ -n "$VERSION" ] && [ "$complete" = "1" ]; then
+            echo "ROBOLECTRIC_DEPS_DIR=$DIR" >> "$GITHUB_ENV"
+          else
+            echo "::warning::pre-download incomplete; leaving robolectric.dependency.dir unset so the test JVM fetches from Maven Central itself"
+          fi
 
       - name: Ensure a debug keystore exists
         # debugConfig falls back to ~/.android/debug.keystore when the AI Studio
