@@ -475,7 +475,7 @@ fun SettingsScreen(
                 // lives inside the file, so this switch cannot recall it.
                 SettingsSwitchRow(
                     icon = Icons.Filled.Email,
-                    title = "Show message when exporting",
+                    title = "Export Message",
                     subtitle = if (exportMessageEnabled) {
                         "Export offers your saved messages."
                     } else {
