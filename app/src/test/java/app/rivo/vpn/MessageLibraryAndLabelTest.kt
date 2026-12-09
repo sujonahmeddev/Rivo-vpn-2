@@ -5,6 +5,7 @@ import app.rivo.vpn.core.fileformat.RivoFileFormat
 import app.rivo.vpn.core.fileformat.RivoReadResult
 import app.rivo.vpn.core.model.MessagePreset
 import app.rivo.vpn.core.model.MessagePresetCodec
+import app.rivo.vpn.core.model.AppSettings
 import app.rivo.vpn.core.model.VpnConfig
 import app.rivo.vpn.core.model.VpnProtocol
 import org.junit.Assert.assertEquals
@@ -201,5 +202,13 @@ class MessageLibraryAndLabelTest {
         val many = (1..200).map { MessagePreset(id = "p$it", message = "m$it") }
         val decoded = MessagePresetCodec.decode(MessagePresetCodec.encode(many))
         assertEquals(MessagePresetCodec.MAX_PRESETS, decoded.size)
+    }
+
+    @Test
+    fun `Export Message defaults to OFF`() {
+        // The spec's contract: an export carries a notice only when the sender
+        // asked for one, and a fresh install must start with the message
+        // section hidden from the Export screen.
+        assertEquals(false, AppSettings().exportMessageEnabled)
     }
 }

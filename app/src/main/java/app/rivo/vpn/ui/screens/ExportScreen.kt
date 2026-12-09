@@ -174,7 +174,7 @@ fun ExportScreen(
     val savedMessages by graph.savedMessageStore.savedMessagesFlow
         .collectAsStateWithLifecycle(emptyList())
     val exportMessageState = remember { RichEditorState() }
-    // Settings -> Messages -> "Show message when exporting". Off hides this
+    // Settings -> Messages -> "Export Message". Off hides this
     // whole section; it never edits files already on someone's phone.
     var messageSectionEnabled by remember { mutableStateOf(false) }
     var showSaveAsDialog by remember { mutableStateOf(false) }
