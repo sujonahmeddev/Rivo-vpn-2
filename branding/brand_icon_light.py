@@ -12,8 +12,8 @@ two. This script is the single source of truth for the replacement artwork:
     *is* a white tile, so the adaptive icon shows no seam).
   * ic_launcher_foreground.png (full light tile inside the safe zone - the
     tile's white merges into the white background, so every mask shows the
-    shield and nothing else), ic_launcher_monochrome.png (a synthesized solid
-    silhouette for themed icons), ic_splash_logo.png, and every legacy mipmap
+    shield and nothing else), ic_launcher_monochrome.png (the white line-art tile from the same
+    sheet, used as the themed-icon silhouette), ic_splash_logo.png, and every legacy mipmap
     PNG are generated here.
 
 Note: a literal "shield-only" colored glyph was attempted and rejected -
@@ -49,6 +49,7 @@ RES = os.path.join(REPO, "app", "src", "main", "res")
 
 # Measured on the sheet (see module docstring).
 TILE_BOX = (820, 69, 1164, 413)   # (l, t, r, b) -> 344x344 square
+WHITE_TILE_BOX = (1200, 457, 1489, 738)  # black tile w/ white art (l, t, r, b), measured
 TILE_RADIUS_FRAC = 0.174          # corner radius of the white tile
 WORK = 2064                       # working resolution (344 * 6)
 SAFE_FRAC = 0.66                  # adaptive icons: keep art inside the safe zone
@@ -71,61 +72,24 @@ def rounded_mask(size, radius_frac, supersample=4):
     return m.resize((size, size), Image.LANCZOS)
 
 
-def monochrome_silhouette(tile):
-    """Solid white silhouette of the shield art, for themed icons / notifications.
+def monochrome_silhouette(sheet):
+    """White silhouette of the shield art, for themed icons / notifications.
 
-    Built from the flood-fill alpha (shield + orbit kept; tile white, page and
-    the sheet's drop shadow removed). The flood eats the white "R" and the
-    padlock is white on purple anyway, so: (1) low-saturation non-white pixels
-    (the baked drop shadow) are erased, (2) enclosed transparent holes are
-    refilled, which restores the "R" as solid art, and (3) the result is
-    cookie-cut by the rounded-rect tile outline to drop the sheet's corner
-    arcs.
+    The brand sheet carries the same artwork as a white line-art tile on
+    black (bottom-right tile, see WHITE_TILE_BOX). Bright pixels inside that
+    tile are the art; everything else is tile. This yields a true single
+    colour silhouette - shield, R, orbit and padlock all solid - which the
+    old light-tile synthesis could not produce (the white R is invisible on
+    the white tile, so it was punched out of the shield as a black hole).
     """
-    arr = np.asarray(tile).astype(np.float32)
-    mx = arr.max(axis=2)
-    mn = arr.min(axis=2)
-    d = 255.0 - mn
-
-    # flood-connected near-white = background; the tile's perimeter band is
-    # erased analytically so the flood can enter the tile interior
-    faint = d < 14.0
-    s = WORK
-    band_px = max(4, int(s * 0.008))
-    outer = np.asarray(rounded_mask(WORK, TILE_RADIUS_FRAC)) > 0
-    inner_img = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(inner_img).rounded_rectangle(
-        [band_px, band_px, s - 1 - band_px, s - 1 - band_px],
-        radius=max(1, int(s * TILE_RADIUS_FRAC) - band_px),
-        fill=255,
-    )
-    faint |= outer & ~(np.asarray(inner_img) > 0)
-    labels, _ = ndimage.label(faint)
-    bids = np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]]))
-    bg = np.isin(labels, bids[bids != 0])
-    fg = ~bg
-    # erase low-saturation, non-dark decoration (the baked drop shadow / glow):
-    # grayish pixels that are not part of the saturated purple art
-    grayish = (mx - mn) < 34.0
-    fg &= ~(grayish & (d < 110.0))
-    # erase light lavender page decoration / the tile's border ring: bright
-    # pixels where blue clearly outweighs red, brighter than any art pixel
-    lavender = (d < 120.0) & (mx - mn > 8.0) & (mn > 140.0)
-    fg &= ~lavender
-    # drop anything outside the tile's rounded outline (corner arcs on the page)
-    fg &= outer
-    # close anything the erasures re-opened; fill, then reopen no wider than
-    # 6px — the R and the padlock close back up solid
-    dil = ndimage.binary_dilation(fg, iterations=6)
-    fg = ndimage.binary_fill_holes(dil) & dil
-
-    alpha = np.where(fg, 255, 0).astype(np.uint8)
-    img = Image.fromarray(
-        np.dstack([np.full_like(alpha, 255), np.full_like(alpha, 255),
-                   np.full_like(alpha, 255), alpha]),
-        "RGBA",
-    )
-    return img.filter(ImageFilter.GaussianBlur(1.2))
+    l, t, r, b = WHITE_TILE_BOX
+    tile = np.asarray(sheet.crop((l, t, r, b)).convert("RGB")).astype(np.float32)
+    lum = tile.mean(axis=2)
+    tile_fill = ndimage.binary_fill_holes(lum < 70)
+    # soft ramp keeps the anti-aliased art edges; zeroes the black tile
+    art = np.clip((lum - 70.0) / (205.0 - 70.0), 0.0, 1.0) * tile_fill
+    img = Image.fromarray((art * 255).astype(np.uint8), "L")
+    return Image.merge("RGBA", (Image.new("L", img.size, 255),) * 3 + (img,))
 
 
 def content_bbox(img, threshold=8):
@@ -142,6 +106,7 @@ def save(img, path):
 
 def main():
     tile = load_tile()
+    sheet = Image.open(SRC).convert("RGB")
 
     # 1) Full light tile (rounded corners, transparent outside).
     mask = rounded_mask(WORK, TILE_RADIUS_FRAC)
@@ -160,17 +125,18 @@ def main():
                     tile_scaled)
     save(fg_canvas, os.path.join(RES, "drawable-nodpi", "ic_launcher_foreground.png"))
 
-    # 2c) Monochrome layer: synthesized solid silhouette (shield + orbit),
-    # fitted to the safe zone.
-    mono_art = monochrome_silhouette(tile)
+    # 2c) Monochrome layer: the white line-art tile from the sheet, fitted
+    # to the same optical footprint as the coloured art (x 142-887, y 179-854
+    # of the 1024 canvas) so the layer swap is seamless.
+    mono_art = monochrome_silhouette(sheet)
     bx = content_bbox(mono_art)
     mono_art = mono_art.crop(bx)
-    scale = SAFE_FRAC * canvas / max(mono_art.size)
-    mono_scaled = mono_art.resize(
-        (int(mono_art.width * scale), int(mono_art.height * scale)), Image.LANCZOS)
+    target_h = 676
+    target_w = round(mono_art.width * target_h / mono_art.height)
+    mono_scaled = mono_art.resize((target_w, target_h), Image.LANCZOS)
     mono_canvas = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
     mono_canvas.paste(mono_scaled,
-                      ((canvas - mono_scaled.width) // 2, (canvas - mono_scaled.height) // 2),
+                      (515 - target_w // 2, 517 - target_h // 2),
                       mono_scaled)
     save(mono_canvas, os.path.join(RES, "drawable-nodpi", "ic_launcher_monochrome.png"))
 
