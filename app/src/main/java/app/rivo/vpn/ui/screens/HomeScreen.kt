@@ -269,7 +269,7 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The app mark rather than a letter in a rounded box: the same
-            // geometry as the launcher icon and the splash screen, so the header
+            // artwork as the launcher icon and the splash screen, so the header
             // cannot drift from the icon the user tapped.
             Box(
                 modifier = Modifier

@@ -159,6 +159,15 @@ fun ProxyConfigScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             if (shown.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(vertical = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
                 EmptyState(
                     icon = Icons.Filled.Router,
                     title = if (requiredType != null) {
@@ -171,6 +180,8 @@ fun ProxyConfigScreen(
                     actionLabel = "Add proxy",
                     onAction = { showAddDialog = true },
                 )
+                    }
+                }
             } else {
                 if (requiredType != null) {
                     Text(

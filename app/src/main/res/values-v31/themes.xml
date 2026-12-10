@@ -10,8 +10,8 @@
     mark centred, so older devices show the logo instead of a blank rectangle
     while the process starts.
 
-  The logo comes from branding/rivo_mark.py — the same geometry as the launcher
-  icon and the header in Home.
+  The logo comes from branding/brand_icon_light.py — the same artwork as the
+  launcher icon and the header in Home.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.RivoVpn" parent="Theme.AppCompat.Light.NoActionBar">

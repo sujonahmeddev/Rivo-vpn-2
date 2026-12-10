@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Pre-API-31 launch background: the app's own background colour with the mark
-  centred. A layer-list rather than a bitmap, so the logo stays crisp at every
-  density without shipping five more PNGs.
+  centred. The logo itself is a single nodpi bitmap (branding/brand_icon_light.py);
+  a layer-list centres it, so older devices open straight into the brand mark.
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/rivo_background" />

@@ -593,7 +593,7 @@ fun RivoBottomBar(
                             .weight(1f)
                             .testTag("tab_configs"),
                     )
-                    Spacer(modifier = Modifier.width(76.dp))
+                    Spacer(modifier = Modifier.width(68.dp))
                     BottomBarItem(
                         label = "Tools",
                         icon = Icons.Filled.Build,
@@ -633,7 +633,7 @@ fun RivoBottomBar(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = 2.dp)
-                .size(64.dp)
+                .size(56.dp)
                 .shadow(
                     elevation = 12.dp,
                     shape = CircleShape,
@@ -662,7 +662,7 @@ fun RivoBottomBar(
                 contentDescription = "Add VPN",
                 tint = Color.White,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(26.dp)
                     .graphicsLayer { rotationZ = addRotation },
             )
         }

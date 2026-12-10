@@ -532,6 +532,15 @@ fun ConfigsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 if (configs.isEmpty() && searchQuery.isBlank() && !favoritesOnly) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 104.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                     EmptyState(
                         icon = Icons.Filled.FileDownload,
                         title = "No configurations yet",
@@ -543,12 +552,25 @@ fun ConfigsScreen(
                         tertiaryLinkLabel = "Scan QR code",
                         onTertiaryLink = onOpenQrScanner,
                     )
+                        }
+                    }
                 } else if (filteredConfigs.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 104.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                     EmptyState(
                         icon = Icons.Filled.Search,
                         title = "No matches",
                         subtitle = "Nothing matches the current search or filters.",
                     )
+                        }
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -621,11 +643,22 @@ fun ConfigsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 if (collections.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 104.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                     EmptyState(
                         icon = Icons.Filled.FolderSpecial,
                         title = "No collections yet",
                         subtitle = "Group configs by region or provider.",
                     )
+                        }
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),

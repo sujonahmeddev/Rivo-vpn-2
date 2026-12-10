@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.IntentCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import app.rivo.vpn.ui.navigation.RivoAppShell
 import app.rivo.vpn.ui.theme.RivoVpnTheme
 
@@ -25,12 +27,32 @@ class MainActivity : AppCompatActivity() {
 
         appGraph = AppGraph.from(this)
         handleIncomingIntent(intent)
+        hideSystemNavigationBar()
 
         setContent {
             RivoVpnTheme {
                 RivoAppShell(graph = appGraph)
             }
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Focus loss (a dialog, the permission sheet, the share sheet) can
+        // bring the system bars back for good. Re-hide the navigation bar
+        // every time focus returns so the app stays immersive. The swipe
+        // reveal still works: the bars stay hidden until the user swipes.
+        if (hasFocus) hideSystemNavigationBar()
+    }
+
+    private fun hideSystemNavigationBar() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        // Bars reappear only transiently when swiped from the screen edge,
+        // then slide away on their own — the bottom navigation bar stays the
+        // visual bottom of the app instead of sharing it with the system's.
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
     }
 
     override fun onNewIntent(intent: Intent) {
