@@ -2,17 +2,14 @@ package app.rivo.vpn.ui.screens
 
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1190,6 +1187,9 @@ private fun SettingsAccordion(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = tween<IntSize>(if (motionEnabled) 220 else 0, easing = RivoEasing),
+                )
                 .clip(RoundedCornerShape(18.dp))
                 .pressFeedback(headerInteraction, pressedScale = 0.99f)
                 .clickable(interactionSource = headerInteraction, indication = null) {
@@ -1239,17 +1239,12 @@ private fun SettingsAccordion(
                 // an open section still reads as one surface with its header.
                 // (Growing it outside the card put the rows on the page
                 // background, which looked like a separate list.)
-                AnimatedVisibility(
-                    visible = open,
-                    enter = expandVertically(
-                        animationSpec = tween(if (motionEnabled) 220 else 0, easing = RivoEasing),
-                        expandFrom = Alignment.Top,
-                    ) + fadeIn(tween(if (motionEnabled) 160 else 0, easing = RivoEasing)),
-                    exit = shrinkVertically(
-                        animationSpec = tween(if (motionEnabled) 160 else 0, easing = RivoEasing),
-                        shrinkTowards = Alignment.Top,
-                    ) + fadeOut(tween(if (motionEnabled) 100 else 0, easing = RivoEasing)),
-                ) {
+                //
+                // if(open) rather than AnimatedVisibility: the AnimatedVisibility
+                // variant composed its content but never drew it — the expanded
+                // Messages section measured only its own padding and showed a
+                // blank white body. A plain conditional cannot hide a child.
+                if (open) {
                     Column {
                         content()
                         Spacer(modifier = Modifier.height(4.dp))

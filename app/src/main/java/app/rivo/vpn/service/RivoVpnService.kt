@@ -879,7 +879,7 @@ class RivoVpnService : VpnService() {
         // same text that an individual fix tends to miss.
         val safeText = notificationSafe(error, currentConfig)
         val notification = NotificationCompat.Builder(this, CHANNEL_ERRORS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Rivo VPN")
             .setContentText(safeText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(safeText))
@@ -911,7 +911,7 @@ class RivoVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_STATUS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle("Rivo VPN")
             .setContentText(safeText)
             .setOngoing(true)

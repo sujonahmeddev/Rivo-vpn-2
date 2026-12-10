@@ -60,7 +60,7 @@ val RIVO_TOOLS = listOf(
     ToolDescriptor("tls", "TLS Checker", "Cert chain & expiry", Icons.Filled.Https),
     ToolDescriptor("traceroute", "Traceroute", "Hop-by-hop route", Icons.AutoMirrored.Filled.CallSplit),
     ToolDescriptor("netinfo", "Network Information", "Transport, link, addresses", Icons.Filled.Wifi),
-    ToolDescriptor("diagnostics", "Connection Diagnostics", "End-to-end health checks", Icons.Filled.Build),
+    ToolDescriptor("diagnostics", "Diagnostics", "End-to-end health checks", Icons.Filled.Build),
     ToolDescriptor("tester", "Config Tester", "11-stage config check", Icons.Filled.Build),
     ToolDescriptor("json", "JSON Validator", "Syntax & error check", Icons.Filled.Code),
 )
@@ -94,7 +94,9 @@ fun ToolsScreen(
             contentPadding = PaddingValues(bottom = 28.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
         ) {
             items(RIVO_TOOLS, key = { it.id }) { tool ->
                 GlassCard(

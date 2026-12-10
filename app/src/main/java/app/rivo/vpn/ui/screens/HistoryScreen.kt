@@ -2,6 +2,8 @@ package app.rivo.vpn.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -91,11 +93,22 @@ fun HistoryScreen(
         )
 
         if (history.isEmpty()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
             EmptyState(
                 icon = Icons.Filled.History,
                 title = "No sessions yet",
                 subtitle = "Finished sessions appear here.",
             )
+                }
+            }
         } else {
             Row(
                 modifier = Modifier
