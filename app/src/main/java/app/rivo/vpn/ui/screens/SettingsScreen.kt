@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.animateContentSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1187,7 +1188,7 @@ private fun SettingsAccordion(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(
-                    animationSpec = tween(if (motionEnabled) 220 else 0, easing = RivoEasing),
+                    animationSpec = tween<IntSize>(if (motionEnabled) 220 else 0, easing = RivoEasing),
                 )
                 .clip(RoundedCornerShape(18.dp))
                 .pressFeedback(headerInteraction, pressedScale = 0.99f)
