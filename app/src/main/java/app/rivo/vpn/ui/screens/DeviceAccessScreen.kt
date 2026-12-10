@@ -70,7 +70,7 @@ fun DeviceAccessScreen(
         modifier = modifier
             .fillMaxSize()
             .background(RivoColors.Background)
-            .statusBarsPadding()
+            .statusBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
