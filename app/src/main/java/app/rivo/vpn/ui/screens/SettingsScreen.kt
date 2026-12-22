@@ -8,8 +8,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.animation.animateContentSize
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +79,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1187,10 +1184,6 @@ private fun SettingsAccordion(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .animateContentSize(
-                    animationSpec = tween<IntSize>(if (motionEnabled) 220 else 0, easing = RivoEasing),
-                )
-                .clip(RoundedCornerShape(18.dp))
                 .pressFeedback(headerInteraction, pressedScale = 0.99f)
                 .clickable(interactionSource = headerInteraction, indication = null) {
                     accordionTap()
@@ -1235,15 +1228,14 @@ private fun SettingsAccordion(
                         modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
                     )
                 }
-                // The content grows and shrinks INSIDE the same white card, so
-                // an open section still reads as one surface with its header.
-                // (Growing it outside the card put the rows on the page
-                // background, which looked like a separate list.)
-                //
-                // if(open) rather than AnimatedVisibility: the AnimatedVisibility
-                // variant composed its content but never drew it — the expanded
-                // Messages section measured only its own padding and showed a
-                // blank white body. A plain conditional cannot hide a child.
+                // The content sits inside the same white card as its header, so
+                // an open section reads as one surface. The body appears
+                // instantly rather than growing inside this Surface: a build
+                // animated the Surface's size with animateContentSize() (a clip
+                // over the child subtree), and the device then showed the open
+                // body as blank white. animateContentSize is now gone too, so
+                // there is no clip left between this card and its rows.
+                // (The chevron still animates.)
                 if (open) {
                     Column {
                         content()

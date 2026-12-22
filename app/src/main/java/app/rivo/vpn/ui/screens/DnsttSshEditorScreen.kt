@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -179,7 +178,6 @@ fun DnsttSshEditorScreen(
             .fillMaxSize()
             .background(RivoColors.Background)
             .statusBarsPadding()
-            .navigationBarsPadding()
             // Keyboard handling. imePadding() must come BEFORE verticalScroll on
             // this same node: it shrinks the scrollable viewport so the content
             // can scroll up past the keyboard. With navigationBarsPadding() only

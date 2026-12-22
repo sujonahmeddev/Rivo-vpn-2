@@ -11,9 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -363,14 +362,15 @@ private fun RivoAppShellContent(
     // the new duration by the time the next navigation starts.
     Scaffold(
         containerColor = RivoColors.Background,
-        contentWindowInsets = WindowInsets.systemBars,
+        contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 // The snackbar used to be painted with PrimaryText (#211A31), a
                 // near-black bar that read as an error on a light theme, and it
                 // floated over the screen's own action buttons on screens with
-                // no bottom bar. It now uses the app's purple, sits above the
-                // bottom bar / navigation bar, and never covers a button.
+                // no bottom bar. It now uses the app's purple and sits above
+                // the app's flush bottom bar (the system navigation bar is
+                // hidden app-wide; see MainActivity).
                 val screenHasBottomBar = showBottomBar
                 Snackbar(
                     snackbarData = data,
@@ -381,7 +381,6 @@ private fun RivoAppShellContent(
                     modifier = Modifier
                         .padding(horizontal = 16.dp)
                         .padding(bottom = if (screenHasBottomBar) 8.dp else 24.dp)
-                        .navigationBarsPadding()
                         .testTag("app_snackbar"),
                 )
             }

@@ -176,7 +176,15 @@ class LockedFilePrivacyContractTest {
             "the snackbar container must not be PrimaryText (near-black reads as an error on a light theme)",
             nav.contains("containerColor = RivoColors.PrimaryText"),
         )
-        assertTrue("snackbar must clear the navigation bar", nav.contains("navigationBarsPadding()"))
+        // The system navigation bar is hidden app-wide (immersive; see
+        // MainActivity), so it reserves nothing and the snackbar no longer
+        // pads against it. It clears the app's own flush bottom bar instead:
+        // the Scaffold places the snackbar host above the bottomBar slot and
+        // the modifier adds its own clearance above that.
+        assertTrue(
+            "snackbar must keep the bottom-bar clearance branch",
+            nav.contains("if (screenHasBottomBar) 8.dp else 24.dp"),
+        )
     }
 
     @Test
